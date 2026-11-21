@@ -1,6 +1,5 @@
 'use client'
 
-import { useUser } from '@clerk/nextjs'
 import { usePathname, useRouter } from 'next/navigation'
 
 import { useMutation } from '@/common'
@@ -10,8 +9,6 @@ import { DECISION_NOTICES, type Decision } from '@/lib/review-decision'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
-import { type SubmissionEvent } from '@/hooks/use-submission-redirect-listener'
-import { useReviewFeedbackProvider } from '@/lib/realtime/review-feedback-provider-context'
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { actionResult } from '@/lib/utils'
 import { queryKeys } from '@/lib/query-keys'
@@ -33,10 +30,6 @@ export function useProposalReviewMutation({
 }: UseProposalReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
-    const { user } = useUser()
-    // The editor's provider is authenticated since page mount, so the server's onStateless gate
-    // passes; a private provider could still be mid-handshake and get dropped silently.
-    const editorProvider = useReviewFeedbackProvider()
 
     const {
         mutate,
@@ -45,26 +38,22 @@ export function useProposalReviewMutation({
         variables: pendingReview,
     } = useMutation({
         mutationFn: async (args: SubmitReviewArgs) =>
-            actionResult(await submitProposalReviewAction({ orgSlug, studyId, reviewVersion, ...args })),
+            actionResult(
+                await submitProposalReviewAction({
+                    orgSlug,
+                    studyId,
+                    reviewVersion,
+                    ...args,
+                    originTabId: tabSessionId,
+                }),
+            ),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onError: (err) => {
             captureException(err)
             showToast(DECISION_NOTICES.failed)
         },
-        onSuccess: (result) => {
+        onSuccess: () => {
             showToast(DECISION_NOTICES.submitted)
-
-            const submittedByClerkId = user?.id
-            if (editorProvider && submittedByClerkId) {
-                const event: SubmissionEvent = {
-                    type: 'proposal-review-submitted',
-                    studyId,
-                    submittedByTabId: tabSessionId,
-                    submittedByClerkId,
-                    submittedByName: result.submitterFullName,
-                }
-                editorProvider.sendStateless(JSON.stringify(event))
-            }
 
             pushDecided(router, pathname, Routes.studyReview({ orgSlug, studyId }))
         },
