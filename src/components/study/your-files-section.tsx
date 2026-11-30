@@ -129,8 +129,8 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isNested, description, launchCo
     return (
         <Paper p="xxl" data-testid="your-files-section">
             <Group justify="space-between" wrap="nowrap" align="flex-start">
-                {/* Launch IDE's height, so the title centres on the button and not on the lock helper under it. */}
-                <SectionHeading description={description} fz="lg" mih={36} />
+                {/* Launch IDE's height (the theme's default md button), so the title centres on it and not on the lock helper. */}
+                <SectionHeading description={description} fz="lg" mih={42} />
                 {launchControl}
             </Group>
             <Divider my="lg" data-testid="your-files-divider" />
