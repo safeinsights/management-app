@@ -64,6 +64,12 @@ describe('PageHeader', () => {
         expect(screen.getByTestId('page-header-eyebrow')).toHaveAttribute('data-truncate', 'end')
     })
 
+    it('colours the eyebrow with the design-confirmed eyebrow token', () => {
+        renderWithProviders(<PageHeader eyebrow="Genius Research Lab" title="Manage team" />)
+
+        expect(screen.getByTestId('page-header-eyebrow').style.color).toBe('var(--si-color-text-eyebrow)')
+    })
+
     it('sets the eyebrow line height from the design token rather than the Mantine default', () => {
         renderWithProviders(<PageHeader eyebrow="Genius Research Lab" title="Manage team" />)
 
