@@ -119,35 +119,32 @@ describe('resolveStepNav — spec pattern invariants', () => {
 describe('resolveStepNav — proposal phase', () => {
     const submitted = { isDraft: false } as const
 
-    it('anchors "Previous step" to the read-only Step 1 record', () => {
-        const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'APPROVED' }), ctx)
-        expect(nav.back).toMatchObject({ label: 'Previous step', variant: 'subtle', href: `${base}/edit` })
-    })
-
-    it('under review: the Data Partner holds the next move, so the exit is elevated', () => {
+    it('under review: the Data Partner holds the next move, so the exit is the only action', () => {
         const nav = resolveStepNav('study-overview', state({ ...submitted, status: 'PENDING-REVIEW' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Back to my studies'])
-        expect(nav.back?.href).toBe(`${base}/edit`)
+        expect(labels(nav)).toEqual([undefined, undefined, 'Back to my studies'])
     })
 
     it('approved, no code yet: "Next step" opens Step 3', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'APPROVED' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Next step'])
+        expect(labels(nav)).toEqual([undefined, undefined, 'Next step'])
         expect(nav.forward?.href).toBe(`${base}/code`)
     })
 
-    it('revision requested: "Edit proposal" is the solid action', () => {
+    it('revision requested: "Edit proposal" is the only action', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'CHANGE-REQUESTED' }), ctx)
-        expect(nav.forward).toMatchObject({
-            label: 'Edit proposal',
-            variant: 'solid',
-            href: `${base}/edit-and-resubmit`,
+        expect(nav).toEqual({
+            forward: {
+                label: 'Edit proposal',
+                variant: 'solid',
+                href: `${base}/edit-and-resubmit`,
+                testId: 'cta-edit-proposal',
+            },
         })
     })
 
-    it('declined is terminal, so the exit is the action', () => {
+    it('declined is terminal, so the exit is the only action', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'REJECTED' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Back to my studies'])
+        expect(labels(nav)).toEqual([undefined, undefined, 'Back to my studies'])
     })
 
     // Submitting code and code decisions rewrite study.status; a submitted job means the proposal
@@ -160,7 +157,7 @@ describe('resolveStepNav — proposal phase', () => {
                 state({ ...submitted, status, hasSubmittedCode: true }),
                 ctx,
             )
-            expect(labels(nav)).toEqual(['Previous step', undefined, 'Next step'])
+            expect(labels(nav)).toEqual([undefined, undefined, 'Next step'])
             expect(nav.forward?.href).toBe(`${base}/view/code`)
         },
     )

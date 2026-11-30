@@ -28,9 +28,9 @@ export type NavAction = {
     testId: string
 }
 
-// Every slot is optional: the spec suppresses "Previous step" on the first step of a flow, a draft
-// carries its forward action in the wizard footer rather than the step nav, and only the terminal
-// results screen fills the outline slot.
+// Every slot is optional: the spec suppresses "Previous step" on the first step of a flow and on a
+// submitted proposal, a draft carries its forward action in the wizard footer rather than the step
+// nav, and only the terminal results screen fills the outline slot.
 export type StepNav = {
     back?: NavAction
     secondary?: NavAction
@@ -96,7 +96,7 @@ const editProposal = (ctx: NavCtx): NavAction => ({
 // lets this table stay a pure function of state. The one exception is a step back from an edit page:
 // the same state must then step forward to the edit page again, so the URL carries `from` one hop.
 
-// Proposal phase anchors to Step 1, which serves a submitted study as a read-only record (OTTER-764).
+// /code before approval anchors to Step 1, which serves a submitted study as a read-only record.
 const proposalPreviousStep = (ctx: NavCtx): NavAction =>
     previousStep(Routes.studyEdit({ orgSlug: ctx.orgSlug, studyId: ctx.studyId }))
 
@@ -123,30 +123,27 @@ const resultsPreviousStep = (ctx: NavCtx): NavAction =>
 
 // PENDING-REVIEW is pattern 3: the Data Partner holds the next move. A DRAFT lands here too, but its
 // forward action is the wizard's own footer, so the step nav stays empty.
-const studyOverviewNav: NavRule = (state, ctx) =>
-    state.isDraft ? {} : { back: proposalPreviousStep(ctx), forward: backToMyStudies() }
+const studyOverviewNav: NavRule = (state) => (state.isDraft ? {} : { forward: backToMyStudies() })
 
 // Code submission and decisions rewrite study.status, so a submitted job is checked first: forward
 // returns to the code step, or to Edit code when the step back came from it and the round is still
 // open, or when Edit code already reopened a round (OTTER-1073). Before code, forward is Step 3, the
 // fix, or the exit, by proposal decision.
 const proposalFeedbackNav: NavRule = (state, ctx) => {
-    const back = proposalPreviousStep(ctx)
     if (state.hasSubmittedCode) {
         const returnsToEditCode =
             (ctx.from === 'edit-code' && canResearcherResubmitCode(state)) || isCodeResubmissionInDraft(state)
         const params = { orgSlug: ctx.orgSlug, studyId: ctx.studyId }
         return {
-            back,
             forward: nextStep(returnsToEditCode ? Routes.studyResubmit(params) : Routes.studyViewCode(params)),
         }
     }
-    if (state.status === 'CHANGE-REQUESTED') return { back, forward: editProposal(ctx) }
-    if (state.status === 'REJECTED') return { back, forward: backToMyStudies() }
+    if (state.status === 'CHANGE-REQUESTED') return { forward: editProposal(ctx) }
+    if (state.status === 'REJECTED') return { forward: backToMyStudies() }
     if (state.status === 'APPROVED') {
-        return { back, forward: nextStep(Routes.studyCode({ orgSlug: ctx.orgSlug, studyId: ctx.studyId })) }
+        return { forward: nextStep(Routes.studyCode({ orgSlug: ctx.orgSlug, studyId: ctx.studyId })) }
     }
-    return { back, forward: backToMyStudies() }
+    return { forward: backToMyStudies() }
 }
 
 // /code is a form route, not a dispatcher screen, so it resolves its own nav; submitting is

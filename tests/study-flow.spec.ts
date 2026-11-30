@@ -47,9 +47,8 @@ test('Researcher submits a proposal', async ({ browser, studyFeatures }) => {
     await withRole(browser, 'researcher', async (page) => {
         await study.navigateToProposeStudy(page, studyTitle)
 
-        // OTTER-764 state 2, taken on the way through so this test walks all three Step 1 states in
-        // the order a researcher meets them. The draft exists now, so only the title stays editable
-        // and a valid click proceeds without the first-visit confirmation modal.
+        // The draft exists now, so only the title stays editable and a valid click proceeds without
+        // the first-visit confirmation modal.
         await page.getByRole('button', { name: /Previous step/i }).click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
         await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveValue(studyTitle)
@@ -89,25 +88,6 @@ test('Researcher submits a proposal', async ({ browser, studyFeatures }) => {
         await expect(page).toHaveURL(submittedUrl)
         await page.keyboard.press('Escape')
         await expect(readOnlyCard).toBeHidden()
-
-        // OTTER-764 state 3 on a proposal genuinely pending review. Step 1 is a record here, so no
-        // field has an input left and the CTA only steps forward. The title has been locked since
-        // submission, which is what makes the permanent lock outrank state 2's editable title.
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'Save & continue' })).toHaveCount(0)
-
-        const nextStep = page.getByRole('button', { name: 'Next step' })
-        await expect(nextStep).toBeEnabled()
-        await nextStep.click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByTestId('status-alert')).toContainText('Proposal submitted to')
     })
 })
 
@@ -351,23 +331,6 @@ test('Proposal rejection', async ({ browser, studyFeatures }) => {
         // A declined proposal is terminal: the exit is the only solid action, no Step-3 progression.
         await expect(page.getByRole('link', { name: /^Next step$/i })).not.toBeVisible()
         await expect(page.getByRole('link', { name: /Back to my studies/i })).toBeVisible()
-
-        // OTTER-764: a submitted proposal steps back to Step 1 as a read-only record, and forward
-        // again from there. Every field is a locked group by now, so none of them holds a control.
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-
-        const nextStep = page.getByRole('button', { name: 'Next step' })
-        await expect(nextStep).toBeEnabled()
-        await nextStep.click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByRole('heading', { name: studyTitle, level: 1 })).toBeVisible()
     })
 })
 
@@ -414,25 +377,6 @@ test('Proposal clarification and resubmission', async ({ browser, studyFeatures 
         await expect(studyRow).toBeVisible()
         await studyRow.getByRole('link').first().click()
 
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByTestId('status-alert')).toContainText('Revision requested')
-
-        // OTTER-764: a change-requested proposal steps back to the read-only Step 1 record and
-        // forward again, like every other post-submission state. The footer offers the step back
-        // rather than an exit, so no control here leads to the dashboard.
-        await expect(page.getByTestId('cta-back-to-my-studies')).toHaveCount(0)
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-
-        const forwardToProposal = page.getByRole('button', { name: 'Next step' })
-        await expect(forwardToProposal).toBeEnabled()
-        await forwardToProposal.click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
         await expect(page.getByTestId('status-alert')).toContainText('Revision requested')
 

@@ -62,8 +62,6 @@ describe('StudyEditPage', () => {
         expect(screen.getByRole('button', { name: 'Save & continue' })).toBeInTheDocument()
     })
 
-    // OTTER-764: a submitted study renders the same page as a read-only record, which is what gives
-    // the researcher somewhere to step back to from the submitted proposal.
     it('renders Step 1 read-only for a submitted study', async () => {
         const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
         const { study } = await insertTestStudyJobData({
