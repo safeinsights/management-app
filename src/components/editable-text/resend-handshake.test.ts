@@ -38,6 +38,7 @@ describe('resendHandshake against a Hocuspocus server', () => {
 
         socket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${server.address.port}` })
         const onAuthenticationFailed = vi.fn()
+        const onAuthenticated = vi.fn()
         const document = new Doc()
         const provider = new HocuspocusProvider({
             websocketProvider: socket,
@@ -45,6 +46,7 @@ describe('resendHandshake against a Hocuspocus server', () => {
             document,
             token: async () => 'token',
             onAuthenticationFailed,
+            onAuthenticated,
         })
         provider.attach()
         await vi.waitFor(() => expect(onAuthenticationFailed).toHaveBeenCalledWith({ reason: INFRA_FAILURE }))
@@ -55,6 +57,7 @@ describe('resendHandshake against a Hocuspocus server', () => {
 
         await vi.waitFor(() => expect(serverText()).toBe('typed while offline'))
         expect(provider.isAuthenticated).toBe(true)
+        expect(onAuthenticated).toHaveBeenCalled()
 
         document.getText('body').insert(0, 'typed after the retry, ')
         await vi.waitFor(() => expect(serverText()).toBe('typed after the retry, typed while offline'))

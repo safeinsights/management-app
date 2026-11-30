@@ -17,7 +17,10 @@ import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import { CollaborativeEditor } from './collaborative-editor'
 
 type FakeProvider = { isAuthenticated: boolean; sendToken: Mock; startSync: Mock }
-type ProviderOptions = { onAuthenticationFailed: (data: { reason: string }) => void }
+type ProviderOptions = {
+    onAuthenticationFailed: (data: { reason: string }) => void
+    onAuthenticated: (data: { scope: string }) => void
+}
 
 const INFRA_FAILURE = 'INFRA_UNAVAILABLE: database unreachable'
 const OFFLINE_BANNER = 'Working offline'
@@ -29,7 +32,7 @@ const Harness = () => {
     return <CollaborativeEditor id="doc-1" studyId="study-1" ariaLabel="Notes" websocketProvider={socket} />
 }
 
-// The provider the editor built, and a way to reject its handshake as the editor service would.
+// The provider the editor built, and ways to answer its handshake as the editor service would.
 const renderEditor = async () => {
     renderWithProviders(<Harness />)
     await screen.findByLabelText('Notes')
@@ -40,7 +43,8 @@ const renderEditor = async () => {
     if (!provider || !options) throw new Error('the editor did not create a HocuspocusProvider')
 
     const rejectHandshake = (reason: string) => act(() => options.onAuthenticationFailed({ reason }))
-    return { provider, rejectHandshake }
+    const acceptHandshake = () => act(() => options.onAuthenticated({ scope: 'read-write' }))
+    return { provider, rejectHandshake, acceptHandshake }
 }
 
 describe('CollaborativeEditor after the editor service is briefly unavailable', () => {
@@ -49,7 +53,7 @@ describe('CollaborativeEditor after the editor service is briefly unavailable', 
     it('resends the handshake once the service has had time to recover', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {})
         fakeTimeouts()
-        const { provider, rejectHandshake } = await renderEditor()
+        const { provider, rejectHandshake, acceptHandshake } = await renderEditor()
 
         rejectHandshake(INFRA_FAILURE)
 
@@ -63,7 +67,28 @@ describe('CollaborativeEditor after the editor service is briefly unavailable', 
         expect(provider.sendToken.mock.invocationCallOrder[0]).toBeLessThan(
             provider.startSync.mock.invocationCallOrder[0],
         )
+        expect(screen.getByText(OFFLINE_BANNER)).toBeInTheDocument()
+
+        acceptHandshake()
+
         expect(screen.queryByText(OFFLINE_BANNER)).not.toBeInTheDocument()
+    })
+
+    it('keeps the offline banner up while the service keeps turning the retry away', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        fakeTimeouts()
+        const { provider, rejectHandshake } = await renderEditor()
+
+        rejectHandshake(INFRA_FAILURE)
+        await advanceTimers(RETRY_DELAY_MS)
+        rejectHandshake(INFRA_FAILURE)
+
+        expect(screen.getByText(OFFLINE_BANNER)).toBeInTheDocument()
+
+        await advanceTimers(RETRY_DELAY_MS)
+
+        expect(provider.sendToken).toHaveBeenCalledTimes(2)
+        expect(screen.getByText(OFFLINE_BANNER)).toBeInTheDocument()
     })
 
     it('leaves the provider alone when it authenticated while the retry was waiting', async () => {
