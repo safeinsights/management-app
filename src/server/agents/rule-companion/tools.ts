@@ -8,10 +8,10 @@ import {
 } from '@/lib/semgrep-rulesets/companion'
 import type { RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
 import { buildTestRequest, testRunTarget } from '@/lib/semgrep-rulesets/test-run'
+import { runSemgrepRulesTestSchema } from '@/schema/semgrep-ruleset'
 import { SemgrepRunnerFailed } from '@/server/semgrep-rulesets/runner'
 import {
     distinctPaths,
-    hasRuleFile,
     isRulesetFilePath,
     RULESET_TESTS_DIR,
     type SemgrepError,
@@ -33,52 +33,6 @@ const FINDINGS_SHOWN = 40
 const ERRORS_SHOWN = 20
 const FAILED_CHECKS_SHOWN = 40
 const LINE_MAX_CHARS = 300
-
-export const COMPANION_TOOLS: Anthropic.Messages.Tool[] = [
-    {
-        name: 'read_file',
-        description:
-            'Read one file of the draft: a rule file (rules/<name>.yaml), a fixture (tests/<path>) or a scratch test file of the admin (scratch/<name>). A rule file or fixture comes back with your pending edits in it.',
-        input_schema: {
-            type: 'object',
-            additionalProperties: false,
-            properties: { path: { type: 'string', description: 'A path from the list of files.' } },
-            required: ['path'],
-        },
-    },
-    {
-        name: 'propose_edit',
-        description:
-            'Propose a change to a rule file or a fixture. The change goes to your working copy, where run_tests uses it, and the admin sees it as a diff to accept or reject. To change a file, give the exact text to replace (old_text) and its replacement (new_text): old_text must be in the file exactly one time, so include enough lines around the change. To create a file, give its path, an empty old_text and the whole content as new_text. Scratch files cannot be edited.',
-        input_schema: {
-            type: 'object',
-            additionalProperties: false,
-            properties: {
-                path: { type: 'string', description: 'rules/<name>.yaml, or a path under tests/.' },
-                old_text: { type: 'string', description: 'The exact text to replace. Empty for a new file.' },
-                new_text: { type: 'string', description: 'The text that replaces old_text.' },
-            },
-            required: ['path', 'old_text', 'new_text'],
-        },
-    },
-    {
-        name: 'run_tests',
-        description:
-            'Run every rule of your working copy on every fixture and scratch file, as the app scans a submission, and run the fixture test for the "# ruleid:" and "# ok:" comments. Returns the findings, the Semgrep errors and each failed fixture check. Call it one time per message.',
-        input_schema: { type: 'object', additionalProperties: false, properties: {} },
-    },
-    {
-        name: 'read_semgrep_reference',
-        description:
-            'Read one topic of the Semgrep reference: rule-structure (keys of a rule), pattern-syntax (ellipsis, metavariables), pattern-operators (patterns, pattern-not, metavariable-regex and the others), taint-mode, fixture-tests (ruleid and ok comments, how fixtures pair with rules), this-app (languages, severities, the publish gate), troubleshooting.',
-        input_schema: {
-            type: 'object',
-            additionalProperties: false,
-            properties: { topic: { type: 'string', enum: [...REFERENCE_TOPICS] } },
-            required: ['topic'],
-        },
-    },
-]
 
 const failure = (content: string): ToolOutcome => ({ content, isError: true })
 
@@ -217,14 +171,15 @@ function testRunReport(response: TestResponse, draft: Draft): string {
 
 async function runTests(draft: Draft, run: RunTests | null): Promise<ToolOutcome> {
     if (!run) return failure('Tests cannot run in this environment. Tell the admin, and do not guess the result.')
-    const working = workingCopy(draft.files, draft.proposedFiles)
-    const paths = working.map((file) => file.path)
-    if (!hasRuleFile(paths)) return failure('The draft has no rule file. Propose rules/<name>.yaml first.')
-    if (!draft.scratchFiles.length && !paths.some((path) => path.startsWith(`${RULESET_TESTS_DIR}/`))) {
-        return failure('There is nothing to scan. Propose a fixture under tests/ first.')
+    const files = workingCopy(draft.files, draft.proposedFiles)
+    const runnable = runSemgrepRulesTestSchema.safeParse({ files, scratchFiles: draft.scratchFiles })
+    if (!runnable.success) {
+        const problems = runnable.error.issues.map((issue) => issue.message).join('; ')
+        return failure(`Tests cannot run on this draft: ${problems}. Propose the missing file first.`)
     }
     try {
-        return { content: testRunReport(await run(buildTestRequest(working, draft.scratchFiles)), draft) }
+        const { data } = runnable
+        return { content: testRunReport(await run(buildTestRequest(data.files, data.scratchFiles)), draft) }
     } catch (error) {
         if (error instanceof SemgrepRunnerFailed) {
             return failure(`The test run failed (${error.code}). You can try one more time, then tell the admin.`)
@@ -235,25 +190,58 @@ async function runTests(draft: Draft, run: RunTests | null): Promise<ToolOutcome
 
 type Handle<T> = (input: T, draft: Draft, run: RunTests | null) => ToolOutcome | Promise<ToolOutcome>
 
-// The chat comes back from the browser, so a tool input is checked here and not trusted.
-const tool =
-    <S extends z.ZodType>(schema: S, handle: Handle<z.infer<S>>): Handle<unknown> =>
-    (input, draft, run) => {
-        const parsed = schema.safeParse(input)
+// One definition per tool: Claude gets the input schema, and the same schema checks the input. The
+// chat comes back from the browser, so an input is not trusted.
+function defineTool<S extends z.ZodObject>(name: string, description: string, input: S, handle: Handle<z.infer<S>>) {
+    const { properties, required } = z.toJSONSchema(input)
+    const checked: Handle<unknown> = (value, draft, run) => {
+        const parsed = input.safeParse(value)
         return parsed.success
             ? handle(parsed.data, draft, run)
             : failure(`The input is not valid. ${z.prettifyError(parsed.error)}`)
     }
+    const inputSchema = { type: 'object' as const, additionalProperties: false, properties, required }
+    return { name, description, input_schema: inputSchema, handle: checked }
+}
 
-const HANDLERS = new Map<string, Handle<unknown>>([
-    ['read_file', tool(z.object({ path: z.string() }), readFile)],
-    ['propose_edit', tool(z.object({ path: z.string(), old_text: z.string(), new_text: z.string() }), proposeEdit)],
-    ['run_tests', tool(z.object({}), (_input, draft, run) => runTests(draft, run))],
-    [
+const TOOLS = [
+    defineTool(
+        'read_file',
+        'Read one file of the draft: a rule file (rules/<name>.yaml), a fixture (tests/<path>) or a scratch test file of the admin (scratch/<name>). A rule file or fixture comes back with your pending edits in it.',
+        z.object({ path: z.string().describe('A path from the list of files.') }),
+        readFile,
+    ),
+    defineTool(
+        'propose_edit',
+        'Propose a change to a rule file or a fixture. The change goes to your working copy, where run_tests uses it, and the admin sees it as a diff to accept or reject. To change a file, give the exact text to replace (old_text) and its replacement (new_text): old_text must be in the file exactly one time, so include enough lines around the change. To create a file, give its path, an empty old_text and the whole content as new_text. Scratch files cannot be edited.',
+        z.object({
+            path: z.string().describe('rules/<name>.yaml, or a path under tests/.'),
+            old_text: z.string().describe('The exact text to replace. Empty for a new file.'),
+            new_text: z.string().describe('The text that replaces old_text.'),
+        }),
+        proposeEdit,
+    ),
+    defineTool(
+        'run_tests',
+        'Run every rule of your working copy on every fixture and scratch file, as the app scans a submission, and run the fixture test for the "# ruleid:" and "# ok:" comments. Returns the findings, the Semgrep errors and each failed fixture check. Call it one time per message.',
+        z.object({}),
+        (_input, draft, run) => runTests(draft, run),
+    ),
+    defineTool(
         'read_semgrep_reference',
-        tool(z.object({ topic: z.enum(REFERENCE_TOPICS) }), ({ topic }) => ({ content: semgrepReference(topic) })),
-    ],
-])
+        'Read one topic of the Semgrep reference: rule-structure (keys of a rule), pattern-syntax (ellipsis, metavariables), pattern-operators (patterns, pattern-not, metavariable-regex and the others), taint-mode, fixture-tests (ruleid and ok comments, how fixtures pair with rules), this-app (languages, severities, the publish gate), troubleshooting.',
+        z.object({ topic: z.enum(REFERENCE_TOPICS) }),
+        ({ topic }) => ({ content: semgrepReference(topic) }),
+    ),
+]
+
+export const COMPANION_TOOLS: Anthropic.Messages.Tool[] = TOOLS.map(({ name, description, input_schema }) => ({
+    name,
+    description,
+    input_schema,
+}))
+
+const HANDLERS = new Map(TOOLS.map((tool) => [tool.name, tool.handle]))
 
 /**
  * Answers the tool calls of one message in order, so that a later call sees an earlier edit. Only one

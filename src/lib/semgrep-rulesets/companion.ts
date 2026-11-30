@@ -1,7 +1,6 @@
 import { z } from 'zod'
-import { distinctPaths, rulesetFilePathSchema } from '../../../services/semgrep-runner/protocol'
-import type { RulesetDraftFile } from './schemas'
-import { scratchFileSchema } from './test-run'
+import { rulesetFilesSchema, type RulesetDraftFile } from './schemas'
+import { scratchFilesSchema } from './test-run'
 
 // One message is one hop of the chat, so this also bounds how long Claude can work on a request.
 export const COMPANION_MAX_MESSAGES = 80
@@ -54,10 +53,6 @@ function everyToolCallIsAnswered(messages: CompanionMessage[]): boolean {
 
 const isWaitingForAnswer = (message: CompanionMessage) => message.role === 'user' || toolUses(message).length > 0
 
-const draftFilesSchema = z
-    .array(z.object({ path: rulesetFilePathSchema, content: z.string() }))
-    .refine(distinctPaths, 'duplicate or conflicting paths')
-
 export const companionTurnSchema = z.object({
     messages: z
         .array(companionMessageSchema)
@@ -68,10 +63,10 @@ export const companionTurnSchema = z.object({
         .refine(everyToolCallIsAnswered, 'a tool call has no result')
         .refine((messages) => isWaitingForAnswer(messages.at(-1)!), 'nothing to answer'),
     // The editor's draft. It can be empty: the first request can be for the first rule.
-    files: draftFilesSchema,
-    scratchFiles: z.array(scratchFileSchema).max(20),
+    files: rulesetFilesSchema,
+    scratchFiles: scratchFilesSchema,
     // Claude's edits that the admin has not accepted or rejected yet, each as the whole file.
-    proposedFiles: draftFilesSchema,
+    proposedFiles: rulesetFilesSchema,
 })
 export type CompanionTurn = z.infer<typeof companionTurnSchema>
 

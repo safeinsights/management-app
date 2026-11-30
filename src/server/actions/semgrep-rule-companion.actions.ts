@@ -5,20 +5,9 @@ import { companionTurnSchema } from '@/lib/semgrep-rulesets/companion'
 import { advanceCompanion, CompanionFailed } from '@/server/agents/rule-companion/agent'
 import type { RunTests } from '@/server/agents/rule-companion/tools'
 import { getConfigValue } from '@/server/config'
-import { RulesetStoreNotConfigured, semgrepRulesetConfig } from '@/server/semgrep-rulesets/config'
 import { invokeTest } from '@/server/semgrep-rulesets/runner'
 import { Action, ActionFailure } from './action'
-
-function runnerFunctionName() {
-    try {
-        return semgrepRulesetConfig().runnerFunctionName
-    } catch (error) {
-        if (error instanceof RulesetStoreNotConfigured) {
-            throw new ActionFailure({ semgrepRuleset: 'is not configured in this environment' })
-        }
-        throw error
-    }
-}
+import { storeConfig } from './semgrep-ruleset-config'
 
 // One hop of the chat: the browser calls again while `done` is false. Needs update, as a test run
 // does: the chat reads and runs unsaved rules and test files.
@@ -26,7 +15,7 @@ export const advanceSemgrepRuleCompanionAction = new Action('advanceSemgrepRuleC
     .params(companionTurnSchema)
     .requireAbilityTo('update', 'SemgrepRuleset')
     .handler(async ({ params }) => {
-        const runner = runnerFunctionName()
+        const { runnerFunctionName: runner } = storeConfig()
         const apiKey = await getConfigValue('CLAUDE_API_KEY', false)
         if (!apiKey) throw new ActionFailure({ companion: 'is not configured in this environment' })
 

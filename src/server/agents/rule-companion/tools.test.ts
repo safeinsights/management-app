@@ -3,7 +3,8 @@ import { SemgrepRunnerFailed } from '@/server/semgrep-rulesets/runner'
 import { testResponse } from '@/tests/semgrep-rules-s3.helpers'
 import { describe, expect, it, vi } from '@/tests/unit.helpers'
 import type { SemgrepFinding } from '../../../../services/semgrep-runner/protocol'
-import { runCompanionTools, type RunTests } from './tools'
+import { REFERENCE_TOPICS } from './reference'
+import { COMPANION_TOOLS, runCompanionTools, type RunTests } from './tools'
 
 const RULE = `rules:
   - id: shell-command
@@ -44,6 +45,27 @@ async function runOne(toolCall: CompanionToolUse, turn = draft(), run: RunTests 
     const { results, proposedFiles } = await runCompanionTools([toolCall], turn, run)
     return { result: results[0], proposedFiles }
 }
+
+describe('COMPANION_TOOLS', () => {
+    it('gives Claude the input schema that checks the input', () => {
+        const schemas = Object.fromEntries(COMPANION_TOOLS.map((tool) => [tool.name, tool.input_schema]))
+
+        expect(schemas.propose_edit).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+                path: { type: 'string', description: 'rules/<name>.yaml, or a path under tests/.' },
+                old_text: { type: 'string', description: 'The exact text to replace. Empty for a new file.' },
+                new_text: { type: 'string', description: 'The text that replaces old_text.' },
+            },
+            required: ['path', 'old_text', 'new_text'],
+        })
+        expect(schemas.run_tests).toEqual({ type: 'object', additionalProperties: false, properties: {} })
+        expect(schemas.read_semgrep_reference.properties).toEqual({
+            topic: { type: 'string', enum: [...REFERENCE_TOPICS] },
+        })
+    })
+})
 
 describe('read_file', () => {
     it('returns a file of the draft', async () => {
@@ -285,11 +307,11 @@ describe('run_tests', () => {
     })
 
     it.each([
-        ['no rule file', draft({ files: [{ path: 'tests/shell.r', content: FIXTURE }] }), 'The draft has no rule file'],
+        ['no rule file', draft({ files: [{ path: 'tests/shell.r', content: FIXTURE }] }), 'this draft: no rule file'],
         [
             'no fixture and no scratch file',
             draft({ files: [{ path: 'rules/shell.yaml', content: RULE }], scratchFiles: [] }),
-            'There is nothing to scan',
+            'this draft: nothing to scan',
         ],
     ])('fails without a run for a draft with %s', async (_case, turn, message) => {
         const run = vi.fn<RunTests>()

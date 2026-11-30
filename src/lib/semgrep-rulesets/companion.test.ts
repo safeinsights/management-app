@@ -72,6 +72,12 @@ describe('companionTurnSchema', () => {
             'not a ruleset file path',
         )
     })
+
+    it('rejects two scratch files with one name', () => {
+        const scratch = { name: 'mine.r', content: '' }
+
+        expect(problems(turn([ask()], { scratchFiles: [scratch, scratch] }))).toContain('duplicate test file names')
+    })
 })
 
 describe('workingCopy', () => {

@@ -11,7 +11,6 @@ import { buildTestRequest } from '@/lib/semgrep-rulesets/test-run'
 import { fetchUserFullName } from '@/server/db/queries'
 import { onSemgrepRulesetChangeRequested } from '@/server/events'
 import { isJobQueueConfigured } from '@/server/jobs/queue'
-import { RulesetStoreNotConfigured, semgrepRulesetConfig } from '@/server/semgrep-rulesets/config'
 import { invokeTest, SemgrepRunnerFailed } from '@/server/semgrep-rulesets/runner'
 import {
     createVersion,
@@ -24,17 +23,7 @@ import {
 import type { DBExecutor } from '@/database'
 import type { RulesetEnv } from '../../../services/semgrep-runner/protocol'
 import { Action, ActionFailure } from './action'
-
-function storeConfig() {
-    try {
-        return semgrepRulesetConfig()
-    } catch (error) {
-        if (error instanceof RulesetStoreNotConfigured) {
-            throw new ActionFailure({ semgrepRuleset: 'is not configured in this environment' })
-        }
-        throw error
-    }
-}
+import { storeConfig } from './semgrep-ruleset-config'
 
 // The generated full name can be empty, and a version needs a name for its author.
 async function rulesetPerson(userId: string, db: DBExecutor) {
