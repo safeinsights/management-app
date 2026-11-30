@@ -27,16 +27,25 @@ const isAgreement = (document: PendingAcknowledgement): document is PendingLegal
 // together, a ropa/dopa alone.
 function useNextPendingLegalAcknowledgement() {
     const { session } = useSession()
+    const isSignedIn = Boolean(session)
+    const pathname = usePathname()
 
     const {
         data,
         error: readError,
         isFetching,
+        refetch,
     } = useQuery({
         queryKey: legalDocumentQueryKeys.nextPendingAcknowledgement(),
         queryFn: () => fetchNextPendingLegalAcknowledgementAction(),
-        enabled: Boolean(session),
+        enabled: isSignedIn,
     })
+
+    // AppShell outlives client navigation, which skips the layout's server gate, so the cached
+    // answer would let a version published mid-session through until its staleTime lapses.
+    useEffect(() => {
+        if (isSignedIn) refetch({ cancelRefetch: false })
+    }, [isSignedIn, pathname, refetch])
 
     // An unreadable document leaves the gate open, since the compliance artifact is the ack row
     // rather than the blocking; report it so the silence is not also invisible to us.
