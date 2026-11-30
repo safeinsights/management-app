@@ -189,7 +189,7 @@ describe('researcherOutputsFeedbackBanner', () => {
             dataPartner: DATA_PARTNER,
         })
 
-        expect(nodeText(withheld.body)).not.toBe(shared.body)
+        expect(nodeText(withheld.body)).not.toBe(nodeText(shared.body))
         expect(nodeText(withheld.body)).toContain('No output files were shared')
     })
 })
