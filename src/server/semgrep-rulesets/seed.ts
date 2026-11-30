@@ -11,12 +11,12 @@ import {
     rulesetVersionPrefix,
     type RulesetEnv,
     type RulesetManifest,
-    type RulesetPerson,
 } from '../../../services/semgrep-runner/protocol'
 import { listKeys } from './s3'
+import { SEED_AUTHOR, seedPublishMessage } from './seed-message'
 import { createVersion, listVersionNumbers, readManifest, readPublished, readVersionFiles } from './store'
 
-export const SEED_AUTHOR: RulesetPerson = { userId: null, name: 'OTTER-910 seed' }
+export { SEED_AUTHOR }
 const SEED_CHANGE_NOTE = 'Rules and fixtures from iac, with the research code corpus (OTTER-910)'
 
 const utf8 = new TextDecoder('utf-8', { fatal: true })
@@ -145,15 +145,6 @@ export async function seedEnvironments(files: RulesetDraftFile[], apply: boolean
 // The JobWorker of the queue's environment runs the gate and moves published.json, as for an SI admin.
 export async function requestSeedPublish(version: string): Promise<string> {
     const requestId = crypto.randomUUID()
-    await enqueueJob({
-        job: 'semgrep-ruleset-change',
-        payload: {
-            kind: 'publish',
-            version,
-            requestId,
-            requestedBy: SEED_AUTHOR,
-            requestedAt: new Date().toISOString(),
-        },
-    })
+    await enqueueJob(seedPublishMessage(version, requestId, new Date().toISOString()))
     return requestId
 }
