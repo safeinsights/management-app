@@ -107,10 +107,6 @@ const proposalPreviousStep = (ctx: NavCtx): NavAction =>
 const codePreviousStep = (ctx: NavCtx): NavAction =>
     previousStep(Routes.studySubmitted({ orgSlug: ctx.orgSlug, studyId: ctx.studyId }))
 
-// Edit proposal steps back to Step 1, which `setupStepNav` sends forward to Edit proposal again.
-export const editProposalPreviousStep = (ctx: NavCtx): NavAction =>
-    previousStep(Routes.studyEdit({ orgSlug: ctx.orgSlug, studyId: ctx.studyId, from: 'edit-proposal' }))
-
 // Edit code walks back past the code step it was opened from, straight to the approved proposal.
 const editCodePreviousStep = (ctx: NavCtx): NavAction =>
     previousStep(Routes.studySubmitted({ orgSlug: ctx.orgSlug, studyId: ctx.studyId, from: 'edit-code' }))
@@ -151,18 +147,6 @@ const proposalFeedbackNav: NavRule = (state, ctx) => {
 export const codeSubmissionNav = (status: StudyStatus, ctx: NavCtx): StepNav => ({
     back: status === 'APPROVED' ? codePreviousStep(ctx) : proposalPreviousStep(ctx),
 })
-
-// /edit (Step 1) is a form route too. For a submitted study its only action is "Next step": back to
-// Edit proposal when that is where the step back came from and the proposal still awaits revision,
-// otherwise to the proposal status. A draft gets none: its CTA saves and continues instead.
-export const setupStepNav = (status: StudyStatus, ctx: NavCtx): StepNav => {
-    if (status === 'DRAFT') return {}
-    const params = { orgSlug: ctx.orgSlug, studyId: ctx.studyId }
-    const returnsToEditProposal = ctx.from === 'edit-proposal' && status === 'CHANGE-REQUESTED'
-    return {
-        forward: nextStep(returnsToEditProposal ? Routes.studyEditAndResubmit(params) : Routes.studySubmitted(params)),
-    }
-}
 
 // /resubmit is a form route like /code: Resubmit opens a modal, so it stays with the form. The table
 // supplies "Previous step" (the footer flushes the note draft before following it) and, for a round

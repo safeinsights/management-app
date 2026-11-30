@@ -317,10 +317,13 @@ end. A Submit / View action that opens a modal or decrypts is not navigation and
 "Previous step" is anchored **per phase**, not to the page the user arrived from, which keeps the
 table a pure function of state. The one exception is a step back from an edit page (OTTER-673): the
 page it lands on has the same state as when it is reached from the status page, but its `Next step`
-must return to the edit page. So Edit proposal and Edit code step back with `?from=edit-proposal` or
-`?from=edit-code`, and `/edit` and `/submitted` read it into `NavCtx.from`. It lasts one hop, and a
-page ignores it once the edit page would no longer render. A round Edit code reopened needs no
-origin: while it is in draft, `/submitted` returns to `/resubmit` from any entry (OTTER-1073).
+must return to the edit page. So Edit code steps back with `?from=edit-code`, and `/submitted` reads
+it into `NavCtx.from`. It lasts one hop, and a page ignores it once the edit page would no longer
+render. A round Edit code reopened needs no origin: while it is in draft, `/submitted` returns to
+`/resubmit` from any entry (OTTER-1073).
+
+A submitted proposal has no `Previous step` (OTTER-1093): not on `/submitted` in any state, and not on
+Edit proposal. Of the proposal pages, only the draft's Step 2 steps back to Step 1.
 
 **Researcher table:**
 
@@ -366,13 +369,11 @@ screen. Edit code reached from `CODE-CHANGES-REQUESTED` gets no `View outputs` (
 `canResearcherResubmitCode` is false (Back after resubmitting, a teammate's resubmit, a stale link)
 the page redirects to `/view` instead of rendering (OTTER-949).
 
-`/edit-and-resubmit` (Edit proposal) takes its `Previous step` from `editProposalPreviousStep(ctx)`:
-→ `/edit?from=edit-proposal`, Step 1. The footer saves the proposal and note drafts before following
-it (OTTER-673).
+`/edit-and-resubmit` (Edit proposal) has no step navigation: its footer carries only `View as
+reviewer` and `Resubmit proposal` (OTTER-1093).
 
-`/edit` (Step 1) resolves its forward step through `setupStepNav(status, ctx)`. For a submitted study
-its only action is `Next step`: → `/edit-and-resubmit` when `from=edit-proposal` and the study is still
-`CHANGE-REQUESTED`, else → `/submitted` (OTTER-673).
+`/edit` (Step 1) takes no step nav: for a submitted study its CTA is `Next step`, which always goes to
+`/submitted`. Neither `/submitted` nor Edit proposal links to Step 1.
 
 Being outside the screen table does not put `/code` outside the state machine. It renders **view-only**
 once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, once the round has a
@@ -722,7 +723,7 @@ re-architecting — exactly as the design intended.
 | `database/job-status-writer.ts`        | `writeJobStatus`, `openStudyJob`: the only writes to the status log                                         |
 | `server/job-transitions.ts`            | `transitionJob`, the app's entry to the writer (logging, `JOB-ERRORED` email)                               |
 | `nav.ts`                               | `RESEARCHER_STEP_NAV`, `REVIEWER_STEP_NAV`, `resolveStepNav`, `resolveReviewerStepNav`, `codeSubmissionNav` |
-| `nav.ts`                               | `codeResubmissionNav` (`/resubmit`, OTTER-837), `setupStepNav` (`/edit`, OTTER-673)                         |
+| `nav.ts`                               | `codeResubmissionNav` (`/resubmit`, OTTER-837)                                                              |
 | `components/study/step-navigation.tsx` | `StepNavigation` — lays out a `StepNav` (+ optional form-owned action)                                      |
 | `index.ts`                             | public barrel                                                                                               |
 | `server/db/study-state-query.ts`       | `rawStudyStateForStudy` — the single fetch                                                                  |

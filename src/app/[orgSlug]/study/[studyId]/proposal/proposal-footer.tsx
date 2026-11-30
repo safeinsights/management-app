@@ -1,7 +1,6 @@
 'use client'
 
 import { FC } from 'react'
-import type { Route } from 'next'
 import { useRouter, useParams } from 'next/navigation'
 import { Button, Group } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
@@ -33,17 +32,36 @@ interface ProposalFooterProps {
     /** Validates every form on the page and returns the DOM ids of the fields that failed. */
     validate: () => Set<string>
     orderedFieldIds?: string[]
-    /** Drafts beyond the proposal fields to flush before leaving; false blocks the navigation. */
-    flushBeforeLeave?: () => Promise<boolean>
-    isFlushing?: boolean
-    /** Where "Previous step" goes; Step 1 unless the page resolves its own step back. */
-    previousHref?: Route
+    hasPreviousStep?: boolean
 }
 
-const nothingToFlush = () => Promise.resolve(true)
+type PreviousStepButtonProps = {
+    isVisible: boolean
+    isBusy: boolean
+    isSaving: boolean
+    onClick: () => void
+}
+
+const PreviousStepButton: FC<PreviousStepButtonProps> = ({ isVisible, isBusy, isSaving, onClick }) => {
+    if (!isVisible) return null
+
+    return (
+        <Button
+            type="button"
+            variant="subtle"
+            size="md"
+            leftSection={<CaretLeftIcon />}
+            disabled={isBusy}
+            loading={isSaving}
+            onClick={onClick}
+        >
+            Previous step
+        </Button>
+    )
+}
 
 // Step 2 and Edit proposal share this footer (OTTER-762): the pages differ only in what they
-// submit and what else they must save, so that arrives as props and nothing here reads a context.
+// submit and whether they step back, so that arrives as props and nothing here reads a context.
 export const ProposalFooter: FC<ProposalFooterProps> = ({
     studyId,
     form,
@@ -57,9 +75,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
     isSubmitting,
     validate,
     orderedFieldIds,
-    flushBeforeLeave = nothingToFlush,
-    isFlushing = false,
-    previousHref,
+    hasPreviousStep = false,
 }) => {
     const router = useRouter()
     const { orgSlug } = useParams<{ orgSlug: string }>()
@@ -73,7 +89,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
         orderedFieldIds,
     })
 
-    const isBusy = isSubmitting || isSaving || isFlushing
+    const isBusy = isSubmitting || isSaving
     // Lexical fields store JSON even when empty, so extract the text to detect real content.
     const { researchQuestions, projectSummary, impact, additionalNotes, datasets, piName } = form.values
     const hasContent =
@@ -81,9 +97,9 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
 
     const handlePrevious = async () => {
         // Yjs autosave is inactive in single-user mode, so this is the only write path.
-        const saved = await Promise.all([saveDraft(), flushBeforeLeave()])
-        if (!saved.every(Boolean)) return
-        router.push(previousHref ?? Routes.studyEdit({ orgSlug, studyId }))
+        const saved = await saveDraft()
+        if (!saved) return
+        router.push(Routes.studyEdit({ orgSlug, studyId }))
     }
 
     const handleOpenReviewer = async () => {
@@ -97,18 +113,13 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
     return (
         <>
             <Group mt="xs" justify="space-between" align="flex-start" w="100%">
-                <Button
-                    type="button"
-                    variant="subtle"
-                    size="md"
-                    leftSection={<CaretLeftIcon />}
-                    disabled={isBusy}
-                    loading={isSaving || isFlushing}
+                <PreviousStepButton
+                    isVisible={hasPreviousStep}
+                    isBusy={isBusy}
+                    isSaving={isSaving}
                     onClick={handlePrevious}
-                >
-                    Previous step
-                </Button>
-                <Group align="flex-start">
+                />
+                <Group align="flex-start" ml="auto">
                     <Button variant="outline" size="md" disabled={!hasContent || isBusy} onClick={handleOpenReviewer}>
                         View as reviewer
                     </Button>

@@ -383,16 +383,6 @@ test('Proposal clarification and resubmission', async ({ browser, studyFeatures 
         await page.getByRole('link', { name: /^Edit proposal$/i }).click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEditAndResubmit))
 
-        // OTTER-673: Edit proposal steps back to Step 1, whose Next step returns to Edit proposal
-        // rather than to the proposal status it was opened from.
-        await page.getByRole('button', { name: /^Previous step$/i }).click()
-        await page.waitForURL(
-            study.onStudyPage(LAB_SLUG, (params) => Routes.studyEdit({ ...params, from: 'edit-proposal' })),
-        )
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await page.getByRole('button', { name: 'Next step' }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEditAndResubmit))
-
         await expect(page.getByRole('heading', { name: studyTitle, level: 1 })).toBeVisible()
         await expect(page.getByRole('heading', { name: 'Edit proposal', level: 2 })).toBeVisible()
         // Step 1 owns the title, so this page no longer offers a field for it (OTTER-762).

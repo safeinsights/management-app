@@ -11,8 +11,6 @@ import {
     resolveStepNav,
     codeSubmissionNav,
     codeResubmissionNav,
-    editProposalPreviousStep,
-    setupStepNav,
     type NavCtx,
     type StepNav,
 } from './nav'
@@ -202,12 +200,6 @@ describe('resolveStepNav — proposal phase', () => {
         const nav = resolveStepNav('proposal-feedback', s, { ...ctx, from: 'edit-code' })
         expect(nav.forward?.href).toBe(`${base}/view/code`)
     })
-
-    it('ignores an Edit proposal origin: only Step 1 returns to Edit proposal', () => {
-        const s = state({ ...submitted, status: 'CHANGE-REQUESTED' })
-        const nav = resolveStepNav('proposal-feedback', s, { ...ctx, from: 'edit-proposal' })
-        expect(nav.forward?.href).toBe(`${base}/edit-and-resubmit`)
-    })
 })
 
 describe('resolveStepNav — code phase', () => {
@@ -338,44 +330,6 @@ describe('codeResubmissionNav', () => {
 
     it('never adds a solid action: Resubmit is form-owned', () => {
         expect(solids(codeResubmissionNav(state({ ...decided, resultsApproved: true }), ctx))).toBe(0)
-    })
-})
-
-// Edit proposal's footer follows this; setupStepNav reads the origin back on Step 1 (OTTER-673).
-describe('editProposalPreviousStep', () => {
-    it('steps back to Step 1 and names Edit proposal as the origin', () => {
-        expect(editProposalPreviousStep(ctx)).toEqual({
-            label: 'Previous step',
-            href: `${base}/edit?from=edit-proposal`,
-            variant: 'subtle',
-            testId: 'cta-previous-step',
-        })
-    })
-})
-
-// /edit resolves its own nav as a form route; a submitted study's only action is "Next step" (OTTER-673).
-describe('setupStepNav', () => {
-    it('returns to Edit proposal when the step back came from it', () => {
-        expect(setupStepNav('CHANGE-REQUESTED', { ...ctx, from: 'edit-proposal' })).toEqual({
-            forward: {
-                label: 'Next step',
-                href: `${base}/edit-and-resubmit`,
-                variant: 'solid',
-                testId: 'cta-next-step',
-            },
-        })
-    })
-
-    it.each([
-        ['without an origin', 'CHANGE-REQUESTED', undefined],
-        ['once the proposal is decided', 'APPROVED', 'edit-proposal'],
-        ['for an Edit code origin', 'CHANGE-REQUESTED', 'edit-code'],
-    ] as const)('steps forward to the proposal status %s', (_label, status, from) => {
-        expect(setupStepNav(status, { ...ctx, from }).forward?.href).toBe(`${base}/submitted`)
-    })
-
-    it('gives a draft no action, since its CTA saves and continues', () => {
-        expect(setupStepNav('DRAFT', { ...ctx, from: 'edit-proposal' })).toEqual({})
     })
 })
 

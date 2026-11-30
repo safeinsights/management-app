@@ -5,7 +5,6 @@ import { getProposalFeedbackForStudyAction } from '@/server/actions/review-feedb
 import { getUsersForOrgId, upcomingResubmissionNoteVersion } from '@/server/db/queries'
 import { sessionFromClerk } from '@/server/clerk'
 import { isSessionOrgMember } from '@/lib/utils'
-import { editProposalPreviousStep } from '@/lib/study-screen'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { EditResubmitProvider } from '@/contexts/edit-resubmit'
@@ -16,7 +15,7 @@ export const metadata: Metadata = { title: 'Edit proposal' }
 export default async function StudyEditAndResubmitRoute(props: {
     params: Promise<{ studyId: string; orgSlug: string }>
 }) {
-    const { orgSlug, studyId } = await props.params
+    const { studyId } = await props.params
 
     const study = await getStudyAction({ studyId })
 
@@ -70,7 +69,6 @@ export default async function StudyEditAndResubmitRoute(props: {
                 initialNote={initialNote}
                 studyTitle={study.title}
                 isDraftCreator={isDraftCreator}
-                previousStep={editProposalPreviousStep({ orgSlug, studyId })}
             />
         </EditResubmitProvider>
     )
