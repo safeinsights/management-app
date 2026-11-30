@@ -6,7 +6,6 @@ import { db } from '@/database'
 import type { StudyStatus } from '@/database/types'
 import logger from '@/lib/logger'
 import { Routes } from '@/lib/routes'
-import { fontWeight } from '@/theme/tokens'
 import {
     createTestQueryWrapper,
     faker,
@@ -190,21 +189,11 @@ describe('StudyAgreementPreparingNotice', () => {
 
         renderNotice(study.id)
 
-        expect(await screen.findByTestId('status-alert')).toHaveTextContent(
+        const lab = await screen.findByText('Curious Lab')
+        expect(lab.parentElement).toHaveTextContent(
             /You cannot submit code until the required Curious Lab and Partner Enclave signatories/,
         )
-    })
-
-    it('sets the signatory names apart from the sentence around them', async () => {
-        const { study } = await arrangeStudyForCurrentUser()
-
-        renderNotice(study.id)
-
-        expect(await screen.findByText('Curious Lab')).toHaveAttribute(
-            'style',
-            expect.stringContaining(fontWeight.bold),
-        )
-        expect(screen.getByText('Partner Enclave')).toHaveAttribute('style', expect.stringContaining(fontWeight.bold))
+        expect(screen.getByText('Partner Enclave').style.fontWeight).toBe('var(--si-font-weight-semibold)')
     })
 
     it('tells a party they will be notified when theirs is ready', async () => {

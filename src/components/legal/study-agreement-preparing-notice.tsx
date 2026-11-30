@@ -1,9 +1,8 @@
 'use client'
 
 import type { FC } from 'react'
-import { Text } from '@mantine/core'
+import { OrgName } from '@/components/study/org-name'
 import { StatusAlert } from '@/components/study/status-alert'
-import { fontWeight } from '@/theme/tokens'
 import { legalDocumentTypeLabels } from '@/schema/legal-document'
 import { useStudyAgreementStatus } from './require-study-agreement'
 
@@ -17,22 +16,6 @@ type Props = {
     /** Informative sits inside a step card beside its decision banner and omits the notify note. */
     tone?: 'informative' | 'action'
 }
-
-type SignatoriesProps = { consequence: string; researchLabName: string; dataPartnerName: string }
-
-const Signatories: FC<SignatoriesProps> = ({ consequence, researchLabName, dataPartnerName }) => (
-    <>
-        {consequence} until the required{' '}
-        <Text span inherit fw={fontWeight.bold}>
-            {researchLabName}
-        </Text>{' '}
-        and{' '}
-        <Text span inherit fw={fontWeight.bold}>
-            {dataPartnerName}
-        </Text>{' '}
-        signatories have signed the {legalDocumentTypeLabels.SLA}.
-    </>
-)
 
 // Warning rather than info: an approved study with no agreement is now stalled, not merely waiting.
 // A test study is exempt, and reads as `exempt` rather than `none`.
@@ -58,11 +41,10 @@ export const StudyAgreementPreparingNotice: FC<Props> = ({
     if (status?.state !== 'none') return null
 
     const signatories = (
-        <Signatories
-            consequence={consequence}
-            researchLabName={status.researchLabName}
-            dataPartnerName={status.dataPartnerName}
-        />
+        <>
+            {consequence} until the required <OrgName>{status.researchLabName}</OrgName> and{' '}
+            <OrgName>{status.dataPartnerName}</OrgName> signatories have signed the {legalDocumentTypeLabels.SLA}.
+        </>
     )
 
     if (tone === 'informative')
