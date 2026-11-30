@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import router from 'next-router-mock'
 import { db } from '@/database'
 import { globalAcknowledgementUrl } from '@/lib/global-acknowledgement-redirect'
@@ -72,6 +72,20 @@ describe('RequireLegalAcknowledgement', () => {
 
         await waitFor(() => expect(router.asPath).toBe(globalAcknowledgementUrl(studiesPage)))
         expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it('sends a user to the step on their next click when a version is published mid-session', async () => {
+        const { user } = await mockSessionWithTestData()
+        const queryClient = createTestQueryClient()
+        const key = legalDocumentQueryKeys.nextPendingAcknowledgement()
+
+        renderWithProviders(<RequireLegalAcknowledgement />, { queryClient })
+        await waitFor(() => expect(queryClient.getQueryData(key)).toEqual([]))
+
+        await insertTestLegalDocument({ type: 'TOS', publishedBy: user.id })
+        await act(() => router.push(Routes.researcherStudies))
+
+        await waitFor(() => expect(router.asPath).toBe(globalAcknowledgementUrl(Routes.researcherStudies)))
     })
 
     // The step only marks this query stale, so the app returns holding the pre-ack answer.
