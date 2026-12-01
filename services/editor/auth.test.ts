@@ -14,7 +14,11 @@ import {
     type DbQuery,
     type ParsedDocumentName,
 } from './auth'
-import { ROUND_CLOSING_JOB_STATUSES } from '../../src/lib/job-status-rules.ts'
+import {
+    ENCLAVE_VIEWABLE_STUDY_STATUS,
+    ROUND_CLOSING_JOB_STATUSES,
+    STUDY_STATUSES,
+} from '../../src/lib/job-status-rules.ts'
 
 const STUDY_ID = '019ddb2a-5f38-74ea-b401-94fd79839071'
 const JOB_ID = '019ddb2a-5f38-74ea-b401-94fd798390ff'
@@ -675,13 +679,14 @@ describe('study-events documents', () => {
         await expect(authenticate({ token: 'tok', documentName: doc }, deps)).resolves.toBeDefined()
     })
 
-    it('lists the enclave org only for a submitted study', () => {
+    it.each(STUDY_STATUSES)('lists the enclave org for %s only when the app lets the enclave see it', (status) => {
+        const expected = ENCLAVE_VIEWABLE_STUDY_STATUS[status] ? ['lab-org', 'do-org'] : ['lab-org']
+        expect(studyEventsOrgIds({ org_id: 'do-org', submitted_by_org_id: 'lab-org', status })).toEqual(expected)
+    })
+
+    it('hides a draft from the enclave org', () => {
         expect(studyEventsOrgIds({ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'DRAFT' })).toEqual([
             'lab-org',
-        ])
-        expect(studyEventsOrgIds({ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'APPROVED' })).toEqual([
-            'lab-org',
-            'do-org',
         ])
     })
 

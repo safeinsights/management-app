@@ -15,7 +15,11 @@ import {
     UUID_RE,
     type ProposalTextSlug,
 } from '../../src/lib/collaboration-documents.ts'
-import { ROUND_CLOSING_JOB_STATUSES, type StudyStatusValue } from '../../src/lib/job-status-rules.ts'
+import {
+    ENCLAVE_VIEWABLE_STUDY_STATUS,
+    ROUND_CLOSING_JOB_STATUSES,
+    type StudyStatusValue,
+} from '../../src/lib/job-status-rules.ts'
 
 export type { ProposalTextSlug, StudyStatusValue as StudyStatus }
 
@@ -143,18 +147,6 @@ export function isDocumentEditable(parsed: ParsedDocumentName, snap: StudyEditab
 // The server's study change events, which clients only receive: their connections are read-only.
 export const isReadOnlyDocument = (parsed: ParsedDocumentName): boolean => parsed.kind === 'study-events'
 
-// Repeats ENCLAVE_VIEWABLE_STUDY_STATUS in src/lib/permissions.ts, which the editor image does not
-// carry: an enclave member may see a study only once it is submitted. A Record, so a new status is a
-// type error until someone decides it.
-const ENCLAVE_SEES_STUDY_EVENTS: Record<StudyStatusValue, boolean> = {
-    DRAFT: false,
-    'PENDING-REVIEW': true,
-    'CHANGE-REQUESTED': true,
-    APPROVED: true,
-    REJECTED: true,
-    ARCHIVED: true,
-}
-
 // The orgs whose members may hear a study's change events, by the app's study-view rule: the lab
 // always, the enclave org only for a submitted study.
 export function studyEventsOrgIds(study: {
@@ -162,7 +154,7 @@ export function studyEventsOrgIds(study: {
     submitted_by_org_id: string
     status: StudyStatusValue
 }): string[] {
-    return ENCLAVE_SEES_STUDY_EVENTS[study.status] === true
+    return ENCLAVE_VIEWABLE_STUDY_STATUS[study.status] === true
         ? [study.submitted_by_org_id, study.org_id]
         : [study.submitted_by_org_id]
 }
