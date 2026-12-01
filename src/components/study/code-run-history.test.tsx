@@ -89,7 +89,9 @@ describe('CodeRunHistory', () => {
     it('sets the history container apart from the page with the sunken surface', () => {
         renderWithProviders(<CodeRunHistory runs={RUNS} />)
 
-        expect(screen.getByTestId('code-run-history').getAttribute('style')).toContain(semanticColor('surface.sunken'))
+        expect(screen.getByTestId('code-run-history').getAttribute('style')).toContain(
+            `background: ${semanticColor('surface.sunken')}`,
+        )
     })
 
     it('starts collapsed with a View code run history button', () => {
