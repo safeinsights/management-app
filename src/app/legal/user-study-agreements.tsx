@@ -10,7 +10,6 @@ import {
     AgreementsPanel,
     clampedColumn,
     studyTitleColumn,
-    TruncatedHeader,
     TruncatedNameCell,
 } from '@/components/legal/agreements-table'
 import { testStudyDateCell } from '@/components/study/test-study-label'
@@ -35,7 +34,7 @@ const partyColumn = (accessor: 'fromName' | 'toName', title: string) =>
 const columns: DataTableColumn<StudyAgreement>[] = [
     clampedColumn<StudyAgreement>(96, {
         accessor: 'studyId',
-        title: <TruncatedHeader label="Study ID" />,
+        title: 'Study ID',
         sortable: true,
         render: ({ studyId }) => <TruncatedNameCell name={studyId} />,
     }),

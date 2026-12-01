@@ -41,19 +41,10 @@ export const signedAtColumn = <T extends Pick<AgreementRow, 'signedAt'>>(
     render: (row) => <>{exemptionFor?.(row) ?? formatDayString(row.signedAt)}</>,
 })
 
-// For a header label wider than its column: one line, an ellipsis, and the full label in a tooltip.
-export const TruncatedHeader: FC<{ label: string }> = ({ label }) => (
-    <Tooltip label={label} events={{ hover: true, focus: false, touch: true }}>
-        <Text inherit truncate="end">
-            {label}
-        </Text>
-    </Tooltip>
-)
-
 const ackedAtColumn = <T extends Pick<AgreementRow, 'ackedAt'>>(exemptionFor?: Exemption<T>): DataTableColumn<T> => ({
     accessor: 'ackedAt',
-    // The design's width leaves the label too little room beside our cell padding.
-    title: <TruncatedHeader label="Acknowledged on" />,
+    // The label doesn't fit at the design's width; a string title gets the library's ellipsis and hover title.
+    title: 'Acknowledged on',
     width: 136,
     render: (row) => <>{exemptionFor?.(row) ?? formatInstantAsUtcDay(row.ackedAt)}</>,
 })

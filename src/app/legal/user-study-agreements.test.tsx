@@ -187,15 +187,13 @@ describe('UserStudyAgreements', () => {
         await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(study.id))
     })
 
-    it('shows the clamped Study ID header label in a tooltip', async () => {
+    it('clamps the Study ID header to 96px with its full label as a hover title', async () => {
         await seedAcknowledgedAgreement(`Header ${faker.string.alpha(6)}`, '2026-06-17')
 
         renderWithProviders(<UserStudyAgreements />)
         await waitFor(() => expect(rowTitles()).toHaveLength(1))
         expect(tableHeader('Study ID')).toHaveStyle({ width: '96px' })
-
-        fireEvent.mouseEnter(screen.getByText('Study ID'))
-        await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Study ID'))
+        expect(screen.getByTitle('Study ID')).toBeDefined()
     })
 
     it('clamps long party names to bounded cells and shows them in full in a tooltip', async () => {
