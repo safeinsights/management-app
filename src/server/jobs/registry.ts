@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { generateAndStoreStudyReview } from '@/server/agents/review-agent/runner'
+import { runSemgrepScan, semgrepScanPayloadSchema } from '@/server/job-scan'
 import * as mailer from '@/server/mailer'
 import { runRulesetChange, semgrepRulesetChangePayloadSchema } from '@/server/semgrep-rulesets/change'
 
@@ -46,6 +47,8 @@ const jobs = {
     }),
     // No retry: the request record holds a failure, and its claim would stop a second delivery anyway.
     'semgrep-ruleset-change': defineJob({ payload: semgrepRulesetChangePayloadSchema, run: runRulesetChange }),
+    // No retry: a scan that could not run is recorded as one that did not complete.
+    'semgrep-scan': defineJob({ payload: semgrepScanPayloadSchema, run: runSemgrepScan }),
 }
 
 export type JobName = keyof typeof jobs
