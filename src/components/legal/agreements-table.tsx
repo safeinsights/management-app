@@ -43,9 +43,9 @@ export const signedAtColumn = <T extends Pick<AgreementRow, 'signedAt'>>(
 
 const ackedAtColumn = <T extends Pick<AgreementRow, 'ackedAt'>>(exemptionFor?: Exemption<T>): DataTableColumn<T> => ({
     accessor: 'ackedAt',
+    // The label doesn't fit at the design's width; a string title gets the library's ellipsis and hover title.
     title: 'Acknowledged on',
-    // Over the design's width: with our cell padding the header truncates below this.
-    width: 156,
+    width: 136,
     render: (row) => <>{exemptionFor?.(row) ?? formatInstantAsUtcDay(row.ackedAt)}</>,
 })
 
@@ -106,7 +106,7 @@ export const TruncatedNameCell: FC<{ name: string }> = ({ name }) => (
 // In an auto-layout table a no-wrap cell grows to its text whatever its width says; a zero
 // max-width drops that floor, so the percentage width is what the column gets.
 export const clampedColumn = <T,>(
-    width: string,
+    width: string | number,
     column: DataTableColumn<T> & { noWrap?: never },
     { minWidth }: { minWidth?: number } = {},
 ): DataTableColumn<T> => ({
@@ -118,9 +118,12 @@ export const clampedColumn = <T,>(
 
 type StudyTitleRow = { studyTitle: string | null; studyId: string }
 
-export const studyTitleColumn = <T extends StudyTitleRow>(hrefFor: (row: T) => Route): DataTableColumn<T> =>
+export const studyTitleColumn = <T extends StudyTitleRow>(
+    hrefFor: (row: T) => Route,
+    width = '35%',
+): DataTableColumn<T> =>
     clampedColumn(
-        '35%',
+        width,
         {
             accessor: 'studyTitle',
             title: 'Study title',
