@@ -7,6 +7,7 @@ import {
     readTestSupportFile,
     renderWithProviders,
     screen,
+    userEvent,
     waitFor,
 } from '@/tests/unit.helpers'
 import { previousKeyPair, seedEncryptedArtifact, unrelatedKeyPair } from '@/tests/artifact.helpers'
@@ -268,6 +269,125 @@ describe('SecurityKeyFields', () => {
 
         expect(await screen.findByText(INVALID_ERROR)).toBeInTheDocument()
         expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
+    })
+
+    describe('while the key is edited', () => {
+        const expectNoError = () => {
+            expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
+            expect(screen.queryByText(INVALID_ERROR)).toBeNull()
+            expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-invalid', 'true')
+        }
+
+        it('clears the empty-field error as soon as the key changes', async () => {
+            renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
+            await screen.findByRole('button', { name: 'View' })
+
+            clickView()
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+            expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true')
+
+            enterKey('a')
+
+            expectNoError()
+        })
+
+        it('clears the invalid-key error as soon as the key changes', async () => {
+            renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
+            await screen.findByRole('button', { name: 'View' })
+
+            enterKey('not-a-real-key')
+            clickView()
+            expect(await screen.findByText(INVALID_ERROR)).toBeInTheDocument()
+
+            enterKey('not-a-real-keyx')
+
+            expectNoError()
+        })
+
+        it('keeps the error on a key press that does not change the key', async () => {
+            renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
+            await screen.findByRole('button', { name: 'View' })
+
+            enterKey('not-a-real-key')
+            clickView()
+            expect(await screen.findByText(INVALID_ERROR)).toBeInTheDocument()
+
+            fireEvent.keyDown(screen.getByRole('textbox'), { key: 'ArrowLeft' })
+
+            expect(screen.getByText(INVALID_ERROR)).toBeInTheDocument()
+        })
+
+        it('validates again on the next View click', async () => {
+            renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
+            await screen.findByRole('button', { name: 'View' })
+
+            clickView()
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+            enterKey('a')
+            enterKey('')
+            expectNoError()
+
+            clickView()
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+
+            enterKey('not-a-real-key')
+            expectNoError()
+            clickView()
+            expect(await screen.findByText(INVALID_ERROR)).toBeInTheDocument()
+        })
+    })
+
+    describe('when the field is left', () => {
+        it('shows the empty-field error for a blank key when asked to', async () => {
+            renderWithProviders(
+                <SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} validateOnBlur />,
+            )
+            await screen.findByRole('button', { name: 'View' })
+
+            blurInput()
+
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+            expect(screen.getByRole('textbox')).toHaveAttribute('aria-invalid', 'true')
+        })
+
+        it('treats a whitespace-only key as blank, and a typed key as filled', async () => {
+            renderWithProviders(
+                <SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} validateOnBlur />,
+            )
+            await screen.findByRole('button', { name: 'View' })
+
+            enterKey('not-a-real-key')
+            blurInput()
+            expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
+
+            screen.getByRole('textbox').focus()
+            enterKey('   ')
+            blurInput()
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+        })
+
+        it('does not pull focus back into the field', async () => {
+            renderWithProviders(
+                <SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} validateOnBlur />,
+            )
+            const view = await screen.findByRole('button', { name: 'View' })
+            expect(screen.getByRole('textbox')).toHaveFocus()
+
+            await userEvent.tab()
+
+            expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()
+            expect(view).toHaveFocus()
+            expect(screen.getByRole('textbox')).not.toHaveFocus()
+        })
+
+        it('shows no error for a blank key by default', async () => {
+            renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
+            await screen.findByRole('button', { name: 'View' })
+
+            blurInput()
+
+            expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
+        })
     })
 
     // With nothing to decrypt the parse step accepts any syntactically valid PEM, so neither case
