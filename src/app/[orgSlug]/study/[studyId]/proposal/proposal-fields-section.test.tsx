@@ -93,6 +93,7 @@ const SectionOnPage = (props: PageProps) => {
             websocketProvider={websocketProvider}
             step={EDIT_PROPOSAL_STEP}
             orgName={ORG_NAME}
+            language="R"
             members={[PI, OTHER_PI]}
             researcherName="Ada Lovelace"
             {...props}
@@ -180,6 +181,17 @@ describe('ProposalFieldsSection section header and body copy (OTTER-762)', () =>
         expect(screen.queryByLabelText(/study title/i)).not.toBeInTheDocument()
         expect(screen.queryByText('Study title')).not.toBeInTheDocument()
         expect(screen.queryByText('A study title')).not.toBeInTheDocument()
+    })
+})
+
+describe('ProposalFieldsSection Step 1 choices', () => {
+    it('shows the Data Partner and programming language as plain values, not fields', async () => {
+        await renderSection({ language: 'PYTHON' })
+
+        const terms = screen.getAllByRole('term').map((term) => term.textContent)
+        const values = screen.getAllByRole('definition').map((value) => value.textContent)
+        expect(terms).toEqual(['Data Partner', 'Programming language'])
+        expect(values).toEqual([ORG_NAME, 'Python'])
     })
 })
 

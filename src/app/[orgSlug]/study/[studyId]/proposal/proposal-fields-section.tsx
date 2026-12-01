@@ -19,6 +19,8 @@ import {
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
 import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
+import { languageLabels } from '@/lib/languages'
+import type { Language } from '@/database/types'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
 import { editableTextFields } from './field-config'
@@ -40,6 +42,7 @@ interface ProposalFieldsSectionProps {
     /** "Submit proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
     step: PageHeaderStep
     orgName: string
+    language: Language
     members: MemberOption[]
     researcherName: string
     enclaveOrgSlug?: string
@@ -184,6 +187,25 @@ const GapBelow: FC<{ gap: 'xl' | 'xxl'; rowHeight: string; children: ReactNode }
     <Box mb={`calc(var(--mantine-spacing-${gap}) - ${rowHeight})`}>{children}</Box>
 )
 
+const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) => (
+    <Group gap="xs" wrap="nowrap">
+        <Text component="dt" w={200} fz="sm" fw={fontWeight.bold} lh="var(--si-line-height-tight)">
+            {label}
+        </Text>
+        <Text component="dd" m={0} fz="sm" lh="var(--si-line-height-normal)">
+            {value}
+        </Text>
+    </Group>
+)
+
+// Fixed on Step 1, so shown as plain values rather than fields.
+const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, language }) => (
+    <Stack component="dl" gap="xl" m={0}>
+        <SetupChoiceRow label="Data Partner" value={orgName} />
+        <SetupChoiceRow label="Programming language" value={languageLabels[language]} />
+    </Stack>
+)
+
 // One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
 // collaboration handles as props rather than reading either page's context, so the two cannot
 // drift apart again.
@@ -194,6 +216,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     websocketProvider,
     step,
     orgName,
+    language,
     members,
     researcherName,
     enclaveOrgSlug,
@@ -221,42 +244,46 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                 <Stack gap="lg">
                     <Text>{intro}</Text>
 
-                    <Stack gap={0}>
-                        <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
-                            <DatasetsOfInterestField
-                                form={form}
-                                yjsForm={yjsForm}
-                                orgName={orgName}
-                                enclaveOrgSlug={enclaveOrgSlug}
-                                saveStatus={datasetsSaveStatus}
-                            />
-                        </GapBelow>
+                    <Stack gap="xl">
+                        <SetupChoices orgName={orgName} language={language} />
 
-                        {editableTextFields.map((field) => (
-                            <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
-                                <ProposalTextFieldEntry
-                                    field={field}
+                        <Stack gap={0}>
+                            <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
+                                <DatasetsOfInterestField
                                     form={form}
-                                    studyId={studyId}
-                                    websocketProvider={websocketProvider}
+                                    yjsForm={yjsForm}
+                                    orgName={orgName}
+                                    enclaveOrgSlug={enclaveOrgSlug}
+                                    saveStatus={datasetsSaveStatus}
                                 />
                             </GapBelow>
-                        ))}
 
-                        <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
-                            <PrincipalInvestigatorField
-                                form={form}
-                                yjsForm={yjsForm}
-                                members={members}
-                                saveStatus={piSaveStatus}
+                            {editableTextFields.map((field) => (
+                                <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
+                                    <ProposalTextFieldEntry
+                                        field={field}
+                                        form={form}
+                                        studyId={studyId}
+                                        websocketProvider={websocketProvider}
+                                    />
+                                </GapBelow>
+                            ))}
+
+                            <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
+                                <PrincipalInvestigatorField
+                                    form={form}
+                                    yjsForm={yjsForm}
+                                    members={members}
+                                    saveStatus={piSaveStatus}
+                                />
+                            </GapBelow>
+
+                            <ResearcherField
+                                researcherName={researcherName}
+                                orgName={orgName}
+                                isDraftCreator={isDraftCreator}
                             />
-                        </GapBelow>
-
-                        <ResearcherField
-                            researcherName={researcherName}
-                            orgName={orgName}
-                            isDraftCreator={isDraftCreator}
-                        />
+                        </Stack>
                     </Stack>
                 </Stack>
             </ProposalStepHeader>

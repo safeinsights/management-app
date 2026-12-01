@@ -24,6 +24,7 @@ const renderForm = (data: ProposalDraftData = draftData, props: Partial<Paramete
             <ProposalForm
                 members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                 orgName="Rice University"
+                language="R"
                 researcherName="Ada Lovelace"
                 {...props}
             />
@@ -262,6 +263,7 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
                     <ProposalForm
                         members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                         orgName="Rice University"
+                        language="R"
                         researcherName="Ada Lovelace"
                     />
                 </ProposalProvider>
