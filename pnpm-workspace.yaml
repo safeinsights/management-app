@@ -20,6 +20,8 @@ overrides:
     '@smithy/core': 3.24.3
     '@smithy/types': 4.14.2
     '@types/react': 19.2.14
+    # cross-spawn <7.1.0: CVE-2026-137199 (command injection on Windows batch files), via eslint and ladle.
+    cross-spawn: ^7.1.0
     esbuild: ^0.28.1
     form-data: ^4.0.6
     # follow-redirects <1.16.1: CVE-2026-111755 and CVE-2026-111756 (header handling on redirects), via
@@ -29,7 +31,8 @@ overrides:
     # fast-xml-parser <=5.11.2: GHSA-474x-hrwr-fgx4 (quadratic CPU on unterminated stop-node tags), via @aws-sdk.
     fast-xml-parser: ^5.11.3
     # glob <14.0.2: CVE-2026-118773 (abort does not stop traversal), via @sentry and test-exclude.
-    glob: ^14.0.2
+    # Then GHSA-qxr8-q827-836c against 14.0.5: `ignore` patterns skip the braceExpandMax limit.
+    glob: ^14.0.6
     # minimatch <11.0.1: CVE-2026-118764 (DoS expanding **/.. segments).
     minimatch: ^11.0.1
     # picomatch: newest release. CVE-2026-112366 is still open in it, see .trivyignore.yaml.

@@ -4,7 +4,7 @@ vulnerabilities:
     - id: CVE-2026-112366
       paths:
           - pnpm-lock.yaml
-      expired_at: 2026-12-01
+      expired_at: 2027-01-01
 licenses:
     # libvips ships via @img/sharp-libvips-* and @img/sharp-* packages
     # (transitive of `sharp`, an optionalDependency of Next.js) and is
