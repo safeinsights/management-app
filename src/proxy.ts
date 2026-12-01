@@ -35,6 +35,16 @@ const ANON_ROUTES: Array<string> = [
     Routes.privacyNotice,
 ]
 
+// Bots probe for leaked repos, secrets and backups (`/.git/HEAD`, `/.env`, `/site.tar.gz`). A 404
+// before the auth check keeps them from becoming signin redirects. /dl serves user files of any name.
+const PROBE_EXTENSION_RE = /\.(?:sql|bak|old|swp|tar|tgz|gz|rar|7z|php\d?|aspx?|jsp|cgi)$/i
+
+export function isScannerProbe(pathname: string): boolean {
+    if (pathname.startsWith('/dl/')) return false
+    const hasDotSegment = pathname.split('/').some((seg) => seg.startsWith('.') && seg !== '.well-known')
+    return hasDotSegment || PROBE_EXTENSION_RE.test(pathname)
+}
+
 function isClerkRateLimit(error: unknown): boolean {
     return isClerkAPIResponseError(error) && error.status === 429
 }
@@ -127,6 +137,8 @@ export function continueWithNonce(req: NextRequest): NextResponse {
 export const proxy = clerkMiddleware(async (auth, req) => {
     const pathname = req.nextUrl.pathname
 
+    if (isScannerProbe(pathname)) return new NextResponse(null, { status: 404 })
+
     const redirectSanitized = sanitizeRedirectParam(req)
     if (redirectSanitized) return redirectSanitized
 
@@ -174,7 +186,7 @@ export const proxy = clerkMiddleware(async (auth, req) => {
             // that the server said no. Without it the page can only infer that from its own client
             // state, which is exactly the state that goes stale and stranded the prompt (OTTER-745).
             signInUrl.searchParams.set(BOUNCE_PARAM, BOUNCE_VALUE)
-            log.warn(`attempted to load ${pathname} while not logged in, redirecting to ${signInUrl}`)
+            log.info(`attempted to load ${pathname} while not logged in, redirecting to ${signInUrl}`)
             return NextResponse.redirect(signInUrl)
         }
     }
