@@ -122,6 +122,7 @@ const LatestRunOutputs: FC<LatestRunOutputsProps> = ({
                 description={description}
                 onDecrypted={onDecrypted}
                 onKeyAccepted={onKeyAccepted}
+                validateOnBlur
             />
         )
     }

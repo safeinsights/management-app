@@ -164,6 +164,7 @@ const LatestRunSection: FC<LatestRunSectionProps> = ({ job, decryptedFiles, onDe
                 description={OUTPUTS_KEY_DESCRIPTIONS.awaitingView}
                 onDecrypted={onDecrypted}
                 onKeyAccepted={onKeyAccepted}
+                validateOnBlur
             />
         )
     }

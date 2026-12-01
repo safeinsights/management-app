@@ -193,6 +193,19 @@ describe('SharedOutputsPanel', () => {
             expect(screen.getByTestId('feedback-probe')).toBeInTheDocument()
         })
 
+        it('shows the empty-key error when the key field is left blank, and clears it on input', async () => {
+            const { container } = renderPanel()
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            view.getByRole('textbox').focus()
+            view.getByRole('textbox').blur()
+            expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
+
+            fireEvent.change(view.getByRole('textbox'), { target: { value: 'k' } })
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
+        })
+
         // The outputs are encrypted to the enclave, so the researcher's key opens them only through
         // the wraps the researcher key set carries.
         it("asks for the RESEARCHER key set, not the reviewer's", async () => {
