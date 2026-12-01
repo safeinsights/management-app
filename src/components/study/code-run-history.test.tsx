@@ -24,6 +24,7 @@ import { ARCHIVE_INTEGRITY_MESSAGE } from '@/hooks/use-decrypt-files'
 import { lexicalJson } from '@/lib/lexical'
 import { studyCodeURL } from '@/lib/paths'
 import { latestJobForStudy, priorCodeRunsForStudy } from '@/server/db/queries'
+import { semanticColor } from '@/theme/tokens'
 import {
     CodeRunHistory,
     decryptedSummary,
@@ -83,6 +84,12 @@ describe('CodeRunHistory', () => {
         renderWithProviders(<CodeRunHistory runs={runsOf(count)} />)
 
         expect(screen.getByRole('heading', { name: `Code run history (${count})` })).toBeInTheDocument()
+    })
+
+    it('sets the history container apart from the page with the sunken surface', () => {
+        renderWithProviders(<CodeRunHistory runs={RUNS} />)
+
+        expect(screen.getByTestId('code-run-history').getAttribute('style')).toContain(semanticColor('surface.sunken'))
     })
 
     it('starts collapsed with a View code run history button', () => {
