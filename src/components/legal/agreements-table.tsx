@@ -41,11 +41,20 @@ export const signedAtColumn = <T extends Pick<AgreementRow, 'signedAt'>>(
     render: (row) => <>{exemptionFor?.(row) ?? formatDayString(row.signedAt)}</>,
 })
 
+// For a header label wider than its column: one line, an ellipsis, and the full label in a tooltip.
+export const TruncatedHeader: FC<{ label: string }> = ({ label }) => (
+    <Tooltip label={label} events={{ hover: true, focus: false, touch: true }}>
+        <Text inherit truncate="end">
+            {label}
+        </Text>
+    </Tooltip>
+)
+
 const ackedAtColumn = <T extends Pick<AgreementRow, 'ackedAt'>>(exemptionFor?: Exemption<T>): DataTableColumn<T> => ({
     accessor: 'ackedAt',
-    title: 'Acknowledged on',
-    // Over the design's width: with our cell padding the header truncates below this.
-    width: 156,
+    // The design's width leaves the label too little room beside our cell padding.
+    title: <TruncatedHeader label="Acknowledged on" />,
+    width: 136,
     render: (row) => <>{exemptionFor?.(row) ?? formatInstantAsUtcDay(row.ackedAt)}</>,
 })
 
@@ -106,7 +115,7 @@ export const TruncatedNameCell: FC<{ name: string }> = ({ name }) => (
 // In an auto-layout table a no-wrap cell grows to its text whatever its width says; a zero
 // max-width drops that floor, so the percentage width is what the column gets.
 export const clampedColumn = <T,>(
-    width: string,
+    width: string | number,
     column: DataTableColumn<T> & { noWrap?: never },
     { minWidth }: { minWidth?: number } = {},
 ): DataTableColumn<T> => ({
@@ -118,9 +127,12 @@ export const clampedColumn = <T,>(
 
 type StudyTitleRow = { studyTitle: string | null; studyId: string }
 
-export const studyTitleColumn = <T extends StudyTitleRow>(hrefFor: (row: T) => Route): DataTableColumn<T> =>
+export const studyTitleColumn = <T extends StudyTitleRow>(
+    hrefFor: (row: T) => Route,
+    width = '35%',
+): DataTableColumn<T> =>
     clampedColumn(
-        '35%',
+        width,
         {
             accessor: 'studyTitle',
             title: 'Study title',

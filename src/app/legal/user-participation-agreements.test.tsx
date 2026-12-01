@@ -109,6 +109,19 @@ describe('UserParticipationAgreements', () => {
         await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name))
     })
 
+    it('fits Acknowledged on to 136px and shows its clamped header label in a tooltip', async () => {
+        const { org } = await seedAcknowledgedAgreement('DOPA', '2026-04-04')
+
+        renderWithProviders(<UserParticipationAgreements type="DOPA" />)
+
+        await waitFor(() => expect(screen.getByText(org.name)).toBeDefined())
+        const label = screen.getByText('Acknowledged on')
+        expect(label.closest('th')).toHaveStyle({ width: '136px' })
+
+        fireEvent.mouseEnter(label)
+        await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Acknowledged on'))
+    })
+
     it('offers no column to sort by', async () => {
         const { org } = await seedAcknowledgedAgreement('DOPA', '2026-04-04')
 
