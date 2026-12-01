@@ -1,11 +1,12 @@
 'use client'
 
-import { FC } from 'react'
-import { Anchor, Box, Group, Paper, Select, Stack, Text } from '@mantine/core'
+import { FC, type ReactNode } from 'react'
+import { Anchor, Box, Group, Select, Stack, Text } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
+import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
 import { DatasetMultiSelect } from '@/components/dataset-multi-select'
@@ -173,6 +174,16 @@ const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form,
     )
 }
 
+// Figma measures each gap from the input box, so the row a field renders under it (FormField's
+// reserved error line, the editor's counter) comes out of the gap.
+const ERROR_ROW_HEIGHT = `calc(var(--mantine-spacing-xs) + ${ERROR_LINE_MIN_HEIGHT})`
+const COUNTER_ROW_HEIGHT =
+    'calc(var(--mantine-spacing-xxs) + var(--mantine-font-size-xs) * var(--mantine-line-height-xs))'
+
+const GapBelow: FC<{ gap: 'xl' | 'xxl'; rowHeight: string; children: ReactNode }> = ({ gap, rowHeight, children }) => (
+    <Box mb={`calc(var(--mantine-spacing-${gap}) - ${rowHeight})`}>{children}</Box>
+)
+
 // One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
 // collaboration handles as props rather than reading either page's context, so the two cannot
 // drift apart again.
@@ -210,42 +221,45 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                 <Stack gap="lg">
                     <Text>{intro}</Text>
 
-                    <DatasetsOfInterestField
-                        form={form}
-                        yjsForm={yjsForm}
-                        orgName={orgName}
-                        enclaveOrgSlug={enclaveOrgSlug}
-                        saveStatus={datasetsSaveStatus}
-                    />
+                    <Stack gap={0}>
+                        <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
+                            <DatasetsOfInterestField
+                                form={form}
+                                yjsForm={yjsForm}
+                                orgName={orgName}
+                                enclaveOrgSlug={enclaveOrgSlug}
+                                saveStatus={datasetsSaveStatus}
+                            />
+                        </GapBelow>
+
+                        {editableTextFields.map((field) => (
+                            <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
+                                <ProposalTextFieldEntry
+                                    field={field}
+                                    form={form}
+                                    studyId={studyId}
+                                    websocketProvider={websocketProvider}
+                                />
+                            </GapBelow>
+                        ))}
+
+                        <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
+                            <PrincipalInvestigatorField
+                                form={form}
+                                yjsForm={yjsForm}
+                                members={members}
+                                saveStatus={piSaveStatus}
+                            />
+                        </GapBelow>
+
+                        <ResearcherField
+                            researcherName={researcherName}
+                            orgName={orgName}
+                            isDraftCreator={isDraftCreator}
+                        />
+                    </Stack>
                 </Stack>
             </ProposalStepHeader>
-
-            {editableTextFields.map((field) => (
-                <ProposalTextFieldEntry
-                    key={field.id}
-                    field={field}
-                    form={form}
-                    studyId={studyId}
-                    websocketProvider={websocketProvider}
-                />
-            ))}
-
-            <Paper p="xxl">
-                <Stack gap="xxl">
-                    <PrincipalInvestigatorField
-                        form={form}
-                        yjsForm={yjsForm}
-                        members={members}
-                        saveStatus={piSaveStatus}
-                    />
-
-                    <ResearcherField
-                        researcherName={researcherName}
-                        orgName={orgName}
-                        isDraftCreator={isDraftCreator}
-                    />
-                </Stack>
-            </Paper>
         </Stack>
     )
 }
