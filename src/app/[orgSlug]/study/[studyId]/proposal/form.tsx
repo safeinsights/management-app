@@ -56,7 +56,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
             editableStatuses={PROPOSAL_EDITABLE_STATUSES}
             redirectTarget="studySubmitted"
         >
-            <Stack gap="xxl">
+            <Stack gap="xl">
                 <ProposalFieldsSection
                     studyId={studyId}
                     form={form}
