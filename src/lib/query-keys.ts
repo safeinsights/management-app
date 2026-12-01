@@ -59,9 +59,24 @@ export const queryKeys = {
     orgDataSources: (orgSlug: string) => ['org', orgSlug, 'data-sources'] as const,
     orgCodeEnvs: (orgSlug: string) => ['org', orgSlug, 'code-envs'] as const,
     orgCodeEnvHistory: (orgSlug: string, codeEnvId: string) => ['org', orgSlug, 'code-env-history', codeEnvId] as const,
+    // Data source rows list their code envs, and proposal setup builds its languages from them.
+    codeEnvDependents: (orgSlug: string) =>
+        [
+            ['org', orgSlug, 'code-envs'],
+            ['org', orgSlug, 'data-sources'],
+            ['org', orgSlug, 'languages'],
+            ['orgs-with-languages'],
+        ] as const,
+    // Code envs list their linked data sources.
+    dataSourceDependents: (orgSlug: string) =>
+        [
+            ['org', orgSlug, 'data-sources'],
+            ['org', orgSlug, 'code-envs'],
+        ] as const,
     orgTestLabs: (orgSlug: string) => ['org', orgSlug, 'test-labs'] as const,
     orgEligibleTestLabs: (orgSlug: string) => ['org', orgSlug, 'eligible-test-labs'] as const,
     orgPendingUsers: (orgSlug: string) => ['org', orgSlug, 'pending-users'] as const,
+    orgUsersAll: (orgSlug: string) => ['org', orgSlug, 'users'] as const,
     orgUsers: (orgSlug: string, sort: UserSort) => ['org', orgSlug, 'users', sort] as const,
 
     inviteOrgInfo: (inviteId: string) => ['invite', inviteId, 'org-info'] as const,
