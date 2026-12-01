@@ -14,7 +14,9 @@ export function buildStudyEvent(input: StudyEventInput): string {
     return payload
 }
 
-// Pass the transaction that holds the write: Postgres delivers the event only when it commits.
+// Postgres delivers the event only when the write's transaction commits. On the pool it would go out
+// at once, and an open page would read the data before the write landed.
 export async function notifyStudyChanged(executor: DBExecutor, input: StudyEventInput): Promise<void> {
+    if (!executor.isTransaction) throw new Error('notifyStudyChanged needs the transaction that holds the write')
     await sql`select pg_notify(${STUDY_EVENTS_CHANNEL}, ${buildStudyEvent(input)})`.execute(executor)
 }

@@ -30,7 +30,6 @@ import type { PhasedStepNav } from '@/lib/study-screen'
 import type { JobFileInfo } from '@/lib/types'
 import type { LatestJobForStudy, PriorCodeRun } from '@/server/db/queries'
 import { PageLayout } from '@/components/page-layout'
-import { useStudyEvents } from '@/hooks/use-study-events'
 
 // Module-level so the no-key path hands the same array identity down on every render.
 const NO_FILES: JobFileInfo[] = []
@@ -71,7 +70,6 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
 }) => {
     const { decryptedFiles, isLocked: isUndecrypted, onDecrypted } = useDecryptPhase()
     const priorOutputs = usePriorRunOutputs(priorRuns)
-    const { tabId: tabSessionId } = useStudyEvents()
     const isRoundOpen = !hasOutputsDecision((job.statusChanges ?? []).map((change) => change.status))
 
     // Read from the job's own files, never from an empty fetchEncryptedJobFiles result, which
@@ -133,7 +131,6 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                             studyId={studyId}
                             job={job}
                             labName={labName}
-                            tabSessionId={tabSessionId}
                         />
                         {/* After both phases rather than inside either, so decrypting does not remount
                             the history and drop what the reviewer had opened. */}
@@ -191,20 +188,11 @@ type UnlockedPhaseProps = {
     studyId: string
     job: NonNullable<LatestJobForStudy>
     labName: string
-    tabSessionId: string
 }
 
 // Split from the panel so mounting the collaborative editor and its websocket waits until
 // decryption has happened.
-const UnlockedPhase: FC<UnlockedPhaseProps> = ({
-    decryptedFiles,
-    canShareOutputs,
-    orgSlug,
-    studyId,
-    job,
-    labName,
-    tabSessionId,
-}) => {
+const UnlockedPhase: FC<UnlockedPhaseProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
     if (decryptedFiles === null) return null
     return (
         <ReviewBody
@@ -214,29 +202,19 @@ const UnlockedPhase: FC<UnlockedPhaseProps> = ({
             studyId={studyId}
             job={job}
             labName={labName}
-            tabSessionId={tabSessionId}
         />
     )
 }
 
 type ReviewBodyProps = Omit<UnlockedPhaseProps, 'decryptedFiles'> & { decryptedFiles: JobFileInfo[] }
 
-const ReviewBody: FC<ReviewBodyProps> = ({
-    decryptedFiles,
-    canShareOutputs,
-    orgSlug,
-    studyId,
-    job,
-    labName,
-    tabSessionId,
-}) => {
+const ReviewBody: FC<ReviewBodyProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
     const decision = useOutputsDecision({
         orgSlug,
         studyId,
         jobId: job.id,
         labName,
         decryptedFiles,
-        tabSessionId,
     })
 
     return (

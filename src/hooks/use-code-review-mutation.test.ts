@@ -7,7 +7,6 @@ import {
     db,
     describe,
     expect,
-    faker,
     insertTestJobStatus,
     insertTestStudyJobData,
     it,
@@ -21,6 +20,7 @@ import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
 import { useCodeReviewMutation, type SubmitCodeReviewArgs } from './use-code-review-mutation'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import type { CodeReviewCriteria } from './use-code-review-evaluation-map'
 
 const validFeedback = buildFeedback(60)
@@ -45,10 +45,11 @@ const setApprovedStudyAndCodeSubmitted = async () => {
 }
 
 describe('useCodeReviewMutation', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
@@ -57,10 +58,9 @@ describe('useCodeReviewMutation', () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
         const events = captureStudyEvents()
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
             result.current.submitReview(approval)
@@ -84,9 +84,8 @@ describe('useCodeReviewMutation', () => {
             jobId: job.id,
             change: 'code-review-submitted',
             submittedBy: { name: expect.stringMatching(/.+/) },
-            originTabId: tabSessionId,
+            originTabId: tabId,
         })
-        expect(events.executors[0].isTransaction).toBe(true)
 
         // Bare /review resolves an approved study forward to the outputs step.
         await waitFor(() =>
@@ -98,10 +97,9 @@ describe('useCodeReviewMutation', () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
         const events = captureStudyEvents()
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
             result.current.submitReview({
@@ -137,10 +135,9 @@ describe('useCodeReviewMutation', () => {
         // latest code change a decision rather than a submission, which the claim rejects.
         await insertTestJobStatus(job.id, 'CODE-APPROVED', { userId: study.researcherId })
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
             result.current.submitReview(approval)
@@ -161,10 +158,9 @@ describe('useCodeReviewMutation', () => {
         const { org, study } = await setApprovedStudyAndCodeSubmitted()
         const events = captureStudyEvents()
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         // No render between the two calls, as with both clicks of a double-click.
         await act(async () => {
@@ -190,10 +186,9 @@ describe('useCodeReviewMutation', () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
         await insertTestJobStatus(job.id, 'CODE-APPROVED', { userId: study.researcherId })
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
             result.current.submitReview(approval)

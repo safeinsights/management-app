@@ -21,7 +21,7 @@ const LAB = 'Rice Lab'
 // service, so its share has to be mounted above it.
 const renderDecision = () => {
     // Fixed per render, not per call, as a page holds them.
-    const ids = { studyId: faker.string.uuid(), jobId: faker.string.uuid(), tabSessionId: faker.string.uuid() }
+    const ids = { studyId: faker.string.uuid(), jobId: faker.string.uuid() }
     const QueryWrapper = createTestQueryWrapper()
     const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryWrapper>
@@ -140,7 +140,6 @@ describe('useOutputsDecision after a refused submit', () => {
     const renderWithBackstop = () => {
         const studyId = faker.string.uuid()
         const jobId = faker.string.uuid()
-        const tabSessionId = faker.string.uuid()
         const QueryWrapper = createTestQueryWrapper()
         const wrapper = ({ children }: { children: ReactNode }) => (
             <QueryWrapper>
@@ -168,7 +167,6 @@ describe('useOutputsDecision after a refused submit', () => {
                     jobId,
                     labName: LAB,
                     decryptedFiles: [],
-                    tabSessionId,
                 }),
             { wrapper },
         )

@@ -198,7 +198,11 @@ describe('transitionJob JOB-ERRORED email', () => {
 describe('transitionJob study events', () => {
     it('records the events it publishes through the pass-through spy', async () => {
         const events = captureStudyEvents()
-        await notifyStudyChanged(db, { studyId: '01a1fb45-743f-7745-bd47-adbced0a2312', change: 'study-status' })
+        await db
+            .transaction()
+            .execute((trx) =>
+                notifyStudyChanged(trx, { studyId: '01a1fb45-743f-7745-bd47-adbced0a2312', change: 'study-status' }),
+            )
         expect(events.events).toEqual([{ studyId: '01a1fb45-743f-7745-bd47-adbced0a2312', change: 'study-status' }])
     })
 
@@ -209,7 +213,6 @@ describe('transitionJob study events', () => {
         await transitionJob(db, job.id, 'CODE-SCANNED', { actor: 'service' })
 
         expect(events.events).toEqual([{ studyId: study.id, jobId: job.id, change: 'job-status' }])
-        expect(events.executors.map((executor) => executor.isTransaction)).toEqual([true])
     })
 
     it('publishes nothing for a repeated status, a refused move or publish: false', async () => {

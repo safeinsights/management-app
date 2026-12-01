@@ -527,7 +527,6 @@ describe('Study Job Actions', () => {
                 }),
                 { studyId: fixture.study.id, jobId: fixture.job.id, change: 'job-status', originTabId: 'tab-1' },
             ])
-            expect(events.executors.every((executor) => executor.isTransaction)).toBe(true)
         })
 
         test('does not count a visit to shared outputs that are still encrypted', async () => {

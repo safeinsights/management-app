@@ -27,7 +27,6 @@ import { CodeReviewFeedbackSection, DECISION_GROUP_ID, FEEDBACK_INPUT_ID } from 
 import { CodeReviewSubmissionListener } from './code-review-submission-listener'
 import { CODE_REVIEW_CRITERIA_KEYS } from '@/hooks/use-code-review-evaluation-map'
 import type { CodeReviewCriteria, CodeReviewCriteriaDraft } from '@/hooks/use-code-review-evaluation-map'
-import { useStudyEvents } from '@/hooks/use-study-events'
 
 type Props = {
     orgSlug: string
@@ -61,17 +60,7 @@ const flaggedFields = (
     [DECISION_GROUP_ID]: hasDecisionError,
 })
 
-function useCodeReview({
-    orgSlug,
-    studyId,
-    tabSessionId,
-    labName,
-}: {
-    orgSlug: string
-    studyId: string
-    tabSessionId: string
-    labName: string
-}) {
+function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId: string; labName: string }) {
     const feedback = useReviewFeedback(`Enter your feedback for ${labName}.`)
     const decision = useReviewDecision<CodeDecision>()
     const [confirmOpen, { open: openConfirm, close: closeConfirm }] = useDisclosure(false)
@@ -97,7 +86,7 @@ function useCodeReview({
         },
     })
 
-    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, orgSlug, tabSessionId })
+    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, orgSlug })
 
     const handleSubmit = async () => {
         setHasAttemptedSubmit(true)
@@ -250,8 +239,6 @@ function NonEditableBody({ isVisible, nav }: NonEditableBodyProps) {
 }
 
 export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
-    const { tabId: tabSessionId } = useStudyEvents()
-
     const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
     const labName = study.submittingLabName
     const proposalHref = Routes.studyReviewProposal({ orgSlug, studyId: study.id })
@@ -266,7 +253,7 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
         handleConfirmSubmit,
         isSubmitting,
         hasAttemptedSubmit,
-    } = useCodeReview({ orgSlug, studyId: study.id, tabSessionId, labName })
+    } = useCodeReview({ orgSlug, studyId: study.id, labName })
 
     return (
         <StudyKickOutProvider

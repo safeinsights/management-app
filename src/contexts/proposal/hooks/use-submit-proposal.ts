@@ -6,6 +6,7 @@ import { useMutation } from '@/common'
 import { finalizeStudySubmissionAction } from '@/server/actions/study-proposal.actions'
 import { actionResult } from '@/lib/utils'
 import { Routes } from '@/lib/routes'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 import { type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { buildStudyInfo } from './build-study-info'
@@ -15,11 +16,11 @@ import { reportSubmissionFailure, SUBMIT_SUCCESS_TITLE } from './submission-toas
 interface UseSubmitProposalOptions {
     studyId: string
     form: UseFormReturnType<ProposalFormValues>
-    tabSessionId: string
 }
 
-export function useSubmitProposal({ studyId, form, tabSessionId }: UseSubmitProposalOptions) {
+export function useSubmitProposal({ studyId, form }: UseSubmitProposalOptions) {
     const router = useRouter()
+    const { tabId } = useStudyEvents()
     const { orgSlug } = useParams<{ orgSlug: string }>()
     // reportErrors false because the failure branch below folds the outcome into its own toast.
     const { saveDraft } = useSaveProposalDraft(studyId, form, { titleMode: 'omit', reportErrors: false })
@@ -34,7 +35,7 @@ export function useSubmitProposal({ studyId, form, tabSessionId }: UseSubmitProp
                 await finalizeStudySubmissionAction({
                     studyId,
                     studyInfo: buildStudyInfo(form.getValues(), 'omit'),
-                    originTabId: tabSessionId,
+                    originTabId: tabId,
                 }),
             ),
         onSuccess: () => {

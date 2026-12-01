@@ -4,7 +4,7 @@ import { studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documen
 import * as studyEvents from '@/server/study-events'
 
 // A pass-through spy: the real pg_notify still runs, so Postgres checks the channel and payload,
-// and the test transaction's rollback drops it. Records each event and the executor it ran on.
+// and the test transaction's rollback drops it. Records each event.
 export function captureStudyEvents() {
     const spy = vi.spyOn(studyEvents, 'notifyStudyChanged')
     // Records from this call on, so events the test's own setup published are not counted.
@@ -12,9 +12,6 @@ export function captureStudyEvents() {
     return {
         get events() {
             return spy.mock.calls.map(([, input]) => input)
-        },
-        get executors() {
-            return spy.mock.calls.map(([executor]) => executor)
         },
     }
 }

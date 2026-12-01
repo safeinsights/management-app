@@ -244,7 +244,6 @@ describe('CodeUploadPage', () => {
                 originTabId: expect.any(String),
             }),
         ])
-        expect(events.executors[0].isTransaction).toBe(true)
     })
 
     it('shows error notification when IDE file upload to S3 fails', async () => {

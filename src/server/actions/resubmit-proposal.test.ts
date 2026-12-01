@@ -235,7 +235,6 @@ describe('resubmitProposalAction', () => {
                 originTabId: 'tab-1',
             },
         ])
-        expect(events.executors[0].isTransaction).toBe(true)
     })
 
     it('rejects resubmission when study is not CHANGE-REQUESTED', async () => {

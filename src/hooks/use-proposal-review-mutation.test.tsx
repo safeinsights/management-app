@@ -8,7 +8,6 @@ import {
     db,
     describe,
     expect,
-    faker,
     insertTestStudyJobData,
     it,
     mockSessionWithTestData,
@@ -22,15 +21,17 @@ import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
 
 describe('useProposalReviewMutation', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
@@ -50,7 +51,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },
@@ -77,9 +77,8 @@ describe('useProposalReviewMutation', () => {
             studyId: study.id,
             change: 'proposal-review-submitted',
             submittedBy: { name: expect.stringMatching(/.+/) },
-            originTabId: tabSessionId,
+            originTabId: tabId,
         })
-        expect(events.executors[0].isTransaction).toBe(true)
 
         expect(notifications.show).toHaveBeenCalledWith(
             expect.objectContaining({ 'data-toast-kind': 'success', title: 'Decision submitted' }),
@@ -111,7 +110,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },
@@ -136,9 +134,8 @@ describe('useProposalReviewMutation', () => {
             studyId: study.id,
             change: 'proposal-review-submitted',
             submittedBy: { name: expect.stringMatching(/.+/) },
-            originTabId: tabSessionId,
+            originTabId: tabId,
         })
-        expect(events.executors[0].isTransaction).toBe(true)
         // The editable screen is already this URL, so push alone would leave the locked form mounted.
         expect(refresh).toHaveBeenCalledTimes(1)
     })
@@ -160,7 +157,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },
@@ -200,7 +196,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },
@@ -228,7 +223,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },
@@ -268,7 +262,6 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
             { wrapper: createTestQueryWrapper() },

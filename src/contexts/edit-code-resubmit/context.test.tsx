@@ -159,7 +159,6 @@ describe('EditCodeResubmitProvider', () => {
             submittedBy: { name: expect.stringMatching(/.+/) },
             originTabId: expect.any(String),
         })
-        expect(events.executors[0].isTransaction).toBe(true)
     })
 
     it('marks the cached previews of the resubmitted round stale, since the round keeps its job id', async () => {

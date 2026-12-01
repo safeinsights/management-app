@@ -37,8 +37,6 @@ interface EditResubmitContextValue {
     noteLastSavedAt: Date | null
     websocketProvider: HocuspocusProviderWebsocket | null
     yjsForm: ReturnType<typeof useYjsFormMap>
-    /** This tab's id, sent with the resubmit so the tab skips its own study event. */
-    tabSessionId: string
 }
 
 const EditResubmitContext = createContext<EditResubmitContextValue | null>(null)
@@ -77,7 +75,7 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         initialValues: { ...initialResubmitNoteValue, resubmissionNote: normalizedInitialNote },
     })
 
-    const { websocketProvider, yjsForm, tabSessionId } = useProposalCollaboration({
+    const { websocketProvider, yjsForm } = useProposalCollaboration({
         studyId,
         form,
         collabKeys: PROPOSAL_PAGE_COLLAB_KEYS,
@@ -166,7 +164,6 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         studyId,
         form,
         noteForm,
-        tabSessionId,
         flushNote,
     })
 
@@ -182,7 +179,6 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             noteLastSavedAt,
             websocketProvider,
             yjsForm,
-            tabSessionId,
         }),
         [
             studyId,
@@ -195,7 +191,6 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             noteLastSavedAt,
             websocketProvider,
             yjsForm,
-            tabSessionId,
         ],
     )
 

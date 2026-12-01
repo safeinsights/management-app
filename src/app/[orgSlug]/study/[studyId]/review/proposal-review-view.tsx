@@ -19,7 +19,6 @@ import { ProposalSection, proposalReviewStep } from './proposal-section'
 import { DECISION_RADIO_NAME, ReviewDecisionSection } from './review-decision-section'
 import { ReviewFeedbackSection } from './review-feedback-section'
 import { type StudyForReview } from './review-types'
-import { useStudyEvents } from '@/hooks/use-study-events'
 
 const REVIEW_EDITABLE_STATUSES = ['PENDING-REVIEW'] as const
 
@@ -47,13 +46,11 @@ type ProposalReviewViewProps = {
 function useProposalReview({
     orgSlug,
     studyId,
-    tabSessionId,
     reviewVersion,
     submittingLabName,
 }: {
     orgSlug: string
     studyId: string
-    tabSessionId: string
     reviewVersion: number
     submittingLabName: string
 }) {
@@ -64,7 +61,6 @@ function useProposalReview({
     const { submitReview, isSubmitting } = useProposalReviewMutation({
         studyId,
         orgSlug,
-        tabSessionId,
         reviewVersion,
     })
 
@@ -128,13 +124,10 @@ const ReviewActionsBar: FC<ReviewActionsBarProps> = ({ study, isSubmitting, onSu
 // Lives inside <ReviewFeedbackProviderShare> so useProposalReviewMutation can reach the editor's
 // HocuspocusProvider; without the split it would call the hook above its provider and throw.
 function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion }: ProposalReviewViewProps) {
-    const { tabId: tabSessionId } = useStudyEvents()
-
     const { feedback, decision, handleSubmit, modalOpen, closeModal, handleConfirmSubmit, isSubmitting } =
         useProposalReview({
             orgSlug,
             studyId: study.id,
-            tabSessionId,
             reviewVersion,
             submittingLabName: study.submittingLabName,
         })

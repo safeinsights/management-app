@@ -8,7 +8,6 @@ import {
     db,
     describe,
     expect,
-    faker,
     it,
     renderHook,
     setTestStudyStatus,
@@ -35,6 +34,7 @@ import {
     SUBMIT_SUCCESS_TITLE,
 } from '@/contexts/proposal/hooks/submission-toasts'
 import { useResubmitProposal } from './use-resubmit-proposal'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 const buildValidProposalValues = (piUserId: string): ProposalFormValues => ({
     title: 'Resubmitted Title',
@@ -53,7 +53,6 @@ type HookArgs = {
     studyId: string
     values: ProposalFormValues
     note?: string
-    tabSessionId: string
     flushNote?: () => Promise<boolean>
     withValidation?: boolean
 }
@@ -62,7 +61,6 @@ const renderResubmit = ({
     studyId,
     values,
     note = VALID_NOTE,
-    tabSessionId,
     flushNote = () => Promise.resolve(true),
     withValidation = false,
 }: HookArgs) =>
@@ -78,7 +76,7 @@ const renderResubmit = ({
                 initialValues: { ...initialResubmitNoteValue, resubmissionNote: note },
                 validate: withValidation ? zodResolver(resubmitNoteSchema) : undefined,
             })
-            const resubmit = useResubmitProposal({ studyId, form, noteForm, tabSessionId, flushNote })
+            const resubmit = useResubmitProposal({ studyId, form, noteForm, flushNote })
             return { form, noteForm, ...resubmit }
         },
         { wrapper: createTestQueryWrapper() },
@@ -90,10 +88,11 @@ const failureToast = () =>
     )
 
 describe('useResubmitProposal', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
@@ -106,7 +105,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
         })
 
         await act(async () => {
@@ -128,9 +126,8 @@ describe('useResubmitProposal', () => {
             change: 'proposal-submitted',
             submittedBy: { name: expect.stringMatching(/.+/) },
             orgName: enclave.name,
-            originTabId: tabSessionId,
+            originTabId: tabId,
         })
-        expect(events.executors[0].isTransaction).toBe(true)
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
     })
@@ -148,7 +145,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: { ...buildValidProposalValues(user.id), title: 'stale form copy' },
-            tabSessionId,
         })
 
         await act(async () => {
@@ -173,7 +169,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
         })
 
         await act(async () => {
@@ -197,7 +192,6 @@ describe('useResubmitProposal', () => {
             studyId,
             values: initialProposalValues,
             note: '',
-            tabSessionId,
             withValidation: true,
         })
 
@@ -219,7 +213,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
         })
 
         await act(async () => {
@@ -239,7 +232,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
             flushNote: () => Promise.resolve(false),
         })
 
@@ -263,7 +255,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
         })
 
         // Dirty, so the recovery save runs rather than short-circuiting on a pristine form.
@@ -296,7 +287,6 @@ describe('useResubmitProposal', () => {
         const { result } = renderResubmit({
             studyId,
             values: buildValidProposalValues(user.id),
-            tabSessionId,
         })
 
         await act(async () => {

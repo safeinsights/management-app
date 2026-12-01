@@ -21,7 +21,6 @@ interface ProposalContextValue {
     isSubmitting: boolean
     websocketProvider: HocuspocusProviderWebsocket | null
     yjsForm: ReturnType<typeof useYjsFormMap>
-    tabSessionId: string
 }
 
 const ProposalContext = createContext<ProposalContextValue | null>(null)
@@ -60,13 +59,13 @@ export function ProposalProvider({ children, studyId, draftData }: ProposalProvi
 
     // Unconditional because this provider only ever serves a DRAFT; the route redirects
     // CHANGE-REQUESTED away.
-    const { websocketProvider, yjsForm, tabSessionId } = useProposalCollaboration({
+    const { websocketProvider, yjsForm } = useProposalCollaboration({
         studyId,
         form,
         collabKeys: PROPOSAL_PAGE_COLLAB_KEYS,
     })
 
-    const { submitProposal, isSubmitting } = useSubmitProposal({ studyId, form, tabSessionId })
+    const { submitProposal, isSubmitting } = useSubmitProposal({ studyId, form })
 
     const value = useMemo(
         () => ({
@@ -76,9 +75,8 @@ export function ProposalProvider({ children, studyId, draftData }: ProposalProvi
             isSubmitting,
             websocketProvider,
             yjsForm,
-            tabSessionId,
         }),
-        [studyId, form, submitProposal, isSubmitting, websocketProvider, yjsForm, tabSessionId],
+        [studyId, form, submitProposal, isSubmitting, websocketProvider, yjsForm],
     )
 
     return <ProposalContext.Provider value={value}>{children}</ProposalContext.Provider>

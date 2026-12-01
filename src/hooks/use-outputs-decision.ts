@@ -14,6 +14,7 @@ import { actionResult } from '@/lib/utils'
 import { useOutputsDecisionMap } from '@/hooks/use-outputs-decision-map'
 import { useOutputsReviewFeedbackProvider } from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import { OUTPUTS_DECISION_ERRORS, OUTPUTS_FEEDBACK_MAX_CHARACTERS, type OutputsDecision } from '@/lib/outputs-review'
 import type { JobFileInfo } from '@/lib/types'
 import { submitOutputsDecisionAction } from '@/server/actions/study-job.actions'
@@ -25,22 +26,15 @@ type UseOutputsDecisionOptions = {
     jobId: string
     labName: string
     decryptedFiles: JobFileInfo[]
-    /** Distinguishes this tab from the same reviewer's other tabs, which are peers, not the author. */
-    tabSessionId: string
 }
 
 // Visual/DOM order, which is what "focus the first flagged field" means to the user.
 const FIELD_ORDER = [FEEDBACK_INPUT_ID, DECISION_GROUP_ID]
 
-export function useOutputsDecision({
-    orgSlug,
-    studyId,
-    jobId,
-    labName,
-    decryptedFiles,
-    tabSessionId,
-}: UseOutputsDecisionOptions) {
+export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decryptedFiles }: UseOutputsDecisionOptions) {
     const router = useRouter()
+    // Distinguishes this tab from the same reviewer's other tabs, which are peers, not the author.
+    const { tabId } = useStudyEvents()
     // The editor's own provider answers whether the feedback reached the service.
     const provider = useOutputsReviewFeedbackProvider()
     const triggerKickOut = useTriggerStudyKickOut()
@@ -89,7 +83,7 @@ export function useOutputsDecision({
                     decision,
                     feedback,
                     sharedFiles,
-                    originTabId: tabSessionId,
+                    originTabId: tabId,
                 }),
             )
         },

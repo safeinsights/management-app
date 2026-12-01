@@ -9,7 +9,6 @@ import {
     db,
     describe,
     expect,
-    faker,
     it,
     renderHook,
     waitFor,
@@ -35,6 +34,7 @@ import {
     SUBMIT_SUCCESS_TITLE,
 } from './submission-toasts'
 import { useSubmitProposal } from './use-submit-proposal'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 const buildValidProposalValues = (piUserId: string): ProposalFormValues => ({
     title: 'Collaboration Title',
@@ -48,10 +48,11 @@ const buildValidProposalValues = (piUserId: string): ProposalFormValues => ({
 })
 
 describe('useSubmitProposal', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
@@ -66,7 +67,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: buildValidProposalValues(user.id),
                 })
-                const submit = useSubmitProposal({ studyId, form, tabSessionId })
+                const submit = useSubmitProposal({ studyId, form })
                 return { form, ...submit }
             },
             { wrapper: createTestQueryWrapper() },
@@ -91,9 +92,8 @@ describe('useSubmitProposal', () => {
             change: 'proposal-submitted',
             submittedBy: { name: expect.stringMatching(/.+/) },
             orgName: enclave.name,
-            originTabId: tabSessionId,
+            originTabId: tabId,
         })
-        expect(events.executors[0].isTransaction).toBe(true)
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
     })
@@ -113,7 +113,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: { ...buildValidProposalValues(user.id), title: 'stale Step 2 copy' },
                 })
-                const submit = useSubmitProposal({ studyId, form, tabSessionId })
+                const submit = useSubmitProposal({ studyId, form })
                 return { form, ...submit }
             },
             { wrapper: createTestQueryWrapper() },
@@ -145,7 +145,7 @@ describe('useSubmitProposal', () => {
                     initialValues: initialProposalValues,
                     validate: zodResolver(proposalFormSchema),
                 })
-                const submit = useSubmitProposal({ studyId, form, tabSessionId })
+                const submit = useSubmitProposal({ studyId, form })
                 return { form, ...submit }
             },
             { wrapper: createTestQueryWrapper() },
@@ -174,7 +174,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: buildValidProposalValues(user.id),
                 })
-                const submit = useSubmitProposal({ studyId, form, tabSessionId })
+                const submit = useSubmitProposal({ studyId, form })
                 return { form, ...submit }
             },
             { wrapper: createTestQueryWrapper() },
@@ -205,7 +205,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: buildValidProposalValues(user.id),
                 })
-                const submit = useSubmitProposal({ studyId, form, tabSessionId })
+                const submit = useSubmitProposal({ studyId, form })
                 return { form, ...submit }
             },
             { wrapper: createTestQueryWrapper() },
@@ -248,7 +248,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: buildValidProposalValues(user.id),
                 })
-                return useSubmitProposal({ studyId, form, tabSessionId })
+                return useSubmitProposal({ studyId, form })
             },
             { wrapper: createTestQueryWrapper() },
         )
@@ -270,7 +270,7 @@ describe('useSubmitProposal', () => {
                     mode: 'controlled',
                     initialValues: buildValidProposalValues(user.id),
                 })
-                return useSubmitProposal({ studyId, form, tabSessionId })
+                return useSubmitProposal({ studyId, form })
             },
             { wrapper: createTestQueryWrapper() },
         )

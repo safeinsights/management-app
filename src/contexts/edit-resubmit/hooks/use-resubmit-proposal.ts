@@ -6,6 +6,7 @@ import { useMutation } from '@/common'
 import { resubmitProposalAction } from '@/server/actions/proposal-resubmission.actions'
 import { actionResult } from '@/lib/utils'
 import { Routes } from '@/lib/routes'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import { type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { type ResubmitNoteValue } from '@/schema/resubmission-note'
 import { buildStudyInfo } from '@/contexts/proposal/hooks/build-study-info'
@@ -16,13 +17,13 @@ interface UseResubmitProposalOptions {
     studyId: string
     form: UseFormReturnType<ProposalFormValues>
     noteForm: UseFormReturnType<ResubmitNoteValue>
-    tabSessionId: string
     /** Flushes the note draft; the failure branch relies on it so the toast can promise the work is saved. */
     flushNote: () => Promise<boolean>
 }
 
-export function useResubmitProposal({ studyId, form, noteForm, tabSessionId, flushNote }: UseResubmitProposalOptions) {
+export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseResubmitProposalOptions) {
     const router = useRouter()
+    const { tabId } = useStudyEvents()
     const { orgSlug } = useParams<{ orgSlug: string }>()
     // reportErrors false because the failure branch below folds the outcome into its own toast.
     const { saveDraft } = useSaveProposalDraft(studyId, form, { titleMode: 'omit', reportErrors: false })
@@ -36,7 +37,7 @@ export function useResubmitProposal({ studyId, form, noteForm, tabSessionId, flu
                     studyId,
                     studyInfo: buildStudyInfo(form.getValues(), 'omit'),
                     resubmissionNote: noteForm.values.resubmissionNote,
-                    originTabId: tabSessionId,
+                    originTabId: tabId,
                 }),
             ),
         onSuccess: () => {

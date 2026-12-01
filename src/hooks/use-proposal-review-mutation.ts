@@ -9,6 +9,7 @@ import { DECISION_NOTICES, type Decision } from '@/lib/review-decision'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { actionResult } from '@/lib/utils'
 import { queryKeys } from '@/lib/query-keys'
@@ -18,18 +19,13 @@ export type SubmitReviewArgs = { decision: Decision; feedback: string }
 interface UseProposalReviewMutationOptions {
     studyId: string
     orgSlug: string
-    tabSessionId: string
     reviewVersion: number
 }
 
-export function useProposalReviewMutation({
-    studyId,
-    orgSlug,
-    tabSessionId,
-    reviewVersion,
-}: UseProposalReviewMutationOptions) {
+export function useProposalReviewMutation({ studyId, orgSlug, reviewVersion }: UseProposalReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
+    const { tabId } = useStudyEvents()
 
     const {
         mutate,
@@ -44,7 +40,7 @@ export function useProposalReviewMutation({
                     studyId,
                     reviewVersion,
                     ...args,
-                    originTabId: tabSessionId,
+                    originTabId: tabId,
                 }),
             ),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],

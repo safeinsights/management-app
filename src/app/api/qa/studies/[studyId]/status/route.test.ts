@@ -168,7 +168,6 @@ describe('PATCH /api/qa/studies/{studyId}/status', () => {
             { studyId: study.id, jobId: job.id, change: 'job-status' },
             { studyId: study.id, change: 'study-status' },
         ])
-        expect(events.executors.map((executor) => executor.isTransaction)).toEqual([true, true])
     })
 
     // The endpoint encrypts, so the stored object must be a real envelope, not the posted bytes.

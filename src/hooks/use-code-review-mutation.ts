@@ -9,6 +9,7 @@ import { DECISION_NOTICES, type CodeDecision } from '@/lib/review-decision'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import { submitCodeReviewDecisionAction } from '@/server/actions/code-review.actions'
 import type { CodeReviewCriteria } from '@/hooks/use-code-review-evaluation-map'
 import { queryKeys } from '@/lib/query-keys'
@@ -22,13 +23,12 @@ export type SubmitCodeReviewArgs = {
 interface UseCodeReviewMutationOptions {
     studyId: string
     orgSlug: string
-    /** Sent as the action's originTabId, so this tab skips its own study event. */
-    tabSessionId: string
 }
 
-export function useCodeReviewMutation({ studyId, orgSlug, tabSessionId }: UseCodeReviewMutationOptions) {
+export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
+    const { tabId } = useStudyEvents()
     const {
         mutate,
         isPending,
@@ -36,7 +36,7 @@ export function useCodeReviewMutation({ studyId, orgSlug, tabSessionId }: UseCod
         variables: pendingReview,
     } = useMutation({
         mutationFn: (args: SubmitCodeReviewArgs) =>
-            submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabSessionId }),
+            submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabId }),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onError: (err) => {
             captureException(err)
