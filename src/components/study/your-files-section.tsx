@@ -3,6 +3,7 @@
 import { useRef, type FC, type ReactNode } from 'react'
 import { Divider, Group, Paper, Skeleton, Stack, Text, Title } from '@mantine/core'
 import { FileOrImagePreviewModal } from '@/components/modals/file-or-image-preview-modal'
+import { BUTTON_SIZES } from '@/components/ui/theme-components'
 import type { StudyCodeIDE } from '@/hooks/use-ide-files'
 import { AlreadyHaveCodeSection } from './already-have-code-section'
 import { FileDropOverlay } from './file-drop-overlay'
@@ -129,8 +130,8 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isNested, description, launchCo
     return (
         <Paper p="xxl" data-testid="your-files-section">
             <Group justify="space-between" wrap="nowrap" align="flex-start">
-                {/* Launch IDE's height (the theme's default md button), so the title centres on it and not on the lock helper. */}
-                <SectionHeading description={description} fz="lg" mih={42} />
+                {/* Centres the title on Launch IDE, not on the lock helper under it. */}
+                <SectionHeading description={description} fz="lg" mih={BUTTON_SIZES.md.height} />
                 {launchControl}
             </Group>
             <Divider my="lg" data-testid="your-files-divider" />
