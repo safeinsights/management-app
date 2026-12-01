@@ -20,3 +20,22 @@ describe('queryKeys.legal', () => {
         expect(otherType.slice(0, prefix.length)).not.toEqual([...prefix])
     })
 })
+
+// The groups are written out as literals, so a renamed reader key would otherwise drop out silently.
+describe('queryKeys dependents', () => {
+    it('lists the keys every code env reader uses', () => {
+        expect(queryKeys.codeEnvDependents('org')).toEqual([
+            queryKeys.orgCodeEnvs('org'),
+            queryKeys.orgDataSources('org'),
+            queryKeys.orgLanguages('org'),
+            queryKeys.orgsWithLanguages(),
+        ])
+    })
+
+    it('lists the keys every data source reader uses', () => {
+        expect(queryKeys.dataSourceDependents('org')).toEqual([
+            queryKeys.orgDataSources('org'),
+            queryKeys.orgCodeEnvs('org'),
+        ])
+    })
+})

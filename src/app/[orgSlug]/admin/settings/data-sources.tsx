@@ -27,8 +27,7 @@ const DataSourceRow: React.FC<{ dataSource: DataSource }> = ({ dataSource }) => 
 
     const deleteMutation = useMutation({
         mutationFn: deleteOrgDataSourceAction,
-        // Code envs list their linked data sources, and deleting a data source cascades its links.
-        invalidates: () => [queryKeys.orgDataSources(orgSlug), queryKeys.orgCodeEnvs(orgSlug)],
+        invalidates: () => queryKeys.dataSourceDependents(orgSlug),
         onSuccess: () => {
             showToast({ category: 'success', title: 'Success', message: 'Data source was deleted successfully' })
         },

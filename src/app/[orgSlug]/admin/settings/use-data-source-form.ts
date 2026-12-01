@@ -88,7 +88,7 @@ export function useDataSourceForm(dataSource: DataSource | undefined, onComplete
             }
             return createOrgDataSourceAction({ orgSlug, ...values })
         },
-        invalidates: () => [queryKeys.orgDataSources(orgSlug), queryKeys.orgCodeEnvs(orgSlug)],
+        invalidates: () => queryKeys.dataSourceDependents(orgSlug),
         onSuccess: () => {
             showToast({
                 category: 'success',
