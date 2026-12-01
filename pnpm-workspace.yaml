@@ -33,8 +33,8 @@ overrides:
     # glob <14.0.2: CVE-2026-118773 (abort does not stop traversal), via @sentry and test-exclude.
     # Then GHSA-qxr8-q827-836c against 14.0.5: `ignore` patterns skip the braceExpandMax limit.
     glob: ^14.0.6
-    # minimatch <11.0.1: CVE-2026-118764 (DoS expanding **/.. segments).
-    minimatch: ^11.0.1
+    # minimatch <11.0.7: CVE-2026-140008 (quadratic compile time for long wildcard patterns).
+    minimatch: ^11.0.7
     # picomatch: newest release.
     picomatch: ^4.0.7
     # postcss <8.5.23: GHSA-r28c-9q8g-f849 (path traversal via sourceMappingURL auto-loading), then
