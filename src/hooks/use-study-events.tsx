@@ -55,9 +55,13 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
     const onEvent = useEffectEvent((event: StudyEvent) => {
         if (event.studyId !== studyId) return
         if (event.change === 'resync') recover()
-        // This tab's own mutation and action response already refreshed it.
+        // This tab's own mutation already refreshed it, through its action response or navigation.
         else if (event.originTabId !== tabId) refresh(event.jobId ? queryKeys.job(event.jobId) : null)
         listeners.current.forEach((listener) => listener(event))
+    })
+
+    const notifyResync = useEffectEvent(() => {
+        listeners.current.forEach((listener) => listener({ type: 'study-changed', studyId, change: 'resync' }))
     })
 
     useEffect(() => {
@@ -74,9 +78,14 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
             const event = parseStudyEvent(payload)
             if (event) onEvent(event)
         }
-        // Fires at the first handshake and after each reconnect, which covers both the gap before
-        // the subscription and anything missed while disconnected.
-        const onSynced = () => recover()
+        // Fires at the first handshake and after each reconnect. The page was just rendered at the
+        // first one, so only a reconnect refetches; listeners hear both, for the kick-out check.
+        let hasSynced = false
+        const onSynced = () => {
+            if (hasSynced) recover()
+            hasSynced = true
+            notifyResync()
+        }
         provider.on('stateless', onStateless)
         provider.on('synced', onSynced)
         // A shared socket leaves manageSocket=false, so nothing attaches the room for us.

@@ -111,22 +111,25 @@ describe('StudyEventsProvider', () => {
         expect(received.map((event) => event.change)).toEqual(['resync'])
     })
 
-    it('recovers on each sync of the channel, and not on a socket status alone', async () => {
+    it('recovers on each later sync of the channel, and not on the first or a socket status alone', async () => {
         const { fetches, received } = await mountConnected()
         const channel = studyEventsChannels(studyId)[0]
 
         act(() => channel.__emit('status', { status: 'connected' }))
+        // The page was just rendered, so the first handshake refetches nothing.
+        act(() => channel.__emit('synced', { state: true }))
         expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(fetches).toEqual({ study: 1, job: 1 })
 
+        // After a disconnect the provider syncs again, which is a recovery.
         act(() => channel.__emit('synced', { state: true }))
         await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
         expect(routerRefresh()).toHaveBeenCalledOnce()
-
-        // After a disconnect the provider syncs again, which is one more recovery.
-        act(() => channel.__emit('synced', { state: true }))
-        await waitFor(() => expect(fetches).toEqual({ study: 3, job: 3 }))
-        expect(routerRefresh()).toHaveBeenCalledTimes(2)
-        expect(received).toEqual([])
+        // Both syncs reach the page listeners, which run the kick-out check.
+        expect(received).toEqual([
+            { type: 'study-changed', studyId, change: 'resync' },
+            { type: 'study-changed', studyId, change: 'resync' },
+        ])
     })
 
     it('keeps one channel when Clerk hands back a new getToken', async () => {
