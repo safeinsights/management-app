@@ -26,7 +26,6 @@ import {
     usePublishReviewFeedbackProvider,
 } from '@/lib/realtime/review-feedback-provider-context'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
-import { refresh } from 'next/cache'
 
 // Published into ReviewFeedbackProviderShare to imitate CollaborativeEditor's `onProviderReady`.
 type StubProvider = {
@@ -141,7 +140,7 @@ describe('useProposalReviewMutation', () => {
         const provider = createStubProvider()
         const reviewUrl = Routes.studyReview({ orgSlug: org.slug, studyId: study.id })
         memoryRouter.setCurrentUrl(reviewUrl)
-        const routerRefresh = (memoryRouter as unknown as { refresh: Mock }).refresh
+        const refresh = (memoryRouter as unknown as { refresh: Mock }).refresh
 
         const { result } = renderHook(
             () =>
@@ -172,9 +171,8 @@ describe('useProposalReviewMutation', () => {
         expect(payload.type).toBe('proposal-review-submitted')
         expect(payload.studyId).toBe(study.id)
         expect(payload.submittedByTabId).toBe(tabSessionId)
-        // The action re-renders the current route itself, so the client sends no second refresh.
-        expect(vi.mocked(refresh)).toHaveBeenCalledTimes(1)
-        expect(routerRefresh).not.toHaveBeenCalled()
+        // The editable screen is already this URL, so push alone would leave the locked form mounted.
+        expect(refresh).toHaveBeenCalledTimes(1)
     })
 
     it('no editor provider published: navigates without broadcasting', async () => {

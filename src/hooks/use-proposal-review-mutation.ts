@@ -1,12 +1,13 @@
 'use client'
 
 import { useUser } from '@clerk/nextjs'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 
 import { useMutation } from '@/common'
 import { showToast } from '@/components/toast-notifications'
 import { captureException } from '@sentry/nextjs'
 import { DECISION_NOTICES, type Decision } from '@/lib/review-decision'
+import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 import { type SubmissionEvent } from '@/hooks/use-submission-redirect-listener'
@@ -31,6 +32,7 @@ export function useProposalReviewMutation({
     reviewVersion,
 }: UseProposalReviewMutationOptions) {
     const router = useRouter()
+    const pathname = usePathname()
     const { user } = useUser()
     // The editor's provider is authenticated since page mount, so the server's onStateless gate
     // passes; a private provider could still be mid-handshake and get dropped silently.
@@ -64,7 +66,7 @@ export function useProposalReviewMutation({
                 editorProvider.sendStateless(JSON.stringify(event))
             }
 
-            router.push(Routes.studyReview({ orgSlug, studyId }))
+            pushDecided(router, pathname, Routes.studyReview({ orgSlug, studyId }))
         },
     })
 

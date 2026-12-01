@@ -1,12 +1,13 @@
 'use client'
 
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 
 import { useUser } from '@clerk/nextjs'
 import { useMutation } from '@/common'
 import { showToast } from '@/components/toast-notifications'
 import { captureException } from '@sentry/nextjs'
 import { DECISION_NOTICES, type CodeDecision } from '@/lib/review-decision'
+import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { useBroadcastProvider } from '@/hooks/use-broadcast-provider'
@@ -32,6 +33,7 @@ interface UseCodeReviewMutationOptions {
 
 export function useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId }: UseCodeReviewMutationOptions) {
     const router = useRouter()
+    const pathname = usePathname()
     const { user } = useUser()
 
     const broadcastProvider = useBroadcastProvider(codeReviewFeedbackDocName(jobId))
@@ -64,7 +66,7 @@ export function useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId }:
             }
 
             // Not bare /review, which REVIEWER_SCREEN_RULES resolves past this screen.
-            router.push(Routes.studyReviewCode({ orgSlug, studyId }))
+            pushDecided(router, pathname, Routes.studyReviewCode({ orgSlug, studyId }))
         },
     })
 
