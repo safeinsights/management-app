@@ -36,7 +36,7 @@ interface ProposalFieldsSectionProps {
     form: UseFormReturnType<ProposalFormValues>
     yjsForm: ReturnType<typeof useYjsFormMap>
     websocketProvider: HocuspocusProviderWebsocket | null
-    /** "Study proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
+    /** "Submit proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
     step: PageHeaderStep
     orgName: string
     members: MemberOption[]
