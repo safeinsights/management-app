@@ -1,20 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
-import { Accordion, Badge, Divider, Group, Stack, Text, rem } from '@mantine/core'
-import {
-    CaretRightIcon,
-    CaretUpDownIcon,
-    CaretUpIcon,
-    DatabaseIcon,
-    FileCodeIcon,
-    FloppyDiskIcon,
-    HandWithdrawIcon,
-    LockIcon,
-    PlayIcon,
-    QuestionIcon,
-    StarIcon,
-} from '@phosphor-icons/react/dist/ssr'
+import { Accordion, Badge, Divider, Group, Stack, Text } from '@mantine/core'
+import { CaretRightIcon, CaretUpIcon, PlayIcon, QuestionIcon } from '@phosphor-icons/react/dist/ssr'
 import { useMutation } from '@/common'
 import { markSubmitCodeFaqSeenAction } from '@/server/actions/submit-code-faq.actions'
 import { MainFileTemplateCopy } from './main-file-template-copy'
@@ -25,15 +13,10 @@ const FAQ_ITEM_VALUE = 'submit-code-faq'
 const FAQ_HEADER = 'New to SafeInsights IDE? Start here.'
 
 const QUESTION_ICON_SIZE = 16
-const SECTION_ICON_SIZE = 14
-const SECTION_ICON_GAP = 'xs'
 /** Figma `body/sm` and `label/md` are both 14px here. */
 const SECTION_FONT_SIZE = 'sm'
-// Lines the answer up under the question's text, past the icon and the gap beside it.
-const ANSWER_INDENT = `calc(${rem(SECTION_ICON_SIZE)} + var(--mantine-spacing-${SECTION_ICON_GAP}))`
 
 type FaqEntry = {
-    icon: ReactNode
     question: string
     answer: ReactNode
 }
@@ -45,58 +28,48 @@ type FaqEntry = {
  */
 const faqEntries = (dataPartnerName: string): FaqEntry[] => [
     {
-        icon: <CaretUpDownIcon size={SECTION_ICON_SIZE} />,
         question: 'What is the SafeInsights IDE?',
         answer: 'It is a research workspace built on VS Code. You can explore preloaded example data, build and test code with the same libraries as a Data Partner’s secure enclave, ask an AI assistant about the datasets, and preview your outputs. Because previews run on example data, they confirm your code works, not what your findings will be.',
     },
     {
-        icon: <LockIcon size={SECTION_ICON_SIZE} />,
         question: 'Who can use the SafeInsights IDE for a study?',
         answer: 'Each study’s IDE is assigned to the first person who launches it. Once launched, access cannot be shared or transferred. Confirm with your team who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss your options.',
     },
     {
-        icon: <DatabaseIcon size={SECTION_ICON_SIZE} />,
         question: 'What is example data?',
         answer: 'It is an example dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. You can test your code against it safely, without accessing real data or using an enclave run. Because the values are not real, your example outputs will be different from your actual findings.',
     },
     {
-        icon: <FileCodeIcon size={SECTION_ICON_SIZE} />,
         question: 'What is the main file?',
         answer: 'It is the file that runs first in the secure enclave. It can call other files in your study. Select your main file before submitting.',
     },
     {
-        icon: <StarIcon size={SECTION_ICON_SIZE} />,
         question: 'What is the main file template?',
         answer: <MainFileTemplateCopy dataPartnerName={dataPartnerName} />,
     },
     {
-        icon: <FloppyDiskIcon size={SECTION_ICON_SIZE} />,
         question: 'Is my work saved if I close this tab or the IDE?',
         answer: 'Yes. Your work is automatically saved here in your study’s workspace, so you can safely log out or close either the SI tab or IDE tab and pick up right where you left off.',
     },
     {
-        icon: <HandWithdrawIcon size={SECTION_ICON_SIZE} />,
         question: 'What happens after I submit my code?',
         answer: `${dataPartnerName} will review your code before it runs in their secure enclave against real data. Once the analysis is complete, ${dataPartnerName} will review the outputs and share them with you. You will receive an email when your outputs are available.`,
     },
 ]
 
-const FaqSection: FC<FaqEntry> = ({ icon, question, answer }) => (
+const FaqSection: FC<FaqEntry> = ({ question, answer }) => (
     // Keyed on the question so a test can pair a heading with its own answer without walking the
     // DOM; the two are separate nodes, and the template answer is split by an emphasised span.
     <Stack gap={0} data-testid={`faq-section-${question}`}>
-        <Group gap={SECTION_ICON_GAP} wrap="nowrap">
-            {icon}
-            <Text
-                fz={SECTION_FONT_SIZE}
-                fw={fontWeight.bold}
-                lh="var(--si-line-height-tight)"
-                c={semanticColor('text.primary')}
-            >
-                {question}
-            </Text>
-        </Group>
-        <Text fz={SECTION_FONT_SIZE} c={semanticColor('text.primary')} pl={ANSWER_INDENT}>
+        <Text
+            fz={SECTION_FONT_SIZE}
+            fw={fontWeight.bold}
+            lh="var(--si-line-height-tight)"
+            c={semanticColor('text.primary')}
+        >
+            {question}
+        </Text>
+        <Text fz={SECTION_FONT_SIZE} c={semanticColor('text.primary')}>
             {answer}
         </Text>
     </Stack>
@@ -184,7 +157,8 @@ export const SubmitCodeFaq: FC<SubmitCodeFaqProps> = ({ dataPartnerName, isFirst
                 {/* Figma separates the open header from the body; collapsed, the item border already closes it. */}
                 <Divider display={openValue ? undefined : 'none'} />
                 <Accordion.Panel bg={semanticColor('brand.accentalpha')}>
-                    <Stack gap="md">
+                    {/* With the theme's 16px content padding, Figma's 40px side padding for the FAQ body. */}
+                    <Stack gap="md" px="lg">
                         <OnboardingVideo isVisible={openValue !== null} />
                         <Divider />
                         {entries.map((entry) => (
