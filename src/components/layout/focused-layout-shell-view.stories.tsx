@@ -17,7 +17,7 @@ const Card = () => (
 
 export const Default: Story = () => (
     <BrowserFrame>
-        <FocusedLayoutShellView isSignInFlow={false} onHeaderClick={() => {}}>
+        <FocusedLayoutShellView isSignInFlow={false}>
             <Card />
         </FocusedLayoutShellView>
     </BrowserFrame>
@@ -25,7 +25,7 @@ export const Default: Story = () => (
 
 export const SignInFlow: Story = () => (
     <BrowserFrame>
-        <FocusedLayoutShellView isSignInFlow={true} onHeaderClick={() => {}}>
+        <FocusedLayoutShellView isSignInFlow={true}>
             <Card />
         </FocusedLayoutShellView>
     </BrowserFrame>
