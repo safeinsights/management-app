@@ -37,6 +37,11 @@ describe('buildRowModel', () => {
                 'view',
             ],
             [
+                'a PENDING-REVIEW study that explored example data to the submitted page',
+                { status: 'PENDING-REVIEW', jobStatusChanges: changes('INITIATED') },
+                'submitted',
+            ],
+            [
                 'an APPROVED study without jobs to the submitted page',
                 { status: 'APPROVED', jobStatusChanges: [] },
                 'submitted',
