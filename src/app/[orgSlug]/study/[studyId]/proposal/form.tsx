@@ -11,6 +11,7 @@ import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { DraftProposalFooter } from './footer'
 import { ProposalFieldsSection, type MemberOption } from './proposal-fields-section'
 import { type ProposalTab } from './proposal-tabs'
+import { ExploreDataBanner } from './explore-data-banner'
 import { ExploreExampleData } from './explore-example-data'
 
 const PROPOSAL_EDITABLE_STATUSES = ['DRAFT', 'CHANGE-REQUESTED'] as const
@@ -32,6 +33,8 @@ interface ProposalFormProps {
     /** First time this researcher meets the IDE FAQ, which Explore example data shares with Submit code. */
     isFaqFirstVisit?: boolean
     videoDurationMinutes?: number | null
+    /** First time this researcher reaches a Step 2 proposal, which is when the link banner shows. */
+    isExploreBannerFirstVisit?: boolean
 }
 
 // Explore example data mounts on first open and then stays, so its FAQ records a view and its files
@@ -45,7 +48,7 @@ function useProposalTabs() {
         if (tab === 'explore') setHasOpenedExplore(true)
     }
 
-    return { active, onChange, hasOpenedExplore }
+    return { active, onChange, hasOpenedExplore, openExplore: () => onChange('explore') }
 }
 
 export const ProposalForm: FC<ProposalFormProps> = ({
@@ -59,6 +62,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
     isDraftCreator = false,
     isFaqFirstVisit = false,
     videoDurationMinutes = null,
+    isExploreBannerFirstVisit = false,
 }) => {
     const { studyId, form, websocketProvider, yjsForm, tabSessionId } = useProposal()
     const tabs = useProposalTabs()
@@ -92,6 +96,13 @@ export const ProposalForm: FC<ProposalFormProps> = ({
                     enclaveOrgSlug={enclaveOrgSlug}
                     isDraftCreator={isDraftCreator}
                     tabs={tabs}
+                    banner={
+                        <ExploreDataBanner
+                            dataPartnerName={orgName}
+                            isFirstVisit={isExploreBannerFirstVisit}
+                            onExplore={tabs.openExplore}
+                        />
+                    }
                     explorePanel={
                         <ExploreExampleData
                             isVisible={tabs.hasOpenedExplore}

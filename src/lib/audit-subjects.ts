@@ -4,5 +4,6 @@
  * than beside either the write or the read so both can reach it without a cycle.
  */
 export const SUBMIT_CODE_FAQ_SUBJECT = 'SUBMIT_CODE_FAQ'
+export const EXPLORE_DATA_BANNER_SUBJECT = 'EXPLORE_DATA_BANNER'
 
-export type ViewedSubject = typeof SUBMIT_CODE_FAQ_SUBJECT
+export type ViewedSubject = typeof SUBMIT_CODE_FAQ_SUBJECT | typeof EXPLORE_DATA_BANNER_SUBJECT

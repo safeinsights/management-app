@@ -11,7 +11,7 @@ import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { countCharacters } from '@/lib/field-limits'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import { PageLayout } from '@/components/page-layout'
-import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import { EXPLORE_DATA_BANNER_SUBJECT, SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
 import { IDE_ONBOARDING_VIDEO_URL } from '@/lib/config'
 import { fetchVideoDurationMinutes } from '@/server/vimeo'
 
@@ -50,10 +50,11 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
     const labMembers = await getUsersForOrgId(result.submittedByOrgId)
     const memberOptions = labMembers.map((m) => ({ value: m.id, label: m.fullName }))
 
-    // Read on the server so the Explore FAQ renders in its final state on first paint. The record
-    // is the caller's own history.
-    const [hasViewedFaq, videoDurationMinutes] = await Promise.all([
+    // Read on the server so the banner and the Explore FAQ render in their final state on first
+    // paint. Both records are the caller's own history.
+    const [hasViewedFaq, hasViewedExploreBanner, videoDurationMinutes] = await Promise.all([
         session ? hasUserViewed(session.user.id, SUBMIT_CODE_FAQ_SUBJECT) : true,
+        session ? hasUserViewed(session.user.id, EXPLORE_DATA_BANNER_SUBJECT) : true,
         fetchVideoDurationMinutes(IDE_ONBOARDING_VIDEO_URL),
     ])
 
@@ -83,6 +84,7 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
                     isDraftCreator={isDraftCreator}
                     isFaqFirstVisit={!hasViewedFaq}
                     videoDurationMinutes={videoDurationMinutes}
+                    isExploreBannerFirstVisit={!hasViewedExploreBanner}
                 />
             </ProposalProvider>
         </PageLayout>

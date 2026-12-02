@@ -49,6 +49,8 @@ interface ProposalFieldsSectionProps {
     enclaveOrgSlug?: string
     /** Whether the viewer is the researcher who created the draft. Gates the Researcher row's guidance. */
     isDraftCreator?: boolean
+    /** Step 2 only: the Explore example data link banner under the intro. */
+    banner?: ReactNode
     /** Step 2 only: the Study proposal / Explore example data tabs, with this card's fields on the first. */
     tabs?: ProposalTabState
     explorePanel?: ReactNode
@@ -273,6 +275,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     step,
     orgName,
     language,
+    banner,
     tabs,
     explorePanel,
     ...fields
@@ -300,6 +303,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                 <ProposalTabs tabs={tabs} explorePanel={explorePanel}>
                     <Stack gap="lg">
                         <Text>{intro}</Text>
+                        {banner}
                         <Stack gap="xl">
                             <SetupChoices orgName={orgName} language={language} />
                             <ProposalFieldList
