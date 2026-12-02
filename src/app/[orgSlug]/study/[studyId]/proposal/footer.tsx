@@ -7,6 +7,7 @@ import { invalidProposalFieldIds } from './use-proposal-submit-attempt'
 import { submitModalCopy } from './copy'
 
 interface DraftProposalFooterProps {
+    isVisible?: boolean
     researcherName: string
     researcherId: string
     enclaveOrgSlug?: string
@@ -16,6 +17,7 @@ interface DraftProposalFooterProps {
 
 // Step 2's footer: the shared ProposalFooter wired to the draft proposal context.
 export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
+    isVisible = true,
     researcherName,
     researcherId,
     enclaveOrgSlug,
@@ -24,6 +26,7 @@ export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
 }) => {
     const { studyId, form, submitProposal, isSubmitting } = useProposal()
     const validate = () => invalidProposalFieldIds(form)
+    if (!isVisible) return null
 
     return (
         <ProposalFooter

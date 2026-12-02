@@ -27,6 +27,7 @@ import { editableTextFields } from './field-config'
 import { ProposalTextFieldEntry } from './collaborative-proposal-text-field'
 import { datasetsDescription, proposalIntroText } from './copy'
 import { type ProposalFormValues } from './schema'
+import { ProposalTabs, type ProposalTabState } from './proposal-tabs'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 export interface MemberOption {
@@ -48,6 +49,9 @@ interface ProposalFieldsSectionProps {
     enclaveOrgSlug?: string
     /** Whether the viewer is the researcher who created the draft. Gates the Researcher row's guidance. */
     isDraftCreator?: boolean
+    /** Step 2 only: the Study proposal / Explore example data tabs, with this card's fields on the first. */
+    tabs?: ProposalTabState
+    explorePanel?: ReactNode
 }
 
 function useDatasetsHandlers(form: UseFormReturnType<ProposalFormValues>, yjsForm: ReturnType<typeof useYjsFormMap>) {
@@ -206,22 +210,74 @@ const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, la
     </Stack>
 )
 
-// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
-// collaboration handles as props rather than reading either page's context, so the two cannot
-// drift apart again.
-export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+type ProposalFieldListProps = Pick<
+    ProposalFieldsSectionProps,
+    | 'studyId'
+    | 'form'
+    | 'yjsForm'
+    | 'websocketProvider'
+    | 'orgName'
+    | 'members'
+    | 'researcherName'
+    | 'enclaveOrgSlug'
+    | 'isDraftCreator'
+> & { datasetsSaveStatus: SaveStatusValue; piSaveStatus: SaveStatusValue }
+
+const ProposalFieldList: FC<ProposalFieldListProps> = ({
     studyId,
     form,
     yjsForm,
     websocketProvider,
-    step,
     orgName,
-    language,
     members,
     researcherName,
     enclaveOrgSlug,
     isDraftCreator = false,
+    datasetsSaveStatus,
+    piSaveStatus,
+}) => (
+    <Stack gap={0}>
+        <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
+            <DatasetsOfInterestField
+                form={form}
+                yjsForm={yjsForm}
+                orgName={orgName}
+                enclaveOrgSlug={enclaveOrgSlug}
+                saveStatus={datasetsSaveStatus}
+            />
+        </GapBelow>
+
+        {editableTextFields.map((field) => (
+            <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
+                <ProposalTextFieldEntry
+                    field={field}
+                    form={form}
+                    studyId={studyId}
+                    websocketProvider={websocketProvider}
+                />
+            </GapBelow>
+        ))}
+
+        <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
+            <PrincipalInvestigatorField form={form} yjsForm={yjsForm} members={members} saveStatus={piSaveStatus} />
+        </GapBelow>
+
+        <ResearcherField researcherName={researcherName} orgName={orgName} isDraftCreator={isDraftCreator} />
+    </Stack>
+)
+
+// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
+// collaboration handles as props rather than reading either page's context, so the two cannot
+// drift apart again.
+export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+    step,
+    orgName,
+    language,
+    tabs,
+    explorePanel,
+    ...fields
 }) => {
+    const { form, yjsForm } = fields
     // Datasets and PI write into the one proposal-fields Yjs doc, unlike the rich-text editors,
     // which each own a document and report their own status from inside the editor (OTTER-748).
     const saveStatusFor = useCollabFieldsSaveStatus(yjsForm)
@@ -240,52 +296,21 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
             <SaveStatusAnnouncer status={fieldsAnnouncedStatus} />
             {/* No study title anywhere in the card: Step 1 owns it (OTTER-690) and the card forbids
                 repeating it as body text. */}
-            <ProposalStepHeader stepLabel={step.label} heading={step.heading}>
-                <Stack gap="lg">
-                    <Text>{intro}</Text>
-
-                    <Stack gap="xl">
-                        <SetupChoices orgName={orgName} language={language} />
-
-                        <Stack gap={0}>
-                            <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
-                                <DatasetsOfInterestField
-                                    form={form}
-                                    yjsForm={yjsForm}
-                                    orgName={orgName}
-                                    enclaveOrgSlug={enclaveOrgSlug}
-                                    saveStatus={datasetsSaveStatus}
-                                />
-                            </GapBelow>
-
-                            {editableTextFields.map((field) => (
-                                <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
-                                    <ProposalTextFieldEntry
-                                        field={field}
-                                        form={form}
-                                        studyId={studyId}
-                                        websocketProvider={websocketProvider}
-                                    />
-                                </GapBelow>
-                            ))}
-
-                            <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
-                                <PrincipalInvestigatorField
-                                    form={form}
-                                    yjsForm={yjsForm}
-                                    members={members}
-                                    saveStatus={piSaveStatus}
-                                />
-                            </GapBelow>
-
-                            <ResearcherField
-                                researcherName={researcherName}
+            <ProposalStepHeader stepLabel={step.label} heading={step.heading} hasRule={!tabs}>
+                <ProposalTabs tabs={tabs} explorePanel={explorePanel}>
+                    <Stack gap="lg">
+                        <Text>{intro}</Text>
+                        <Stack gap="xl">
+                            <SetupChoices orgName={orgName} language={language} />
+                            <ProposalFieldList
+                                {...fields}
                                 orgName={orgName}
-                                isDraftCreator={isDraftCreator}
+                                datasetsSaveStatus={datasetsSaveStatus}
+                                piSaveStatus={piSaveStatus}
                             />
                         </Stack>
                     </Stack>
-                </Stack>
+                </ProposalTabs>
             </ProposalStepHeader>
         </Stack>
     )

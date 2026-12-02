@@ -26,7 +26,7 @@ type FaqEntry = {
  * interpolate the name; "What is example data?" deliberately says "a Data Partner" in the
  * generic, which is how the card words it.
  */
-const faqEntries = (dataPartnerName: string): FaqEntry[] => [
+const submitCodeEntries = (dataPartnerName: string): FaqEntry[] => [
     {
         question: 'What is the SafeInsights IDE?',
         answer: 'It is a research workspace built on VS Code. You can explore preloaded example data, build and test code with the same libraries as a Data Partner’s secure enclave, ask an AI assistant about the datasets, and preview your outputs. Because previews run on example data, they confirm your code works, not what your findings will be.',
@@ -56,6 +56,61 @@ const faqEntries = (dataPartnerName: string): FaqEntry[] => [
         answer: `${dataPartnerName} will review your code before it runs in their secure enclave against real data. Once the analysis is complete, ${dataPartnerName} will review the outputs and share them with you. You will receive an email when your outputs are available.`,
     },
 ]
+
+const ExploreTemplateAnswer: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) => (
+    <>
+        A template from {dataPartnerName} that connects to their dataset. It is listed below and is preloaded as the
+        starting point when clicking{' '}
+        <Text span inherit fw={fontWeight.semibold}>
+            Launch IDE
+        </Text>
+        . Leave the fixed setup code unchanged, or the code will not work correctly. The rest is a working example with
+        reference notes that can be edited or replaced.
+    </>
+)
+
+// Explore example data runs before the proposal is submitted, so its answers speak to that stage.
+const exploreEntries = (dataPartnerName: string): FaqEntry[] => [
+    {
+        question: 'What is the SafeInsights IDE?',
+        answer: 'A research workspace built on VS Code. Use it to explore preloaded example data, build and test code (with the same libraries as a Data Partner’s secure enclave), ask an AI assistant, and preview outputs. Because code runs on example data, previews confirm the code works, not what the actual findings will be.',
+    },
+    {
+        question: 'Who can use the SafeInsights IDE for a study?',
+        answer: 'Each study’s IDE is assigned to the first person who launches it, and this single-user access carries over to the code page as well. Once launched, access cannot be shared or transferred. If working with a group, confirm who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss options.',
+    },
+    {
+        question: 'What is example data?',
+        answer: 'A dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. Code can be tested against it safely, without accessing real data or using an enclave run. Because the values are not real, example outputs will differ from actual findings.',
+    },
+    {
+        question: 'How can example data be explored?',
+        answer: 'Example data is already loaded in the IDE, but it cannot be viewed directly. Query it with code to explore its structure and values.',
+    },
+    {
+        question: 'When can code run on the full dataset?',
+        answer: `Right now, code runs on example data. It can run on the full dataset after ${dataPartnerName} approves the proposal and code.`,
+    },
+    {
+        question: 'What happens to the code after the proposal is submitted?',
+        answer: 'All files stay available after the proposal is submitted. Once the proposal is approved, move to the next step and continue from the exact same point.',
+    },
+    {
+        question: 'What is the main file template?',
+        answer: <ExploreTemplateAnswer dataPartnerName={dataPartnerName} />,
+    },
+    {
+        question: 'Is work saved after closing this tab or the IDE?',
+        answer: "Yes. All progress is automatically saved in the study's workspace, so it is safe to log out or close either the SafeInsights tab or IDE tab and pick up from the same point.",
+    },
+]
+
+export type FaqContext = 'submit-code' | 'explore'
+
+const FAQ_ENTRIES: Record<FaqContext, (dataPartnerName: string) => FaqEntry[]> = {
+    'submit-code': submitCodeEntries,
+    explore: exploreEntries,
+}
 
 const FaqSection: FC<FaqEntry> = ({ question, answer }) => (
     // Keyed on the question so a test can pair a heading with its own answer without walking the
@@ -97,16 +152,25 @@ const VideoDurationBadge: FC<{ minutes: number | null }> = ({ minutes }) => {
 
 type SubmitCodeFaqProps = {
     dataPartnerName: string
-    /** True only on a researcher's very first Submit code page, across any study. */
+    /**
+     * True only the first time a researcher meets this FAQ, on Submit code or Explore example data,
+     * across any study: both places share one record, so it opens once.
+     */
     isFirstVisit: boolean
     videoDurationMinutes: number | null
+    context?: FaqContext
 }
 
-export const SubmitCodeFaq: FC<SubmitCodeFaqProps> = ({ dataPartnerName, isFirstVisit, videoDurationMinutes }) => {
+export const SubmitCodeFaq: FC<SubmitCodeFaqProps> = ({
+    dataPartnerName,
+    isFirstVisit,
+    videoDurationMinutes,
+    context = 'submit-code',
+}) => {
     const [openValue, setOpenValue] = useState<string | null>(isFirstVisit ? FAQ_ITEM_VALUE : null)
     useMarkSeenOnce(isFirstVisit, () => markSubmitCodeFaqSeenAction())
 
-    const entries = faqEntries(dataPartnerName)
+    const entries = FAQ_ENTRIES[context](dataPartnerName)
     // caretRight collapsed, caretUp expanded, per the card. Mantine's own rotation turns a chevron
     // through 180°, which would point the collapsed caret left, hence swapping the icon instead.
     const chevron = openValue ? (

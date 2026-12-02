@@ -1,4 +1,18 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import {
+    afterEach,
+    BLANK_UUID,
+    cleanupWorkspaceDirs,
+    createWorkspaceDir,
+    describe,
+    expect,
+    insertTestStudyOnly,
+    it,
+    mockSessionWithTestData,
+    renderWithProviders,
+    screen,
+    userEvent,
+    within,
+} from '@/tests/unit.helpers'
 import { ProposalProvider, type ProposalDraftData } from '@/contexts/proposal'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { ProposalForm } from './form'
@@ -68,7 +82,8 @@ describe('ProposalForm section header and body copy (OTTER-691)', () => {
         const header = screen.getByTestId('proposal-section-header')
         expect(within(header).getByText('Step 2')).toBeInTheDocument()
         expect(within(header).getByRole('heading', { name: 'Submit proposal' })).toBeInTheDocument()
-        expect(screen.getByTestId('proposal-header-divider')).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Study proposal', selected: true })).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Explore example data', selected: false })).toBeInTheDocument()
     })
 
     it('does not render the study title in the header', () => {
@@ -297,5 +312,34 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
         await submit()
 
         expect(document.activeElement?.id).toBe(PI_SELECT_ID)
+    })
+})
+
+describe('ProposalForm Explore example data', () => {
+    const workspaceRoots: string[] = []
+    afterEach(() => cleanupWorkspaceDirs(workspaceRoots))
+
+    const renderDraft = async () => {
+        const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+        const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status: 'DRAFT' })
+        workspaceRoots.push(await createWorkspaceDir('proposal-explore'))
+
+        renderWithProviders(
+            <ProposalProvider studyId={study.id} draftData={draftData}>
+                <ProposalForm orgName="Rice University" language="R" researcherName="Ada Lovelace" />
+            </ProposalProvider>,
+        )
+    }
+
+    const exploreTab = (selected: boolean) => screen.getByRole('tab', { name: 'Explore example data', selected })
+
+    it('switches to Explore example data from its tab, where the proposal buttons do not apply', async () => {
+        await renderDraft()
+
+        await userEvent.setup().click(exploreTab(false))
+
+        expect(exploreTab(true)).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Files' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Submit proposal' })).not.toBeInTheDocument()
     })
 })

@@ -17,6 +17,7 @@ export const queryKeys = {
     workspaceFiles: (studyId: string) => ['study', studyId, 'workspace-files'] as const,
     lastJob: (studyId: string) => ['study', studyId, 'last-job'] as const,
     starterCodeInfo: (studyId: string) => ['study', studyId, 'starter-code-info'] as const,
+    starterCodePreload: (studyId: string) => ['study', studyId, 'starter-code-preload'] as const,
     workspaceBuildStatus: (studyId: string) => ['study', studyId, 'workspace-build-status'] as const,
     ideOwner: (studyId: string) => ['study', studyId, 'ide-owner'] as const,
     studyResearcherProfile: (studyId: string, userId: string) =>
