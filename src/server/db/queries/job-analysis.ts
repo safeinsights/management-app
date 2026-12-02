@@ -28,6 +28,8 @@ export type JobScanResult = {
     details: string | null
     // Present only when a downloadable plaintext scan log exists (ZIPs are not offered).
     logFile: { id: string; name: string; path: string } | null
+    // The published ruleset the scan ran with; null before scans recorded one (OTTER-911).
+    rulesetVersion: string | null
 }
 
 // Unrecognized text is indeterminate, not FAILED: treating it as FAILED surfaced a scan that never
@@ -61,9 +63,9 @@ export function scanLogDetails(log: string): string | null {
 
 // No log row yet, or an unreadable file, is treated as "not reported".
 export async function jobScanResultForJob(studyJobId: string): Promise<JobScanResult> {
-    const logFile = await currentDb()
+    const row = await currentDb()
         .selectFrom('studyJobFile')
-        .select(['id', 'name', 'path'])
+        .select(['id', 'name', 'path', 'semgrepRulesetVersion as rulesetVersion'])
         .where('studyJobId', '=', studyJobId)
         .where('fileType', '=', 'SECURITY-SCAN-LOG')
         .orderBy('createdAt', 'desc')
@@ -71,16 +73,22 @@ export async function jobScanResultForJob(studyJobId: string): Promise<JobScanRe
         .limit(1)
         .executeTakeFirst()
 
-    if (!logFile) return { semgrep: null, details: null, logFile: null }
+    if (!row) return { semgrep: null, details: null, logFile: null, rulesetVersion: null }
+    const { rulesetVersion, ...logFile } = row
 
     try {
         const blob = await fetchFileContents(logFile.path)
         const log = await blob.text()
-        return { semgrep: parseSemgrepStatus(trimmedLines(log)), details: scanLogDetails(log), logFile }
+        return {
+            semgrep: parseSemgrepStatus(trimmedLines(log)),
+            details: scanLogDetails(log),
+            logFile,
+            rulesetVersion,
+        }
     } catch {
         // The download route serves the file from the DB row + a signed URL, so keep it available
         // with unknown statuses rather than pretending the scan is pending.
-        return { semgrep: null, details: null, logFile }
+        return { semgrep: null, details: null, logFile, rulesetVersion }
     }
 }
 
