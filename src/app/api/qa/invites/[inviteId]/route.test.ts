@@ -78,12 +78,15 @@ describe('DELETE /api/qa/invites/[inviteId]', () => {
         expect(await inviteExists(claimed.id)).toBe(true)
     })
 
-    it('answers 404 for an unknown id, email or malformed segment', async () => {
+    // qar cleanup reads a JSON 404 saying "not found" as already gone, so a repeat run stays green.
+    it('answers 404 "not found" for an unknown id, email or malformed segment', async () => {
         await authenticate()
 
-        expect((await deleteInvite(faker.string.uuid())).status).toBe(404)
-        expect((await deleteInvite(qaEmail())).status).toBe(404)
-        expect((await deleteInvite('not-an-id')).status).toBe(404)
+        for (const segment of [faker.string.uuid(), qaEmail(), 'not-an-id']) {
+            const response = await deleteInvite(segment)
+            expect(response.status).toBe(404)
+            expect((await response.json()).error).toMatch(/not found/)
+        }
     })
 
     // These routes run on production: an invite to a real person must never be reachable.

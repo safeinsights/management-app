@@ -383,7 +383,7 @@ export async function findQaInvites(db: Kysely<DB>, idOrEmail: string) {
         invites = await query.where('pendingUser.id', '=', identifier).execute()
     }
 
-    if (!invites.length) throw new QaCleanupNotFoundError(`no open invite for ${identifier}`)
+    if (!invites.length) throw new QaCleanupNotFoundError(`open invite ${identifier} not found`)
     // Checked against the stored addresses, so an invite id cannot reach a real person's invite.
     for (const invite of invites) assertQaEmail(invite.email, `invite ${invite.id}`)
     return invites
