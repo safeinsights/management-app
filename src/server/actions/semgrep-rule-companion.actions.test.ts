@@ -2,6 +2,7 @@
 // The Anthropic SDK does not build a client where it sees a browser, and happy-dom looks like one.
 import { InvokeCommand } from '@aws-sdk/client-lambda'
 import type { CompanionMessage } from '@/lib/semgrep-rulesets/companion'
+import { stubClaude } from '@/tests/claude.helpers'
 import { RUNNER_FUNCTION, stubRulesetEnv, stubTestRunner, testResponse } from '@/tests/semgrep-rules-s3.helpers'
 import { actionResult, describe, expect, it, mockSessionWithTestData, vi } from '@/tests/unit.helpers'
 import { advanceSemgrepRuleCompanionAction } from './semgrep-rule-companion.actions'
@@ -21,33 +22,6 @@ const turn = (messages: CompanionMessage[] = [request]) => ({
     scratchFiles: [],
     proposedFiles: [],
 })
-
-type ClaudeRequest = { url: string; credential: string; body: { messages: unknown[]; tools: { name: string }[] } }
-
-// The Messages API behind the SDK: answers every call with one message, and keeps what was sent.
-function stubClaude(content: unknown[] = [{ type: 'text', text: 'Which language?' }], stop_reason = 'end_turn') {
-    const requests: ClaudeRequest[] = []
-    vi.stubEnv('CLAUDE_API_KEY', 'test-key')
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-        const headers = new Headers(init?.headers)
-        requests.push({
-            url: String(input instanceof Request ? input.url : input),
-            credential: `${headers.get('x-api-key')} ${headers.get('authorization')}`,
-            body: JSON.parse(String(init?.body)),
-        })
-        return Response.json({
-            id: 'msg_1',
-            type: 'message',
-            role: 'assistant',
-            model: 'claude-test',
-            content,
-            stop_reason,
-            stop_sequence: null,
-            usage: { input_tokens: 1, output_tokens: 1 },
-        })
-    })
-    return requests
-}
 
 describe('advanceSemgrepRuleCompanionAction', () => {
     it('refuses a user who is not an SI admin', async () => {
@@ -121,7 +95,7 @@ describe('advanceSemgrepRuleCompanionAction', () => {
     it('reports a model failure by its code', async () => {
         await mockSessionWithTestData({ isSiAdmin: true })
         stubRulesetEnv({ env: 'dev' })
-        stubClaude([], 'refusal')
+        stubClaude([{ content: [], stop_reason: 'refusal' }])
 
         expect(await advanceSemgrepRuleCompanionAction(turn())).toEqual({
             error: { companion: 'could not answer (model-refused)' },

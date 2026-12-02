@@ -51,7 +51,7 @@ function everyToolCallIsAnswered(messages: CompanionMessage[]): boolean {
     })
 }
 
-const isWaitingForAnswer = (message: CompanionMessage) => message.role === 'user' || toolUses(message).length > 0
+export const isWaitingForAnswer = (message: CompanionMessage) => message.role === 'user' || toolUses(message).length > 0
 
 export const companionTurnSchema = z.object({
     messages: z
