@@ -376,14 +376,18 @@ reviewer` and `Resubmit proposal` (OTTER-1093).
 `/submitted`. Neither `/submitted` nor Edit proposal links to Step 1.
 
 Being outside the screen table does not put `/code` outside the state machine. It renders **view-only**
-once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, once the round has a
-`CODE-SUBMITTED`, whatever the reviewer has decided since — because its confirmation modal promises
-no changes after submitting (OTTER-693). `study.status` stays `APPROVED` through submission, so the
-answer comes from the job statuses, not the study row. Post-decision editing lives on `/resubmit`,
-gated by `canResearcherResubmitCode`, which requires a resubmission note. Both rules are enforced
-server-side as well as in the page: `requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and
-`requireChangeableCodeFiles` — the union of the two, since the workspace-file actions serve both
-pages — guards every upload, delete, main-file and IDE-launch action (`server/study-code-gate.ts`).
+once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, before the proposal
+is `APPROVED`, or once the round has a `CODE-SUBMITTED`, whatever the reviewer has decided since —
+because its confirmation modal promises no changes after submitting (OTTER-693). `study.status`
+stays `APPROVED` through submission, so the answer comes from the job statuses, not the study row.
+Post-decision editing lives on `/resubmit`, gated by `canResearcherResubmitCode`, which requires a
+resubmission note. Both rules are enforced server-side as well as in the page:
+`requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and `requireChangeableCodeFiles`
+guards every delete, main-file and IDE-launch action (`server/study-code-gate.ts`). Its rule,
+`canResearcherChangeCodeFiles`, is the union of the two plus a `DRAFT`, whose Explore example data
+tab launches the IDE before the proposal is submitted; a proposal under review, needing revision or
+declined cannot change files. Uploads have their own guard, `requireUploadableCodeFiles`
+(`canResearcherUploadCodeFiles`), which also requires `APPROVED`: Explore example data has no upload.
 The one exception: while a round reopened by Edit code is in draft (`isCodeResubmissionInDraft`:
 `nextCodeRoundInDraft` and `canResearcherResubmitCode`), `/code` redirects to `/resubmit`, where that
 round is resubmitted, instead of showing the decided round view-only (OTTER-1073).
