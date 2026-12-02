@@ -5,9 +5,9 @@ import { InputError } from '@/components/errors'
 import { Button, Paper, PasswordInput, Stack, TextInput, Title } from '@mantine/core'
 import { RequestMFA } from '../signin/mfa'
 import { fontWeight, semanticColor } from '@/theme/tokens'
-import { usePendingReset } from './use-pending-reset'
+import { type ResetAttempt, usePendingReset } from './use-pending-reset'
 
-export function PendingReset({ identifier }: { identifier: string | null }) {
+export function PendingReset({ attempt }: { attempt: ResetAttempt }) {
     const {
         needsMFA,
         verificationForm,
@@ -19,7 +19,7 @@ export function PendingReset({ identifier }: { identifier: string | null }) {
         onSubmitVerification,
         resendCode,
         markPasswordTouched,
-    } = usePendingReset(identifier)
+    } = usePendingReset(attempt)
 
     if (needsMFA) return <RequestMFA mfa={needsMFA} />
 

@@ -4,11 +4,12 @@ import { errorToString } from '@/lib/errors'
 import { useSignIn } from '@clerk/nextjs'
 import { useForm, useMutation } from '@/common'
 import { isEmail } from '@mantine/form'
-import { throwOnClerkError } from '../signin/logic'
+import { throwOnClerkError } from '@/app/account/signin/logic'
 import { ResetFormValues, ResetFormView } from './reset-form-view'
+import type { ResetAttempt } from './use-pending-reset'
 
 interface ResetFormProps {
-    onCompleteAction: (identifier: string | null) => void
+    onCompleteAction: (attempt: ResetAttempt) => void
 }
 
 export function ResetForm({ onCompleteAction }: ResetFormProps) {
@@ -27,20 +28,20 @@ export function ResetForm({ onCompleteAction }: ResetFormProps) {
         async mutationFn(form: ResetFormValues) {
             await throwOnClerkError(signIn.create({ identifier: form.email }))
             await throwOnClerkError(signIn.resetPasswordEmailCode.sendCode())
-            return form.email
+            return signIn.id ? { identifier: form.email, attemptId: signIn.id } : null
         },
         onError(error: unknown) {
             // Clerk reporting email-not-found must not confirm whether an address is registered.
             const message = errorToString(error)
             if (message.includes('find your account')) {
-                onCompleteAction(null)
+                onCompleteAction({ identifier: null, attemptId: null })
                 return
             }
             emailForm.setErrors({ email: message })
         },
-        onSuccess(email?: string) {
-            if (email) {
-                onCompleteAction(email)
+        onSuccess(attempt: ResetAttempt | null) {
+            if (attempt) {
+                onCompleteAction(attempt)
             } else {
                 emailForm.setErrors({
                     email: 'An unknown error occurred, please try again later.',

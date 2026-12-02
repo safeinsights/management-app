@@ -1,17 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { screen, waitFor } from '@testing-library/react'
+import { clerkClient } from '@clerk/nextjs/server'
+import { memoryRouter } from 'next-router-mock'
 import { db } from '@/database'
+import { readJoinedOrg } from '@/lib/joined-org'
+import { Routes } from '@/lib/routes'
 import {
     actionResult,
+    advancesSignIn,
+    createFakeClerkOrgs,
     faker,
     findFieldErrorShownOnce,
+    getAuditEntries,
     insertTestOrg,
+    mockClerkSession,
     mockSessionWithTestData,
+    mockSignIn,
     renderWithProviders,
     resetLegalDocuments,
     testUploadFile,
     userEvent,
+    type Mock,
 } from '@/tests/unit.helpers'
+import { flushDeferred } from '@/tests/vitest.setup'
 import {
     createLegalDocumentDraftAction,
     publishLegalDocumentVersionAction,
@@ -208,5 +219,70 @@ describe('SetupAccountForm field errors', () => {
         for (const message of ['Name must be 2-50 characters', 'Passwords do not match. Please re-enter them.']) {
             await findFieldErrorShownOnce(message)
         }
+    })
+})
+
+// A fresh invitee has no Clerk account yet, so the create action makes one.
+const mockNewClerkAccount = () => {
+    ;(clerkClient as unknown as Mock).mockResolvedValue({
+        users: {
+            getUserList: vi.fn(async () => ({ totalCount: 0, data: [] })),
+            createUser: vi.fn(async () => ({ id: `user_${faker.string.alpha(10)}`, emailAddresses: [] })),
+            updateUser: vi.fn(async () => ({})),
+            updateUserMetadata: vi.fn(async () => ({})),
+            getUser: vi.fn(async () => ({ publicMetadata: {} })),
+        },
+        emailAddresses: { updateEmailAddress: vi.fn(async () => ({})) },
+        organizations: createFakeClerkOrgs().api,
+    })
+}
+
+const findInvitee = (inviteId: string) =>
+    db
+        .selectFrom('pendingUser')
+        .innerJoin('user', 'user.id', 'pendingUser.claimedByUserId')
+        .innerJoin('org', 'org.id', 'pendingUser.orgId')
+        .select(['user.id', 'user.clerkId', 'user.email', 'org.slug'])
+        .where('pendingUser.id', '=', inviteId)
+        .executeTakeFirstOrThrow()
+
+// As in Clerk, finalize() makes the new account the live session.
+const finalizeAsInvitee = (inviteId: string) =>
+    vi.fn(async () => {
+        const invitee = await findInvitee(inviteId)
+        mockClerkSession({
+            userId: invitee.id,
+            clerkUserId: invitee.clerkId,
+            email: invitee.email ?? undefined,
+            orgSlug: invitee.slug,
+        })
+        return { error: null }
+    })
+
+describe('SetupAccountForm sign-in', () => {
+    it('signs the new account in, records the login and sends it to MFA setup', async () => {
+        fetchFileContents.mockImplementation(async () => new Blob([TERMS_BODY]))
+        await publishTos()
+        const inviteId = await inviteWithoutParticipationAgreement()
+        mockNewClerkAccount()
+        const signIn = mockSignIn()
+        signIn.password = advancesSignIn(signIn, 'complete')
+        signIn.finalize = finalizeAsInvitee(inviteId)
+
+        renderForm(inviteId)
+        expect(await findTermsCheckbox()).toBeDefined()
+        await fillValidForm()
+        await waitFor(() => expect(createAccountButton()).toBeEnabled())
+        await userEvent.click(createAccountButton())
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.accountMfa))
+        expect(signIn.password).toHaveBeenCalledWith({ identifier: 'invitee@test.com', password: 'Testing1234!' })
+        expect(signIn.finalize).toHaveBeenCalledOnce()
+        expect(readJoinedOrg()).toEqual({ orgName: 'Openstax Lab' })
+
+        await flushDeferred()
+        const invitee = await findInvitee(inviteId)
+        const events = (await getAuditEntries(invitee.id, 'USER')).map((entry) => entry.eventType)
+        expect(events).toContain('LOGGED_IN')
     })
 })

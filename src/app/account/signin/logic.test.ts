@@ -1,5 +1,5 @@
 import type { SignInFutureResource } from '@clerk/nextjs/types'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from '@/tests/unit.helpers'
 import { isUsingPhoneMFA, sendPhoneCodeIfOnlyFactor, throwOnClerkError } from './logic'
 
 const signInWithFactors = (strategies: string[]) =>

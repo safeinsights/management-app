@@ -35,6 +35,24 @@ describe('fake signals sign-in', () => {
         expect(fakeSignIn.status).toBe('needs_second_factor')
     })
 
+    it('never completes an email with no fixture, as a new account has no factors', async () => {
+        await fakeSignIn.password({ identifier: 'nobody@example.com', password: 'whatever' })
+
+        const { error } = await fakeSignIn.mfa.verifyPhoneCode({ code: MFA_CODE })
+
+        expect(error?.errors[0].code).toBe('form_code_incorrect')
+        expect(fakeSignIn.status).toBe('needs_second_factor')
+    })
+
+    it('gives every new attempt its own id', async () => {
+        await fakeSignIn.create({ identifier: researcherEmail })
+        const firstId = fakeSignIn.id
+
+        await fakeSignIn.create({ identifier: researcherEmail })
+
+        expect(fakeSignIn.id).not.toBe(firstId)
+    })
+
     it('reports an unknown email when a password reset starts', async () => {
         const { error } = await fakeSignIn.create({ identifier: 'nobody@example.com' })
 

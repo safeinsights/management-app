@@ -7,11 +7,12 @@ import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 import { PendingReset } from './pending-reset'
 import { ResetForm } from './reset-form'
+import type { ResetAttempt } from './use-pending-reset'
 import { Routes } from '@/lib/routes'
 
 export function ResetPassword() {
     const { isLoaded } = useAuth()
-    const [pendingReset, setPendingReset] = useState<{ identifier: string | null } | null>(null)
+    const [pendingReset, setPendingReset] = useState<ResetAttempt | null>(null)
     const [showVerification, setShowVerification] = useState(false)
     const router = useRouter()
 
@@ -19,8 +20,8 @@ export function ResetPassword() {
         return <Loader />
     }
 
-    const onComplete = (identifier: string | null) => {
-        setPendingReset({ identifier })
+    const onComplete = (attempt: ResetAttempt) => {
+        setPendingReset(attempt)
         setShowVerification(true)
     }
 
@@ -39,7 +40,7 @@ export function ResetPassword() {
     }
 
     if (pendingReset) {
-        return <PendingReset identifier={pendingReset.identifier} />
+        return <PendingReset attempt={pendingReset} />
     }
 
     return <ResetForm onCompleteAction={onComplete} />

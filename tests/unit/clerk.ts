@@ -208,6 +208,7 @@ export const createMockUserSession = (options: CreateMockUserSessionOptions) => 
 const clerkResult = () => vi.fn().mockResolvedValue({ error: null })
 
 const createMockSignIn = () => ({
+    id: null as string | null,
     status: 'needs_identifier',
     supportedSecondFactors: [] as Array<{ strategy: string; safeIdentifier?: string }>,
     identifier: null as string | null,
