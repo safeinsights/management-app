@@ -56,9 +56,9 @@ jobs:
                   check-latest: true
                   cache: 'pnpm'
             # OTTER-682 (RISK-139): runs before pnpm install and covers every tracked file, which ESLint's
-            # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
-            - name: Check for invisible Unicode characters
-              run: node bin/check-invisible-unicode.mjs
+            # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md). Shared
+            # with iac (OTTER-1049).
+            - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@60e570c15f6911ff11fd78330b41a475f422da61 # ci-workflows#16, not yet tagged
             - name: pnpm install
               run: pnpm install --frozen-lockfile
             - name: pnpm audit signatures
