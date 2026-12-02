@@ -113,6 +113,7 @@ export function FileDropOverlay({
             <Dropzone
                 data-testid="file-drop-zone"
                 openRef={openRef}
+                inputProps={{ 'aria-label': 'Upload code files' }}
                 onDrop={handleDrop}
                 accept={ACCEPTED_FILE_TYPES}
                 activateOnClick={false}

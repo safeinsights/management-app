@@ -84,7 +84,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         revalidatePath(Routes.dashboard)
         revalidatePath(Routes.studyReview({ orgSlug, studyId }))
 
-        triggerCodeScan(studyJobId, orgSlug, studyId, round)
+        await triggerCodeScan(studyJobId, round)
 
         return { studyJobId }
     })
@@ -205,7 +205,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         revalidatePath(Routes.dashboard)
         revalidatePath(Routes.studyReview({ orgSlug, studyId }))
 
-        triggerCodeScan(studyJobId, orgSlug, studyId, round)
+        await triggerCodeScan(studyJobId, round)
 
         return { studyJobId }
     })

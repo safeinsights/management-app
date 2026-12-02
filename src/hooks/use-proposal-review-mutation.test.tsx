@@ -141,7 +141,6 @@ describe('useProposalReviewMutation', () => {
         const reviewUrl = Routes.studyReview({ orgSlug: org.slug, studyId: study.id })
         memoryRouter.setCurrentUrl(reviewUrl)
         const refresh = (memoryRouter as unknown as { refresh: Mock }).refresh
-        refresh.mockClear()
 
         const { result } = renderHook(
             () =>
@@ -165,9 +164,9 @@ describe('useProposalReviewMutation', () => {
                 .executeTakeFirstOrThrow()
             expect(updated.status).toBe(expectedStatus)
             expect(result.current.isSubmitting).toBe(true)
+            expect(provider.sendStateless).toHaveBeenCalledTimes(1)
         })
 
-        expect(provider.sendStateless).toHaveBeenCalledTimes(1)
         const payload = JSON.parse(provider.sendStateless.mock.calls[0][0] as string)
         expect(payload.type).toBe('proposal-review-submitted')
         expect(payload.studyId).toBe(study.id)
