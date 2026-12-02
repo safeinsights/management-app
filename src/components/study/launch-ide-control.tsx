@@ -81,8 +81,7 @@ export const LaunchIdeControl: FC<LaunchIdeControlProps> = ({
 
     return (
         <Stack gap="xxs" align={align}>
-            {/* role="tooltip": popover ARIA is not allowed on the plain wrapper below (OTTER-987). */}
-            <HoverCard width={300} withArrow shadow="md" position="bottom-end" role="tooltip">
+            <HoverCard width={300} withArrow shadow="md" position="bottom-end">
                 {/* A disabled Mantine Button fires no pointer events, so the target has to be a
                     wrapper rather than the button, or the unavailable card never shows. */}
                 <HoverCard.Target>
