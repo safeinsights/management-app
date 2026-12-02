@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { StrictMode, useEffect, type ReactNode } from 'react'
 import { useAuth } from '@clerk/nextjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { memoryRouter } from 'next-router-mock'
@@ -16,6 +16,7 @@ import {
     fakeTimeouts,
     it,
     QueryClientProvider,
+    render,
     renderHook,
     restoreRealTimers,
     studyEventsChannels,
@@ -187,6 +188,28 @@ describe('StudyEventsProvider', () => {
         refuseChannel('NO_MEMBERSHIP: not a member')
         await advanceTimers(5000)
         expect(channel.sendToken).not.toHaveBeenCalled()
+    })
+
+    // Strict Mode mounts, unmounts and remounts the layout in dev. A Close from the first provider
+    // would reach the editor ahead of the second one's Auth and shut the room once it opened.
+    it('attaches only the provider Strict Mode keeps', async () => {
+        const client = createTestQueryClient()
+        const Tree = ({ open }: { open: boolean }) => (
+            <StrictMode>
+                <QueryClientProvider client={client}>
+                    <YjsWebsocketProvider>
+                        {open ? <StudyEventsProvider studyId={studyId}>{null}</StudyEventsProvider> : null}
+                    </YjsWebsocketProvider>
+                </QueryClientProvider>
+            </StrictMode>
+        )
+        const { rerender } = render(<Tree open={false} />)
+        rerender(<Tree open />)
+
+        const channels = () => studyEventsChannels(studyId) as unknown as { attach: Mock }[]
+        await waitFor(() => expect(channels().at(-1)?.attach).toHaveBeenCalledOnce())
+        expect(channels()).toHaveLength(2)
+        expect(channels()[0].attach).not.toHaveBeenCalled()
     })
 
     it('keeps one channel when Clerk hands back a new getToken', async () => {

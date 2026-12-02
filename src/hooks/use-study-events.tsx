@@ -100,9 +100,12 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         }
         provider.on('stateless', onStateless)
         provider.on('synced', onSynced)
-        // A shared socket leaves manageSocket=false, so nothing attaches the room for us.
-        provider.attach()
+        // A shared socket leaves manageSocket=false, so nothing attaches the room for us. A tick
+        // later, so Strict Mode's throwaway provider sends no Close: the editor would replay that
+        // Close right after the next Auth for the room and shut it.
+        const attachTimer = setTimeout(() => provider.attach())
         return () => {
+            clearTimeout(attachTimer)
             clearTimeout(retryTimer)
             provider.off('stateless', onStateless)
             provider.off('synced', onSynced)
