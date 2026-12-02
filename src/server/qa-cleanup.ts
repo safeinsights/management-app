@@ -361,6 +361,39 @@ export async function deleteUserCompletely(
 }
 
 /**
+ * Resolve the open (unclaimed) invites a QA cleanup names: one invite by id, or every
+ * open invite addressed to an email. The email form exists because a deleted QA account
+ * leaves its unaccepted invites behind, and the caller knows the address, not the ids.
+ *
+ * A claimed invite is not returned: it is the record of an accepted membership rather
+ * than a live link, so there is nothing to revoke and the caller gets the usual 404.
+ */
+export async function findQaInvites(db: Kysely<DB>, idOrEmail: string) {
+    const identifier = decodeURIComponent(idOrEmail)
+    const query = db
+        .selectFrom('pendingUser')
+        .innerJoin('org', 'org.id', 'pendingUser.orgId')
+        .select(['pendingUser.id', 'pendingUser.email', 'org.slug as orgSlug'])
+        .where('pendingUser.claimedByUserId', 'is', null)
+
+    let invites: { id: string; email: string; orgSlug: string }[] = []
+    if (identifier.includes('@')) {
+        invites = await query.where(sql`lower(pending_user.email)`, '=', identifier.toLowerCase()).execute()
+    } else if (UUID_RE.test(identifier)) {
+        invites = await query.where('pendingUser.id', '=', identifier).execute()
+    }
+
+    if (!invites.length) throw new QaCleanupNotFoundError(`no open invite for ${identifier}`)
+    // Checked against the stored addresses, so an invite id cannot reach a real person's invite.
+    for (const invite of invites) assertQaEmail(invite.email, `invite ${invite.id}`)
+    return invites
+}
+
+export async function deleteQaInvite(db: Kysely<DB>, inviteId: string) {
+    await db.deleteFrom('pendingUser').where('id', '=', inviteId).where('claimedByUserId', 'is', null).execute()
+}
+
+/**
  * Fully delete a QA user. Accepts a user id or an email address, and applies the QA
  * guard — the entry point every /api/qa/* caller uses.
  */
