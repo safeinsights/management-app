@@ -336,6 +336,7 @@ describe('StudyCode component', () => {
         await waitFor(async () => {
             expect(await codeSubmittedCount(study.id)).toBe(1)
         })
+        await waitForPendingMutations()
 
         await expectStudyJobRecords(study.id, [{ name: 'analysis.r', fileType: 'MAIN-CODE' }])
     })
@@ -1264,6 +1265,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toEqual(['extra.R', 'main.R'])
             })
+            await waitForPendingMutations()
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'extra.R is uploaded.', 'data-toast-kind': 'success' }),
             )
@@ -1299,6 +1301,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ title: 'extra.R failed to upload.' }),
                 )
             })
+            await waitForPendingMutations()
             // Nothing landed, so the page must not claim otherwise.
             expect(screen.queryByText('All changes saved')).not.toBeInTheDocument()
         })
@@ -1314,6 +1317,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toContain('good.R')
             })
+            await waitForPendingMutations()
             // Each file reports its own outcome, which is what later work keys off.
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'bad.R failed to upload.', 'data-toast-kind': 'error' }),
@@ -1334,6 +1338,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ 'data-toast-kind': 'success' }),
                 )
             })
+            await waitForPendingMutations()
         })
 
         describe('duplicate file names', () => {
@@ -1354,6 +1359,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toContain('fresh.R')
                 })
+                await waitForPendingMutations()
                 const heading = await screen.findByText('Replace existing file?')
                 expect(heading.closest('[role="dialog"]')).toHaveTextContent('A file named main.R already exists')
             })
@@ -1390,6 +1396,7 @@ describe('StudyCode component', () => {
                         expect.objectContaining({ title: 'main.R is uploaded.' }),
                     )
                 })
+                await waitForPendingMutations()
                 // Same name, new contents: no second file appears.
                 expect(await workspaceNames(study.id)).toEqual(['main.R'])
             })
@@ -1408,6 +1415,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
             })
 
             it('suffixes the arriving file on Keep both, leaving the original alone', async () => {
@@ -1418,6 +1426,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
                 expect(notifications.show).toHaveBeenCalledWith(
                     expect.objectContaining({ title: 'main (1).R is uploaded.' }),
                 )
