@@ -132,6 +132,21 @@ describe('StudyEventsProvider', () => {
         ])
     })
 
+    it('recovers on the first sync of the new channel after a bfcache restore', async () => {
+        const { fetches } = await mountConnected()
+        act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+
+        act(() => {
+            window.dispatchEvent(new Event('pagehide'))
+            window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+        })
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(2))
+        act(() => studyEventsChannels(studyId)[1].__emit('synced', { state: true }))
+
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
     it('keeps one channel when Clerk hands back a new getToken', async () => {
         const { rerender } = await mountConnected()
         ;(useAuth as Mock).mockReturnValue({ ...(useAuth as Mock)(), getToken: vi.fn(async () => 'token') })

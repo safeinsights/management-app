@@ -35,6 +35,8 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
     const router = useRouter()
     const [tabId] = useState(() => crypto.randomUUID())
     const listeners = useRef(new Set<StudyEventListener>())
+    // Outside the effect: a bfcache restore swaps the socket and re-runs it on a page that is stale.
+    const syncedStudyRef = useRef<string | null>(null)
 
     // Through a ref because Clerk hands back a fresh `getToken` identity on most renders, and a
     // rebuilt provider per render leaks a Y.Doc each time.
@@ -80,10 +82,9 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         }
         // Fires at the first handshake and after each reconnect. The page was just rendered at the
         // first one, so only a reconnect refetches; listeners hear both, for the kick-out check.
-        let hasSynced = false
         const onSynced = () => {
-            if (hasSynced) recover()
-            hasSynced = true
+            if (syncedStudyRef.current === studyId) recover()
+            syncedStudyRef.current = studyId
             notifyResync()
         }
         provider.on('stateless', onStateless)
