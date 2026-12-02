@@ -7,6 +7,7 @@ import { HocuspocusProvider } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
 
 import { codeSubmissionDocName } from '@/lib/collaboration-documents'
+import { attachNextTick } from '@/lib/realtime/attach-next-tick'
 import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import { pickCursorColor } from '@/components/editable-text/config'
 import { useSubmissionRedirectListener } from '@/hooks/use-submission-redirect-listener'
@@ -33,10 +34,11 @@ export function useCodeSubmissionPresence(studyId: string, enabled = true) {
             token: async () => (await getToken()) ?? '',
         })
         // A shared socket leaves manageSocket=false, so nothing attaches the room for us.
-        next.attach()
+        const cancelAttach = attachNextTick(next)
         // eslint-disable-next-line react-hooks/set-state-in-effect
         setProvider(next)
         return () => {
+            cancelAttach()
             next.destroy()
             setProvider(null)
         }

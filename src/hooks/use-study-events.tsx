@@ -10,6 +10,7 @@ import { Doc } from 'yjs'
 import { useQueryClient } from '@/common'
 import { parseStudyEvent, studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documents'
 import { queryKeys } from '@/lib/query-keys'
+import { attachNextTick } from '@/lib/realtime/attach-next-tick'
 import { parseAuthFailureReason } from '@/lib/realtime/auth-failure'
 import { INFRA_RETRY_DELAY_MS, resendHandshake } from '@/lib/realtime/resend-handshake'
 import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
@@ -100,12 +101,10 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         }
         provider.on('stateless', onStateless)
         provider.on('synced', onSynced)
-        // A shared socket leaves manageSocket=false, so nothing attaches the room for us. A tick
-        // later, so Strict Mode's throwaway provider sends no Close: the editor would replay that
-        // Close right after the next Auth for the room and shut it.
-        const attachTimer = setTimeout(() => provider.attach())
+        // A shared socket leaves manageSocket=false, so nothing attaches the room for us.
+        const cancelAttach = attachNextTick(provider)
         return () => {
-            clearTimeout(attachTimer)
+            cancelAttach()
             clearTimeout(retryTimer)
             provider.off('stateless', onStateless)
             provider.off('synced', onSynced)
