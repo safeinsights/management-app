@@ -360,6 +360,11 @@ export function uploadResults(jobId: string): void {
 // a validated key swaps the form for the outputs table and Decision section on the same URL —
 // decryption is client-side, so the swap is a local phase flip, not a navigation.
 export async function reviewerDecryptsAvailableOutputs(page: Page, studyTitle: string): Promise<void> {
+    await reviewerOpensAvailableOutputs(page, studyTitle)
+    await reviewerDecryptsOpenOutputs(page)
+}
+
+export async function reviewerOpensAvailableOutputs(page: Page, studyTitle: string): Promise<void> {
     await visitAsRole(page, REVIEWER_DASHBOARD)
     await expect(page.getByText('Studies for review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
@@ -367,7 +372,27 @@ export async function reviewerDecryptsAvailableOutputs(page: Page, studyTitle: s
 
     await expect(page.getByText(/Outputs are available for review/)).toBeVisible()
     await expect(page.getByRole('heading', { name: /^Code run / })).toBeVisible()
+}
 
+// OTTER-1059: pressing View files blurs the blank field, and the empty-key error that raises must not
+// move the button before mouseup, or a click on its top edge would miss and leave focus on it.
+export async function reviewerClicksViewFilesWithBlankKey(page: Page): Promise<void> {
+    const keyField = page.getByRole('textbox', { name: 'Security key', exact: true })
+    const viewButton = page.getByRole('button', { name: 'View files', exact: true })
+    await expect(keyField).toBeFocused()
+    await expect(viewButton).toBeEnabled()
+    await viewButton.scrollIntoViewIfNeeded()
+    const before = await viewButton.boundingBox()
+    if (!before) throw new Error('View files has no bounding box')
+
+    await page.mouse.click(before.x + before.width / 2, before.y + 1)
+
+    await expect(page.getByText('Enter your security key to decrypt the outputs.')).toBeVisible()
+    await expect(keyField).toBeFocused()
+    expect((await viewButton.boundingBox())?.y).toBeCloseTo(before.y, 0)
+}
+
+export async function reviewerDecryptsOpenOutputs(page: Page): Promise<void> {
     const privateKey = await readTestSupportFile('private_key.pem')
     const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key', exact: true })
     await expect(privateKeyTextarea).toBeVisible()

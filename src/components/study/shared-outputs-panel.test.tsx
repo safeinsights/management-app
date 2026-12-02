@@ -82,7 +82,7 @@ describe('SharedOutputsPanel', () => {
     let job: { id: string }
     let studyId: string
 
-    const renderPanel = (banner = BANNER) =>
+    const renderPanel = (banner = BANNER, isKeyRequired = true) =>
         renderWithProviders(
             <SharedOutputsPanel
                 studyId={studyId}
@@ -90,6 +90,7 @@ describe('SharedOutputsPanel', () => {
                 banner={banner}
                 job={job}
                 keyDescription={KEY_DESCRIPTION}
+                isKeyRequired={isKeyRequired}
                 feedbackSection={<FeedbackProbe />}
                 nav={NAV}
                 priorRuns={[]}
@@ -158,6 +159,7 @@ describe('SharedOutputsPanel', () => {
                     banner={BANNER}
                     job={job}
                     keyDescription={KEY_DESCRIPTION}
+                    isKeyRequired
                     feedbackSection={<FeedbackProbe />}
                     nav={NAV}
                     priorRuns={[]}
@@ -203,6 +205,17 @@ describe('SharedOutputsPanel', () => {
             expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
 
             fireEvent.change(view.getByRole('textbox'), { target: { value: 'k' } })
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
+        })
+
+        it('leaves a blank key unflagged on blur when the key is not required', async () => {
+            const { container } = renderPanel(BANNER, false)
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            view.getByRole('textbox').focus()
+            view.getByRole('textbox').blur()
+
             expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
         })
 

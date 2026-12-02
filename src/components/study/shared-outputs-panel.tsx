@@ -24,6 +24,8 @@ type SharedOutputsPanelProps = {
     job: { id: string }
     /** The status sentence under "Security key"; the screen picks it from the researcher's status. */
     keyDescription: string
+    /** Shows the empty-key error when the field is left blank. */
+    isKeyRequired: boolean
     /** A node, not a render, so the phase flip cannot remount it and reset expand/collapse state. */
     feedbackSection: ReactNode
     /** One nav per phase, like `banner`: the panel picks, it does not derive. */
@@ -51,6 +53,7 @@ export const SharedOutputsPanel: FC<SharedOutputsPanelProps> = ({
     banner,
     job,
     keyDescription,
+    isKeyRequired,
     feedbackSection,
     nav,
     studyId,
@@ -78,6 +81,7 @@ export const SharedOutputsPanel: FC<SharedOutputsPanelProps> = ({
                 <LatestRunOutputs
                     job={job}
                     description={keyDescription}
+                    isKeyRequired={isKeyRequired}
                     decryptedFiles={decryptedFiles}
                     onDecrypted={onDecrypted}
                     onKeyAccepted={priorOutputs.decryptWith}
@@ -99,6 +103,7 @@ export const SharedOutputsPanel: FC<SharedOutputsPanelProps> = ({
 type LatestRunOutputsProps = {
     job: { id: string }
     description: string
+    isKeyRequired: boolean
     /** null until a key has successfully decrypted. */
     decryptedFiles: JobFileInfo[] | null
     onDecrypted: (files: JobFileInfo[]) => void
@@ -110,6 +115,7 @@ type LatestRunOutputsProps = {
 const LatestRunOutputs: FC<LatestRunOutputsProps> = ({
     job,
     description,
+    isKeyRequired,
     decryptedFiles,
     onDecrypted,
     onKeyAccepted,
@@ -122,7 +128,7 @@ const LatestRunOutputs: FC<LatestRunOutputsProps> = ({
                 description={description}
                 onDecrypted={onDecrypted}
                 onKeyAccepted={onKeyAccepted}
-                validateOnBlur
+                validateOnBlur={isKeyRequired}
             />
         )
     }

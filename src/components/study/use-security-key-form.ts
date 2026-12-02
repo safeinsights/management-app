@@ -152,8 +152,9 @@ export function useSecurityKeyForm({
         [setValue],
     )
 
+    // Switching to another app to copy the key also blurs the field, but does not leave it blank.
     const handleBlur = useCallback(() => {
-        if (!validateOnBlur || value.trim()) return
+        if (!validateOnBlur || value.trim() || !document.hasFocus()) return
         refocusOnError.current = false
         setError(SECURITY_KEY_ERRORS.empty)
     }, [validateOnBlur, value])

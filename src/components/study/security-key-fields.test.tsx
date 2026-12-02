@@ -380,6 +380,18 @@ describe('SecurityKeyFields', () => {
             expect(screen.getByRole('textbox')).not.toHaveFocus()
         })
 
+        it('shows no error when the window loses focus, as when the user leaves to copy the key', async () => {
+            renderWithProviders(
+                <SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} validateOnBlur />,
+            )
+            await screen.findByRole('button', { name: 'View' })
+            vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+
+            blurInput()
+
+            expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
+        })
+
         it('shows no error for a blank key by default', async () => {
             renderWithProviders(<SecurityKeyFields job={job} type="reviewer" onDecrypted={onDecrypted} />)
             await screen.findByRole('button', { name: 'View' })

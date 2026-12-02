@@ -57,6 +57,7 @@ export const SecurityKeyFields: FC<SecurityKeyFieldsProps> = ({
                 value={value}
                 onChange={(event) => handleChange(event.currentTarget.value)}
                 onBlur={handleBlur}
+                reservesErrorRow={validateOnBlur}
                 error={error}
                 disabled={isDecrypting}
             />
