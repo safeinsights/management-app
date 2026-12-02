@@ -15,6 +15,7 @@ import {
     screen,
     userEvent,
     waitFor,
+    waitForPendingMutations,
     waitForPendingQueries,
     within,
     writeWorkspaceFiles,
@@ -186,6 +187,7 @@ describe('CodeUploadPage', () => {
         await waitFor(async () => {
             expect(await codeSubmittedCount(study.id)).toBe(1)
         })
+        await waitForPendingMutations()
 
         const updated = await db
             .selectFrom('study')
