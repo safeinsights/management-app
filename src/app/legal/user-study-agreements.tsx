@@ -5,7 +5,13 @@ import type { ActionSuccessType } from '@/lib/types'
 import { legalDocumentTypeLabels, type UserStudyAgreementSort } from '@/schema/legal-document'
 import { fetchUserStudyAgreementsAction } from '@/server/actions/user-legal.actions'
 import type { DataTableColumn } from 'mantine-datatable'
-import { agreementDateColumns, AgreementsPanel, studyTitleColumn } from '@/components/legal/agreements-table'
+import {
+    agreementDateColumns,
+    AgreementsPanel,
+    clampedColumn,
+    studyTitleColumn,
+    TruncatedNameCell,
+} from '@/components/legal/agreements-table'
 import { testStudyDateCell } from '@/components/study/test-study-label'
 import { Routes } from '@/lib/routes'
 import { queryKeys } from '@/lib/query-keys'
@@ -17,13 +23,26 @@ const studyHref = ({ isResearcher, fromOrgSlug, toOrgSlug, studyId }: StudyAgree
         ? Routes.studyView({ orgSlug: fromOrgSlug, studyId })
         : Routes.studyReview({ orgSlug: toOrgSlug, studyId })
 
-// Raw uuid: no short display id exists, and truncating would show something that matches nothing.
+// The header is clamped too: otherwise the wider "From" label gives From more room than To.
+const partyColumn = (accessor: 'fromName' | 'toName', title: string) =>
+    clampedColumn<StudyAgreement>('32.5%', {
+        accessor,
+        title,
+        titleStyle: { maxWidth: 0 },
+        render: (row) => <TruncatedNameCell name={row[accessor]} />,
+    })
+
 const columns: DataTableColumn<StudyAgreement>[] = [
-    { accessor: 'studyId', title: 'Study ID', sortable: true },
-    studyTitleColumn<StudyAgreement>(studyHref),
-    // No design width: beside Study ID (SHRMP-341) it would squeeze the title below its floor.
-    { accessor: 'fromName', title: 'From' },
-    { accessor: 'toName', title: 'To' },
+    clampedColumn<StudyAgreement>(96, {
+        accessor: 'studyId',
+        title: 'Study ID',
+        sortable: true,
+        render: ({ studyId }) => <TruncatedNameCell name={studyId} />,
+    }),
+    // Low enough that the title sits at its floor at 1280 and 1440, so From and To get the rest.
+    studyTitleColumn<StudyAgreement>(studyHref, '20%'),
+    partyColumn('fromName', 'From'),
+    partyColumn('toName', 'To'),
     ...agreementDateColumns<StudyAgreement>(testStudyDateCell),
 ]
 

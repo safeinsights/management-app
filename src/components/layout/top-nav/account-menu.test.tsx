@@ -1,4 +1,5 @@
 import {
+    act,
     describe,
     expect,
     it,
@@ -120,5 +121,53 @@ describe('AccountMenu', () => {
         await userEvent.keyboard('{Escape}')
 
         expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    // Not an ARIA menu, so Tab walks the items; the menu stays open until focus leaves it.
+    it('stays open while focus moves between its items and back to the trigger', async () => {
+        mockPathname(Routes.dashboard)
+        mockClerkSession({ clerkUserId: 'c8', userId: 'u8', orgSlug: 'dp', orgType: 'enclave' })
+        renderWithProviders(<AccountMenu />)
+        await openMenu()
+        const trigger = screen.getByRole('button', { name: /profile menu/ })
+
+        await userEvent.tab()
+        await userEvent.tab()
+        await userEvent.tab({ shift: true })
+        await userEvent.tab({ shift: true })
+
+        expect(trigger).toHaveFocus()
+        expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    })
+
+    it('closes when Tab moves focus past the last item', async () => {
+        mockPathname(Routes.dashboard)
+        mockClerkSession({ clerkUserId: 'c9', userId: 'u9', orgSlug: 'dp', orgType: 'enclave' })
+        renderWithProviders(
+            <>
+                <AccountMenu />
+                <button type="button">After the menu</button>
+            </>,
+        )
+        await openMenu()
+
+        screen.getByRole('button', { name: 'Log out' }).focus()
+        await userEvent.tab()
+
+        expect(screen.getByRole('button', { name: 'After the menu' })).toHaveFocus()
+        expect(screen.getByRole('button', { name: /profile menu/ })).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('closes when focus leaves the menu for nowhere', async () => {
+        mockPathname(Routes.dashboard)
+        mockClerkSession({ clerkUserId: 'c10', userId: 'u10', orgSlug: 'dp', orgType: 'enclave' })
+        renderWithProviders(<AccountMenu />)
+        await openMenu()
+        const logOut = screen.getByRole('button', { name: 'Log out' })
+        act(() => logOut.focus())
+
+        act(() => logOut.blur())
+
+        expect(screen.getByRole('button', { name: /profile menu/ })).toHaveAttribute('aria-expanded', 'false')
     })
 })

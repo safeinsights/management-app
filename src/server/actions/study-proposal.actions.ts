@@ -296,7 +296,7 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
             // this code belongs to. A result that arrives after the next round opens is discarded
             // against it rather than shown as current (OTTER-779).
             const round = await jobRound(latestJob.id, db)
-            triggerCodeScan(latestJob.id, orgSlug, studyId, round)
+            await triggerCodeScan(latestJob.id, round)
             afterCommit(() => onStudyReviewRequested({ studyJobId: latestJob.id, round }))
         }
 
