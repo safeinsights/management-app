@@ -73,16 +73,18 @@ type TableFile = Pick<WorkspaceFileInfo, 'name' | 'lastActivity'>
 const truncateFileName = (name: string) =>
     name.length > FILE_NAME_MAX_CHARS ? `${name.slice(0, FILE_NAME_MAX_CHARS)}…` : name
 
+// The hover cards here only describe, so role="tooltip" links them with aria-describedby rather than
+// popover ARIA, and a focusable target lets HoverCard open them from the keyboard too (OTTER-987).
 const MainFileColumnHeader: FC = () => (
     <Group gap="xxs" wrap="nowrap" align="center">
         <Text component="span" inherit>
             Main file
         </Text>
-        <HoverCard width={280} withArrow shadow="md" position="top">
+        <HoverCard width={280} withArrow shadow="md" position="top" role="tooltip">
             <HoverCard.Target>
-                <Text component="span" display="inline-flex" aria-label="Main file info">
+                <UnstyledButton display="inline-flex" aria-label="Main file info">
                     <InfoIcon size={14} weight="fill" color={semanticColor('icon.light')} aria-hidden />
-                </Text>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">{MAIN_FILE_HOVER_CARD}</Text>
@@ -127,11 +129,13 @@ const TemplateBadge: FC<{ isVisible: boolean; dataPartnerName: string }> = ({ is
     if (!isVisible) return null
 
     return (
-        <HoverCard width={340} withArrow shadow="md" position="bottom-start">
+        <HoverCard width={340} withArrow shadow="md" position="bottom-start" role="tooltip">
             <HoverCard.Target>
-                <Badge variant="light" color="grey">
-                    Template
-                </Badge>
+                <UnstyledButton display="inline-flex">
+                    <Badge component="span" variant="light" color="grey">
+                        Template
+                    </Badge>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">

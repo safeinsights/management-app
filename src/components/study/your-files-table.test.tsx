@@ -144,3 +144,24 @@ describe('YourFilesTable', () => {
         })
     })
 })
+
+describe('YourFilesTable hover cards from the keyboard', () => {
+    it('opens the Main file info card when the icon takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} />)
+
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Main file info' })).toHaveFocus()
+        expect(await screen.findByText(/runs first in the secure enclave/)).toBeVisible()
+    })
+
+    it('opens the Template card when the badge takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} templateFileNames={['main.R']} />)
+
+        screen.getByRole('button', { name: 'View main.R' }).focus()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Template' })).toHaveFocus()
+        expect(await screen.findByText(/It is a template from Test Data Partner/)).toBeVisible()
+    })
+})
