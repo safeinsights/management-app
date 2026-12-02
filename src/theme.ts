@@ -12,6 +12,7 @@ import {
     DefaultMantineColor,
     DefaultMantineSize,
     Divider,
+    HoverCard,
     Input,
     type InputProps,
     MantineColorsTuple,
@@ -343,6 +344,8 @@ export const theme = createTheme({
         Divider: Divider.extend({
             defaultProps: { color: semanticColor('border.default') },
         }),
+        // Every hover card only describes its target: tooltip gives it aria-describedby, not popover ARIA.
+        HoverCard: HoverCard.extend({ defaultProps: { role: 'tooltip' } }),
         // In activity mode Collapse changes its element tree once reduced motion resolves after
         // hydration, which remounts its children and drops their state, such as a selected code file.
         Collapse: Collapse.extend({ defaultProps: { keepMountedMode: 'display-none' } }),

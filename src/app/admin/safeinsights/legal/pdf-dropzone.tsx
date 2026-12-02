@@ -50,6 +50,7 @@ export const PdfDropzone: FC<{ label: string; file: File | null; onChange: (file
             <Paper withBorder>
                 <Dropzone
                     onDrop={([dropped]) => accept(dropped)}
+                    inputProps={{ 'aria-label': label }}
                     onReject={() => setWasRejected(true)}
                     accept={PDF_MIME_TYPE}
                     maxFiles={1}
