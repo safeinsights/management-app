@@ -64,4 +64,9 @@ describe('StudyCodeEmptyView', () => {
         // Mantine marks a disabled Dropzone on the root; react-dropzone drops the drop handler.
         expect(screen.getByTestId('file-drop-zone')).toHaveAttribute('data-disabled')
     })
+
+    it('names the hidden file input behind the upload controls', () => {
+        renderWithProviders(<StudyCodeEmptyView {...baseProps} />)
+        expect(screen.getByLabelText('Upload code files')).toHaveAttribute('type', 'file')
+    })
 })

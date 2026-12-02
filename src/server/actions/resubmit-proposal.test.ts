@@ -26,7 +26,6 @@ vi.mock('@/server/aws', async () => {
         createSignedUploadUrl: vi.fn().mockResolvedValue('test-signed-url'),
         deleteFolderContents: vi.fn(),
         storeS3File: vi.fn(),
-        triggerScanForStudyJob: vi.fn(),
     }
 })
 

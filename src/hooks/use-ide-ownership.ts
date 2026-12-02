@@ -1,8 +1,6 @@
-import { useCallback } from 'react'
-import { useQuery, useQueryClient } from '@/common'
+import { useQuery } from '@/common'
 import { getIdeOwnerAction } from '@/server/actions/workspaces.actions'
-
-const QUERY_KEY = 'ide-owner'
+import { queryKeys } from '@/lib/query-keys'
 
 /**
  * OTTER-693: a study's IDE locks to the first researcher who launches it. This owns that read and
@@ -10,18 +8,10 @@ const QUERY_KEY = 'ide-owner'
  * disagree about who holds it.
  */
 export function useIdeOwnership(studyId: string) {
-    const queryClient = useQueryClient()
-
     const { data: ideOwner } = useQuery({
-        queryKey: [QUERY_KEY, studyId],
+        queryKey: queryKeys.ideOwner(studyId),
         queryFn: () => getIdeOwnerAction({ studyId }),
     })
-
-    // A launch is also what claims the IDE, so the owner has to be re-read or the launcher's own
-    // pencil keeps rendering as if the study were still unclaimed.
-    const refresh = useCallback(() => {
-        queryClient.invalidateQueries({ queryKey: [QUERY_KEY, studyId] })
-    }, [queryClient, studyId])
 
     return {
         // Unclaimed reads as editable: the card enables the IDE controls for everyone until the
@@ -31,6 +21,5 @@ export function useIdeOwnership(studyId: string) {
         // button needs the two apart to pick its solid-vs-outline variant.
         isIdeClaimed: ideOwner?.isClaimed === true,
         ideOwnerName: ideOwner?.ownerName ?? null,
-        refresh,
     }
 }

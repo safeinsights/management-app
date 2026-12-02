@@ -1,15 +1,14 @@
 import { DB } from '@/database/types'
 import { pathForStudyJobCode, pathForStudyJobCodeFile } from '@/lib/paths'
 import { sleep } from '@/lib/utils'
-import { deleteFolderContents, triggerScanForStudyJob } from '@/server/aws'
+import { deleteFolderContents } from '@/server/aws'
 import { SIMULATE_CODE_BUILD } from '@/server/config'
 import { lockJobState } from '@/database/job-status-writer'
 import { findTransition, type JobStatus } from '@/lib/job-status-rules'
 import { getOrCreateCurrentRoundJob } from '@/server/db/mutations'
-import { deferred } from '@/server/events'
+import { deferred, onSemgrepScanRequested } from '@/server/events'
 import { purgeProposalYjsDocsBeforeAt } from '@/server/db/yjs-cleanup'
 import { deleteDiscardedScanLogObjects, discardStaleScanLogRows } from '@/server/storage'
-import logger from '@/lib/logger'
 import { Kysely } from 'kysely'
 import { currentDb, withTransaction } from '@/server/request-context'
 import { transitionJob } from '@/server/job-transitions'
@@ -37,13 +36,11 @@ export const sweepDiscardedScanLogs = deferred(async (paths: ReadonlyArray<strin
     await deleteDiscardedScanLogObjects(paths)
 })
 
-export function triggerCodeScan(studyJobId: string, orgSlug: string, studyId: string, round: number) {
+export async function triggerCodeScan(studyJobId: string, round: number) {
     if (SIMULATE_CODE_BUILD) {
         simulateJobScan(studyJobId, round)
     } else {
-        triggerScanForStudyJob({ studyJobId, orgSlug, studyId, round }).catch((err) =>
-            logger.error('Failed to trigger code scan', err, { studyJobId }),
-        )
+        await onSemgrepScanRequested({ studyJobId, round })
     }
 }
 

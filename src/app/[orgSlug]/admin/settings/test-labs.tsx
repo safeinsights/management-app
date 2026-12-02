@@ -1,6 +1,6 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@/common'
+import { useMutation, useQuery } from '@/common'
 import { useParams } from 'next/navigation'
 import { useDisclosure } from '@mantine/hooks'
 import { reportMutationError } from '@/components/errors'
@@ -19,6 +19,7 @@ import {
     undesignateTestLabAction,
 } from '@/server/actions/test-labs.actions'
 import { TestLabRowView, TestLabsEmptyView, TestLabsTableView, TestLabsView } from './test-labs-view'
+import { queryKeys } from '@/lib/query-keys'
 
 type TestLab = ActionSuccessType<typeof fetchOrgTestLabsAction>[number]
 
@@ -67,28 +68,26 @@ const useCanDropTestLabs = () => {
 }
 
 const useTestLabs = (orgSlug: string, isVisible: boolean) => {
-    const queryClient = useQueryClient()
     const [isModalOpen, { open: openModal, close: closeModal }] = useDisclosure(false)
 
     // The action refuses a lab org by design; without this the query still fires and retries.
     const designated = useQuery({
-        queryKey: ['orgTestLabs', orgSlug],
+        queryKey: queryKeys.orgTestLabs(orgSlug),
         queryFn: async () => await fetchOrgTestLabsAction({ orgSlug }),
         enabled: isVisible,
     })
 
     // Only while the modal is open: the full lab catalog is of no use to the section itself.
     const eligible = useQuery({
-        queryKey: ['eligibleTestLabs', orgSlug],
+        queryKey: queryKeys.orgEligibleTestLabs(orgSlug),
         queryFn: async () => await fetchEligibleTestLabsAction({ orgSlug }),
         enabled: isModalOpen,
     })
 
     const designate = useMutation({
         mutationFn: async (researchLabIds: string[]) => await designateTestLabsAction({ orgSlug, researchLabIds }),
-        onSuccess: async () => {
-            await queryClient.invalidateQueries({ queryKey: ['orgTestLabs', orgSlug] })
-            await queryClient.invalidateQueries({ queryKey: ['eligibleTestLabs', orgSlug] })
+        invalidates: () => [queryKeys.orgTestLabs(orgSlug), queryKeys.orgEligibleTestLabs(orgSlug)],
+        onSuccess: () => {
             showToast({ category: 'success', title: 'Success', message: 'Test labs were added successfully' })
             closeModal()
         },
@@ -97,13 +96,10 @@ const useTestLabs = (orgSlug: string, isVisible: boolean) => {
 
     const undesignate = useMutation({
         mutationFn: async (testLabId: string) => await undesignateTestLabAction({ orgSlug, testLabId }),
+        // Also runs on failure, so a row another admin already dropped leaves the table.
+        invalidates: () => [queryKeys.orgTestLabs(orgSlug), queryKeys.orgEligibleTestLabs(orgSlug)],
         onSuccess: () => showToast({ category: 'success', title: 'Success', message: 'Test lab was dropped' }),
         onError: reportMutationError('Failed to drop test lab'),
-        // On failure too, so a row another admin already dropped leaves the table.
-        onSettled: async () => {
-            await queryClient.invalidateQueries({ queryKey: ['orgTestLabs', orgSlug] })
-            await queryClient.invalidateQueries({ queryKey: ['eligibleTestLabs', orgSlug] })
-        },
     })
 
     return { designated, eligible, designate, undesignate, isModalOpen, openModal, closeModal }
