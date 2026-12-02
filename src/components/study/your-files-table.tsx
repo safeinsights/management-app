@@ -80,9 +80,9 @@ const MainFileColumnHeader: FC = () => (
         </Text>
         <HoverCard width={280} withArrow shadow="md" position="top">
             <HoverCard.Target>
-                <Text component="span" display="inline-flex" aria-label="Main file info">
+                <UnstyledButton display="inline-flex" aria-label="Main file info">
                     <InfoIcon size={14} weight="fill" color={semanticColor('icon.light')} aria-hidden />
-                </Text>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">{MAIN_FILE_HOVER_CARD}</Text>
@@ -129,9 +129,11 @@ const TemplateBadge: FC<{ isVisible: boolean; dataPartnerName: string }> = ({ is
     return (
         <HoverCard width={340} withArrow shadow="md" position="bottom-start">
             <HoverCard.Target>
-                <Badge variant="light" color="grey">
-                    Template
-                </Badge>
+                <UnstyledButton display="inline-flex">
+                    <Badge component="span" variant="light" color="grey">
+                        Template
+                    </Badge>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">

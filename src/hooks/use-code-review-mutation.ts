@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation'
 
 import { useUser } from '@clerk/nextjs'
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation } from '@/common'
 import { showToast } from '@/components/toast-notifications'
 import { captureException } from '@sentry/nextjs'
 import { DECISION_NOTICES, type CodeDecision } from '@/lib/review-decision'
@@ -34,7 +34,6 @@ interface UseCodeReviewMutationOptions {
 export function useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId }: UseCodeReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
-    const queryClient = useQueryClient()
     const { user } = useUser()
 
     const broadcastProvider = useBroadcastProvider(codeReviewFeedbackDocName(jobId))
@@ -46,12 +45,12 @@ export function useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId }:
         variables: pendingReview,
     } = useMutation({
         mutationFn: (args: SubmitCodeReviewArgs) => submitCodeReviewDecisionAction({ orgSlug, studyId, ...args }),
+        invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onError: (err) => {
             captureException(err)
             showToast(DECISION_NOTICES.failed)
         },
         onSuccess: (result) => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.reviewerOrgStudies(orgSlug) })
             showToast(DECISION_NOTICES.submitted)
 
             const submittedByClerkId = user?.id
