@@ -119,6 +119,18 @@ describe('DELETE /api/qa/invites/[inviteId]', () => {
         expect(succeeded?.metadata).toMatchObject({ email, orgSlug: org.slug, invite: true, via: 'qa-api' })
     })
 
+    it('rejects an unauthenticated caller', async () => {
+        const org = await insertOrg()
+        const invite = await insertInvite(org.id, qaEmail())
+        // Headers persist across tests in this environment, so drop any token a prior test set.
+        ;(await headers()).delete('Authorization')
+
+        const response = await deleteInvite(invite.id)
+
+        expect(response.status).toBe(401)
+        expect(await inviteExists(invite.id)).toBe(true)
+    })
+
     it('rejects a caller who is neither an SI admin nor an admin of the org', async () => {
         await authenticate({ isSiAdmin: false })
         const org = await insertOrg()
