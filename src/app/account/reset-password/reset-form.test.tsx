@@ -1,5 +1,15 @@
-import { clerkApiError, mockSignIn, renderWithProviders, screen, userEvent, waitFor } from '@/tests/unit.helpers'
-import { describe, expect, it, vi } from 'vitest'
+import {
+    clerkApiError,
+    describe,
+    expect,
+    it,
+    mockSignIn,
+    renderWithProviders,
+    screen,
+    userEvent,
+    vi,
+    waitFor,
+} from '@/tests/unit.helpers'
 import { ResetForm } from './reset-form'
 
 const submitEmail = async (email: string) => {
@@ -8,14 +18,20 @@ const submitEmail = async (email: string) => {
 }
 
 describe('ResetForm', () => {
-    it('starts a reset and sends the email code', async () => {
+    it('starts a reset, sends the email code and hands on the attempt it started', async () => {
         const signIn = mockSignIn()
+        signIn.create = vi.fn(async () => {
+            signIn.id = 'sia_reset'
+            return { error: null }
+        })
         const onCompleteAction = vi.fn()
         renderWithProviders(<ResetForm onCompleteAction={onCompleteAction} />)
 
         await submitEmail('ada@example.com')
 
-        await waitFor(() => expect(onCompleteAction).toHaveBeenCalledWith('ada@example.com'))
+        await waitFor(() =>
+            expect(onCompleteAction).toHaveBeenCalledWith({ identifier: 'ada@example.com', attemptId: 'sia_reset' }),
+        )
         expect(signIn.create).toHaveBeenCalledWith({ identifier: 'ada@example.com' })
         expect(signIn.resetPasswordEmailCode.sendCode).toHaveBeenCalledOnce()
     })
@@ -32,7 +48,7 @@ describe('ResetForm', () => {
 
         await submitEmail('nobody@example.com')
 
-        await waitFor(() => expect(onCompleteAction).toHaveBeenCalledWith(null))
+        await waitFor(() => expect(onCompleteAction).toHaveBeenCalledWith({ identifier: null, attemptId: null }))
         expect(signIn.resetPasswordEmailCode.sendCode).not.toHaveBeenCalled()
         expect(screen.queryByText(/find your account/i)).not.toBeInTheDocument()
     })

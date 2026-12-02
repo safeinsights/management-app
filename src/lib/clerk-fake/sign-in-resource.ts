@@ -18,6 +18,7 @@ class FakeClerkError extends Error {
 type FakeResult = Promise<{ error: FakeClerkError | null }>
 
 export type FakeSignIn = {
+    id: string | null
     status: 'needs_identifier' | 'needs_first_factor' | 'needs_second_factor' | 'needs_new_password' | 'complete'
     identifier: string | null
     createdSessionId: string | null
@@ -43,7 +44,10 @@ export type FakeSignIn = {
 const ok = async () => ({ error: null })
 const fail = async (code: string, message: string) => ({ error: new FakeClerkError(code, message) })
 
+let attemptCount = 0
+
 const startAttempt = (identifier: string) => {
+    fakeSignIn.id = `e2e-sign-in-${++attemptCount}`
     fakeSignIn.identifier = identifier
     fakeSignIn.role = fixtureForEmail(identifier)?.role ?? null
     fakeSignIn.createdSessionId = null
@@ -55,12 +59,13 @@ const complete = () => {
 }
 
 const verifySecondFactor = async ({ code }: { code: string }) => {
-    if (code !== MFA_CODE) return fail('form_code_incorrect', 'Invalid code. Try again.')
+    if (code !== MFA_CODE || !fakeSignIn.role) return fail('form_code_incorrect', 'Invalid code. Try again.')
     complete()
     return ok()
 }
 
 export const fakeSignIn: FakeSignIn = {
+    id: null,
     status: 'needs_identifier',
     identifier: null,
     createdSessionId: null,
@@ -113,6 +118,7 @@ export const fakeSignIn: FakeSignIn = {
     },
 
     async reset() {
+        fakeSignIn.id = null
         fakeSignIn.status = 'needs_identifier'
         fakeSignIn.identifier = null
         fakeSignIn.createdSessionId = null
