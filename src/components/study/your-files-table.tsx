@@ -91,6 +91,16 @@ const MainFileColumnHeader: FC = () => (
     </Group>
 )
 
+const MainFileHeaderCell: FC<{ isVisible: boolean }> = ({ isVisible }) => {
+    if (!isVisible) return null
+
+    return (
+        <Table.Th w={COLUMN_WIDTHS.mainFile} pl="md">
+            <MainFileColumnHeader />
+        </Table.Th>
+    )
+}
+
 type MainFileStarProps = {
     fileName: string
     isMain: boolean
@@ -118,6 +128,16 @@ const MainFileStar: FC<MainFileStarProps> = ({ fileName, isMain, isEditable, onS
         </UnstyledButton>
     </Tooltip>
 )
+
+const MainFileStarCell: FC<MainFileStarProps & { isVisible: boolean }> = ({ isVisible, ...star }) => {
+    if (!isVisible) return null
+
+    return (
+        <Table.Td ta="center">
+            <MainFileStar {...star} />
+        </Table.Td>
+    )
+}
 
 /**
  * Marks the Data Partner's starter file. Shown only while the template is untouched — the hook
@@ -236,6 +256,7 @@ const FileActions: FC<FileActionsProps> = ({
 type FileRowProps = {
     file: TableFile
     isMain: boolean
+    hasMainFileColumn: boolean
     isTemplate: boolean
     dataPartnerName: string
     isEditable: boolean
@@ -251,6 +272,7 @@ type FileRowProps = {
 const FileRow: FC<FileRowProps> = ({
     file,
     isMain,
+    hasMainFileColumn,
     isTemplate,
     dataPartnerName,
     isEditable,
@@ -266,9 +288,13 @@ const FileRow: FC<FileRowProps> = ({
     const { hovered, ref } = useHover<HTMLTableRowElement>()
     return (
         <Table.Tr ref={ref}>
-            <Table.Td ta="center">
-                <MainFileStar fileName={file.name} isMain={isMain} isEditable={isEditable} onSelect={onSelectMain} />
-            </Table.Td>
+            <MainFileStarCell
+                isVisible={hasMainFileColumn}
+                fileName={file.name}
+                isMain={isMain}
+                isEditable={isEditable}
+                onSelect={onSelectMain}
+            />
             <Table.Td>
                 <FileNameCell
                     fileName={file.name}
@@ -306,6 +332,10 @@ const DeleteFileBody: FC<{ fileName: string }> = ({ fileName }) => (
     </>
 )
 
+// The stars make the rows one radio group; without them the rows are a plain table body.
+const mainFileGroupProps = (hasMainFileColumn: boolean) =>
+    hasMainFileColumn ? ({ role: 'radiogroup', 'aria-label': 'Main file' } as const) : {}
+
 type YourFilesTableProps = {
     files: TableFile[]
     mainFile: string
@@ -319,6 +349,8 @@ type YourFilesTableProps = {
     onEdit: (fileName: string) => void
     onDownload: (fileName: string) => void
     onDelete: (fileName: string) => void
+    /** False on Explore example data, where the main file is not chosen yet. */
+    hasMainFileColumn?: boolean
 }
 
 export const YourFilesTable: FC<YourFilesTableProps> = ({
@@ -334,6 +366,7 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
     onEdit,
     onDownload,
     onDelete,
+    hasMainFileColumn = true,
 }) => {
     const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
@@ -353,20 +386,19 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
             >
                 <Table.Thead>
                     <Table.Tr>
-                        <Table.Th w={COLUMN_WIDTHS.mainFile} pl="md">
-                            <MainFileColumnHeader />
-                        </Table.Th>
+                        <MainFileHeaderCell isVisible={hasMainFileColumn} />
                         <Table.Th miw={COLUMN_WIDTHS.fileName}>File name</Table.Th>
                         <Table.Th miw={COLUMN_WIDTHS.lastActivity}>Last activity</Table.Th>
                         <Table.Th w={COLUMN_WIDTHS.actions}>Actions</Table.Th>
                     </Table.Tr>
                 </Table.Thead>
-                <Table.Tbody role="radiogroup" aria-label="Main file">
+                <Table.Tbody {...mainFileGroupProps(hasMainFileColumn)}>
                     {files.map((file) => (
                         <FileRow
                             key={file.name}
                             file={file}
                             isMain={file.name === mainFile}
+                            hasMainFileColumn={hasMainFileColumn}
                             isTemplate={templateFileNames.includes(file.name)}
                             dataPartnerName={dataPartnerName}
                             isEditable={isEditable}

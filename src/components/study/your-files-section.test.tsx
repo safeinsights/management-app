@@ -118,6 +118,43 @@ describe('YourFilesSection', () => {
         })
     })
 
+    describe('on Explore example data', () => {
+        it('titles the section "Files" and keeps Launch IDE in its header', () => {
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+            )
+
+            const section = screen.getByTestId('your-files-section')
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
+            expect(within(section).getByRole('button', { name: /launch ide/i })).toBeInTheDocument()
+        })
+
+        it('lists the files with no upload and no main file to choose', () => {
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+            )
+
+            expect(screen.getByText('main.R')).toBeInTheDocument()
+            expect(screen.queryByTestId('already-have-code')).not.toBeInTheDocument()
+            expect(screen.queryByRole('radiogroup', { name: 'Main file' })).not.toBeInTheDocument()
+            expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+        })
+
+        it('keeps Launch IDE and the table, not the upload view, before the workspace has a file', () => {
+            renderWithProviders(
+                <YourFilesSection
+                    ide={createMockIde({ files: [], fileDetails: [], showEmptyState: true })}
+                    dataPartnerName="Test Data Partner"
+                    isExploreMode
+                />,
+            )
+
+            expect(launchIde()).toBeInTheDocument()
+            expect(screen.getByRole('columnheader', { name: 'File name' })).toBeInTheDocument()
+            expect(screen.queryByText('Upload your files')).not.toBeInTheDocument()
+        })
+    })
+
     it('shows an image preview when viewing a png file (OTTER-516)', () => {
         const contents = new TextEncoder().encode('fake-png-bytes').buffer
         renderWithProviders(

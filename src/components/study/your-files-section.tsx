@@ -26,14 +26,44 @@ type FilesBodyProps = {
     showLaunchIde: boolean
     submitError: string | null
     openRef: React.RefObject<(() => void) | null>
+    isExploreMode: boolean
 }
 
-const FilesBody: FC<FilesBodyProps> = ({ ide, dataPartnerName, isEditable, showLaunchIde, submitError, openRef }) => {
+const FilesBody: FC<FilesBodyProps> = ({
+    ide,
+    dataPartnerName,
+    isEditable,
+    showLaunchIde,
+    submitError,
+    openRef,
+    isExploreMode,
+}) => {
     // View-only has to reach the dropzone itself, not just the link that opens it: a drag-and-drop
     // onto the table bypasses "Already have code?" entirely.
     const isDropDisabled = !isEditable || ide.isUploading
 
     if (ide.isLoadingFiles) return <Skeleton height={240} radius="md" />
+
+    const table = (
+        <YourFilesTable
+            files={ide.fileDetails}
+            mainFile={ide.mainFile}
+            templateFileNames={ide.templateFileNames}
+            dataPartnerName={dataPartnerName}
+            isEditable={isEditable}
+            canEditInIde={ide.canEditInIde}
+            ideOwnerName={ide.ideOwnerName}
+            onSelectMain={ide.setMainFile}
+            onView={ide.viewFile}
+            onEdit={ide.editFileInIde}
+            onDownload={ide.downloadFile}
+            onDelete={ide.removeFile}
+            hasMainFileColumn={!isExploreMode}
+        />
+    )
+
+    // No upload and no main file before the proposal is approved, so none of the paths below apply.
+    if (isExploreMode) return table
 
     if (ide.showEmptyState) {
         return (
@@ -64,20 +94,7 @@ const FilesBody: FC<FilesBodyProps> = ({ ide, dataPartnerName, isEditable, showL
                 showHelperText={false}
                 openRef={openRef}
             >
-                <YourFilesTable
-                    files={ide.fileDetails}
-                    mainFile={ide.mainFile}
-                    templateFileNames={ide.templateFileNames}
-                    dataPartnerName={dataPartnerName}
-                    isEditable={isEditable}
-                    canEditInIde={ide.canEditInIde}
-                    ideOwnerName={ide.ideOwnerName}
-                    onSelectMain={ide.setMainFile}
-                    onView={ide.viewFile}
-                    onEdit={ide.editFileInIde}
-                    onDownload={ide.downloadFile}
-                    onDelete={ide.removeFile}
-                />
+                {table}
             </FileDropOverlay>
             <SubmitCodeError message={submitError} />
             <AlreadyHaveCodeSection isVisible={isEditable} openRef={openRef} />
@@ -95,12 +112,12 @@ const SectionDescription: FC<{ text?: string }> = ({ text }) => {
     )
 }
 
-type SectionHeadingProps = { description?: string; fz: 'md' | 'lg'; mih?: number }
+type SectionHeadingProps = { description?: string; fz: 'md' | 'lg' | 'xl'; mih?: number; title?: string }
 
-const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
+const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih, title = SECTION_TITLE }) => (
     <Stack gap="xxs" mih={mih} justify="center">
         <Title order={3} fz={fz} c={semanticColor('text.primary')}>
-            {SECTION_TITLE}
+            {title}
         </Title>
         <SectionDescription text={description} />
     </Stack>
@@ -108,6 +125,7 @@ const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
 
 type SectionLayoutProps = {
     isNested: boolean
+    isExploreMode: boolean
     description?: string
     launchControl: ReactNode
     body: ReactNode
@@ -115,9 +133,22 @@ type SectionLayoutProps = {
 
 /**
  * Nested inside another panel (/resubmit puts it under the step header) the card chrome and the
- * Launch IDE button belong to that panel, so this renders the heading and the files alone.
+ * Launch IDE button belong to that panel, so this renders the heading and the files alone. Explore
+ * example data also sits inside the step card, but keeps Launch IDE on its own header row.
  */
-const SectionLayout: FC<SectionLayoutProps> = ({ isNested, description, launchControl, body }) => {
+const SectionLayout: FC<SectionLayoutProps> = ({ isNested, isExploreMode, description, launchControl, body }) => {
+    if (isExploreMode) {
+        return (
+            <Stack gap="lg" data-testid="your-files-section">
+                <Group justify="space-between" wrap="nowrap">
+                    <SectionHeading title="Files" fz="xl" mih={BUTTON_SIZES.md.height} />
+                    {launchControl}
+                </Group>
+                {body}
+            </Stack>
+        )
+    }
+
     if (isNested) {
         return (
             <Stack gap="lg" data-testid="your-files-section">
@@ -152,6 +183,8 @@ type YourFilesSectionProps = {
     description?: string
     /** True when a caller renders this inside its own panel, which then owns the card and Launch IDE. */
     isNested?: boolean
+    /** Explore example data, before the proposal is approved: no upload and no main file to pick. */
+    isExploreMode?: boolean
 }
 
 /**
@@ -170,6 +203,7 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
     showLaunchIde = true,
     description,
     isNested = false,
+    isExploreMode = false,
 }) => {
     // The dropzone and everything that opens it have to sit under one component.
     const openRef = useRef<() => void>(null)
@@ -178,7 +212,11 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
     // through "Already have code?" or a drop onto the table. Nested, the enclosing panel owns the
     // header row and renders its own, so building one here would risk a second on screen.
     const launchControl = isNested ? null : (
-        <IdeLaunchAction ide={ide} isVisible={showsLaunchIdeControl({ ide, isEditable, showLaunchIde })} />
+        <IdeLaunchAction
+            ide={ide}
+            isVisible={showsLaunchIdeControl({ ide, isEditable, showLaunchIde, isExploreMode })}
+            helperPlacement={isExploreMode ? 'beside' : 'below'}
+        />
     )
 
     const body = (
@@ -189,12 +227,19 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
             showLaunchIde={showLaunchIde}
             submitError={submitError}
             openRef={openRef}
+            isExploreMode={isExploreMode}
         />
     )
 
     return (
         <>
-            <SectionLayout isNested={isNested} description={description} launchControl={launchControl} body={body} />
+            <SectionLayout
+                isNested={isNested}
+                isExploreMode={isExploreMode}
+                description={description}
+                launchControl={launchControl}
+                body={body}
+            />
 
             <FileOrImagePreviewModal file={ide.viewingFile} onClose={ide.closeFileViewer} />
 
