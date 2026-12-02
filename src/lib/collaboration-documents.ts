@@ -59,8 +59,8 @@ export const RESUBMISSION_NOTE_SUFFIX_RE = /^resubmission-note-v([1-9]\d*)$/
 
 export const codeReviewFeedbackDocName = (jobId: string) => `${CODE_REVIEW_FEEDBACK_PREFIX}${jobId}`
 
-// Presence and kick-out only (OTTER-753): the lab's code pages have no shared text, so this doc
-// carries awareness and the `code-submitted` stateless event and is never persisted.
+// Presence only (OTTER-753): the lab's code pages have no shared text, so this doc carries
+// awareness and is never persisted. Their kick-out arrives on the study events doc.
 export const codeSubmissionDocName = (studyId: string) => `${CODE_SUBMISSION_PREFIX}${studyId}`
 
 // Receive-only: the editor relays the server's study change events here (OTTER-974).

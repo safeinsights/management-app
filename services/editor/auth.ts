@@ -171,7 +171,7 @@ export function studyEventsOrgIds(study: {
 // simply persist it again a moment later, resurrecting feedback for a decision that is final.
 export async function shouldPersistDocument(parsed: ParsedDocumentName, db: Pick<DbQuery, 'query'>): Promise<boolean> {
     if (parsed.kind === 'code-review-feedback') return true
-    // Nothing to persist: no Yjs content, only awareness and stateless events.
+    // Nothing to persist: no Yjs content, only awareness or the server's study events.
     if (parsed.kind === 'code-submission' || parsed.kind === 'study-events') return false
 
     if (parsed.kind === 'outputs-review-feedback') {

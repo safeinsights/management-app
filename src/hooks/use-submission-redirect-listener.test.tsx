@@ -125,6 +125,14 @@ describe('useSubmissionRedirectListener', () => {
         expect(memoryRouter.asPath).toBe(`/${ORG_SLUG}/study/${studyId}/view`)
     })
 
+    it('names the Data Partner when the event has no org name', async () => {
+        await mountListener(['proposal-submitted'])
+        emitStudyEvent({ studyId, change: 'proposal-submitted', submittedBy: { name: 'Alice' } })
+        expect(lastToast().message).toBe(
+            'Alice has proceeded to submit this study proposal to the Data Partner. No further edits are allowed at this point.',
+        )
+    })
+
     // OTTER-726: the outputs round closes for everyone at once, and the reviewer who is still
     // typing has to be told who ended it rather than finding out when their own submit fails.
     it('closes the outputs review on outputs-review-submitted', async () => {

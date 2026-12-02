@@ -1,18 +1,23 @@
 import { useEffect, type ReactNode } from 'react'
 import { useAuth } from '@clerk/nextjs'
+import { HocuspocusProvider } from '@hocuspocus/provider'
 import { memoryRouter } from 'next-router-mock'
 import { useTanStackQuery } from '@/common'
 import {
     act,
+    advanceTimers,
+    afterEach,
     beforeEach,
     createTestQueryClient,
     describe,
     emitStudyEvent,
     expect,
     faker,
+    fakeTimeouts,
     it,
     QueryClientProvider,
     renderHook,
+    restoreRealTimers,
     studyEventsChannels,
     vi,
     waitFor,
@@ -20,7 +25,7 @@ import {
 } from '@/tests/unit.helpers'
 import { queryKeys } from '@/lib/query-keys'
 import { YjsWebsocketProvider, __resetSharedYjsWebsocketForTests } from '@/lib/realtime/yjs-websocket-context'
-import type { StudyEvent } from '@/lib/collaboration-documents'
+import { studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documents'
 import { StudyEventsProvider, useStudyEvents } from './use-study-events'
 
 const routerRefresh = () => (memoryRouter as unknown as { refresh: Mock }).refresh
@@ -34,6 +39,7 @@ describe('StudyEventsProvider', () => {
         studyId = faker.string.uuid()
         jobId = faker.string.uuid()
     })
+    afterEach(restoreRealTimers)
 
     // Two active queries, one under the study and one under a job, counting their fetches, plus a
     // subscriber that records what reaches the page's listeners.
@@ -145,6 +151,42 @@ describe('StudyEventsProvider', () => {
 
         await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
         expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
+    // The editor answers the channel's handshake as auth.ts does when it refuses one.
+    const refuseChannel = (reason: string) => {
+        const options = (HocuspocusProvider as unknown as { __ctor: Mock }).__ctor.mock.calls
+            .map(([opts]) => opts as { name?: string; onAuthenticationFailed: (data: { reason: string }) => void })
+            .find((opts) => opts.name === studyEventsDocName(studyId))
+        if (!options) throw new Error(`no study events channel was created for study ${studyId}`)
+        act(() => options.onAuthenticationFailed({ reason }))
+    }
+
+    it('retries a channel refused while the editor database was down, and refetches once it syncs', async () => {
+        const { fetches } = await mountConnected()
+        const channel = studyEventsChannels(studyId)[0] as unknown as { sendToken: Mock; startSync: Mock }
+        fakeTimeouts()
+
+        refuseChannel('INFRA_UNAVAILABLE: database unreachable')
+        expect(channel.sendToken).not.toHaveBeenCalled()
+        await advanceTimers(5000)
+        expect(channel.sendToken).toHaveBeenCalledOnce()
+        expect(channel.startSync).toHaveBeenCalledOnce()
+
+        // Events sent while the channel was refused are lost, so its first sync is a recovery.
+        act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
+    it('does not retry a channel refused for lack of access', async () => {
+        await mountConnected()
+        const channel = studyEventsChannels(studyId)[0] as unknown as { sendToken: Mock }
+        fakeTimeouts()
+
+        refuseChannel('NO_MEMBERSHIP: not a member')
+        await advanceTimers(5000)
+        expect(channel.sendToken).not.toHaveBeenCalled()
     })
 
     it('keeps one channel when Clerk hands back a new getToken', async () => {

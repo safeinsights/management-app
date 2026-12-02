@@ -1,7 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 
-import { broadcastResync, relayStudyEvent, startStudyEventsListener, type ListenClient } from './study-events.ts'
+import {
+    broadcastResync,
+    LISTEN_PROBE_INTERVAL_MS,
+    LISTEN_PROBE_TIMEOUT_MS,
+    relayStudyEvent,
+    startStudyEventsListener,
+    type ListenClient,
+} from './study-events.ts'
 
 const STUDY_ID = '019ddb2a-5f38-74ea-b401-94fd79839071'
 const OTHER_STUDY_ID = '019ddb2a-5f38-74ea-b401-94fd79839072'
@@ -85,6 +92,45 @@ describe('broadcastResync', () => {
 })
 
 describe('startStudyEventsListener', () => {
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    it('keeps a connection that answers its health check, and replaces one that stops answering', async () => {
+        vi.useFakeTimers()
+        const silent = new FakeClient()
+        const next = new FakeClient()
+        const { connect, onListening, log, listener } = startWith([silent, next])
+        await vi.advanceTimersByTimeAsync(0)
+
+        await vi.advanceTimersByTimeAsync(LISTEN_PROBE_INTERVAL_MS)
+        expect(silent.query).toHaveBeenLastCalledWith('SELECT 1')
+        expect(connect).toHaveBeenCalledOnce()
+
+        // A connection that died without a close: pg reports nothing and the query never returns.
+        silent.query.mockImplementation(() => new Promise(() => {}))
+        await vi.advanceTimersByTimeAsync(LISTEN_PROBE_INTERVAL_MS + LISTEN_PROBE_TIMEOUT_MS)
+
+        expect(silent.release).toHaveBeenCalledExactlyOnceWith(true)
+        expect(log).toHaveBeenCalledWith('study-events.listen.lost', { message: 'health check timed out' })
+        expect(connect).toHaveBeenCalledTimes(2)
+        expect(onListening).toHaveBeenCalledTimes(2)
+        listener.stop()
+    })
+
+    it('releases its connection once on stop, though pg then ends it', async () => {
+        const client = new FakeClient()
+        client.release.mockImplementation(() => client.emit('end'))
+        const { connect, listener } = startWith([client])
+        await settle()
+
+        listener.stop()
+        await settle()
+
+        expect(client.release).toHaveBeenCalledExactlyOnceWith(true)
+        expect(connect).toHaveBeenCalledOnce()
+    })
+
     it('listens, passes on study events and reports that it is listening', async () => {
         const client = new FakeClient()
         const { onEvent, onListening, listener } = startWith([client])

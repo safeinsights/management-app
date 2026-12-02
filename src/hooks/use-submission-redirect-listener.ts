@@ -60,7 +60,7 @@ export function useSubmissionRedirectListener({ orgSlug, studyId, types, jobId, 
             showToast({
                 category: 'info',
                 title: 'Proposal submitted',
-                message: `${submittedByName} has proceeded to submit this study proposal to ${event.orgName}. No further edits are allowed at this point.`,
+                message: `${submittedByName} has proceeded to submit this study proposal to ${event.orgName ?? 'the Data Partner'}. No further edits are allowed at this point.`,
             })
             router.push(Routes.studySubmitted({ orgSlug, studyId }))
             return

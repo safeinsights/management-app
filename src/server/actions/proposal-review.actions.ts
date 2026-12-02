@@ -58,13 +58,14 @@ async function performStudyProposalApproval({
 
     const latestJob = await latestJobQuery(db, studyId).select('studyJob.id').executeTakeFirst()
 
-    if (!latestJob) return
+    if (!latestJob) return undefined
 
     const job = await latestJobForStudy(studyId)
     // A job opened by an IDE launch or upload but never submitted has no code to approve.
-    if (!job.statusChanges.some((change) => change.status === 'CODE-SUBMITTED')) return
+    if (!job.statusChanges.some((change) => change.status === 'CODE-SUBMITTED')) return undefined
 
     await approveJobCode({ db, job, study, userId, studyId, orgSlug })
+    return job.id
 }
 
 async function markStudyRejected({ db, studyId, userId }: { db: DBExecutor; studyId: string; userId: string }) {
@@ -208,8 +209,10 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
             .where('name', '=', reviewFeedbackDocNameForVersion(studyId, reviewVersion))
             .execute()
 
+        // The approval moves the job too, so other tabs refresh its data along with the study's.
+        let approvedJobId: string | undefined
         if (decision === 'approve') {
-            await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
+            approvedJobId = await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
             await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
         } else if (decision === 'reject') {
             await performStudyProposalRejection({ db, studyId, userId })
@@ -226,6 +229,7 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
         await notifyStudyChanged(db, {
             studyId,
             change: 'proposal-review-submitted',
+            jobId: approvedJobId,
             submittedBy: { name: submitterFullName },
             originTabId,
         })

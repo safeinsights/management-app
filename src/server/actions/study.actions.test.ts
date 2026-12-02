@@ -5,6 +5,7 @@ import {
     BLANK_UUID,
     actionResult,
     buildFeedback,
+    captureStudyEvents,
     createTestProposalDraft,
     db,
     getAuditEntries,
@@ -1033,6 +1034,7 @@ describe('submitProposalReviewAction', () => {
             jobStatus: 'CODE-SUBMITTED',
         })
 
+        const events = captureStudyEvents()
         const result = await submitProposalReviewAction({
             studyId: study.id,
             orgSlug: org.slug,
@@ -1063,6 +1065,10 @@ describe('submitProposalReviewAction', () => {
 
         const job = await latestJobForStudy(study.id)
         expect(job.statusChanges.find((sc) => sc.status === 'JOB-READY')).toBeTruthy()
+        // One event, naming the job the approval moved, so other tabs refresh its data too.
+        expect(events.events).toEqual([
+            expect.objectContaining({ studyId: study.id, change: 'proposal-review-submitted', jobId: job.id }),
+        ])
 
         await waitFor(async () => {
             const audit = await getAuditEntries(study.id, 'STUDY')

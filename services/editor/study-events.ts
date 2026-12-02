@@ -12,6 +12,10 @@ import {
 
 export const LISTEN_RETRY_BASE_MS = 1_000
 export const LISTEN_RETRY_MAX_MS = 30_000
+// TCP keepalive at OS defaults takes minutes to notice a connection that died without a close
+// (failover, idle drop), so a query on the LISTEN connection checks it.
+export const LISTEN_PROBE_INTERVAL_MS = 15_000
+export const LISTEN_PROBE_TIMEOUT_MS = 5_000
 
 // The part of a pg PoolClient the listener uses.
 export type ListenClient = {
@@ -42,6 +46,7 @@ export function startStudyEventsListener({ connect, onEvent, onListening, log, s
     let stopped = false
     let attempt = 0
     let current: ListenClient | null = null
+    let probe: ReturnType<typeof setInterval> | undefined
 
     const retry = async (): Promise<void> => {
         await sleep(Math.min(LISTEN_RETRY_BASE_MS * 2 ** attempt, LISTEN_RETRY_MAX_MS))
@@ -64,8 +69,9 @@ export function startStudyEventsListener({ connect, onEvent, onListening, log, s
         // only the first signal may start a new connection.
         let lost = false
         const onLost = (err?: unknown) => {
-            if (lost) return
+            if (lost || stopped) return
             lost = true
+            clearInterval(probe)
             current = null
             client.release(true)
             log('study-events.listen.lost', { message: messageOf(err) })
@@ -83,9 +89,11 @@ export function startStudyEventsListener({ connect, onEvent, onListening, log, s
             onLost(err)
             return
         }
+        if (lost) return
         attempt = 0
         log('study-events.listen.ok')
         onListening()
+        probe = setInterval(() => void checkAlive(client).catch(onLost), LISTEN_PROBE_INTERVAL_MS)
     }
 
     void listen()
@@ -93,9 +101,22 @@ export function startStudyEventsListener({ connect, onEvent, onListening, log, s
     return {
         stop() {
             stopped = true
+            clearInterval(probe)
             current?.release(true)
             current = null
         },
+    }
+}
+
+async function checkAlive(client: ListenClient): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('health check timed out')), LISTEN_PROBE_TIMEOUT_MS)
+    })
+    try {
+        await Promise.race([client.query('SELECT 1'), timeout])
+    } finally {
+        clearTimeout(timer)
     }
 }
 

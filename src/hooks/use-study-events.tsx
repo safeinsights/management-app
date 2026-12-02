@@ -10,6 +10,8 @@ import { Doc } from 'yjs'
 import { useQueryClient } from '@/common'
 import { parseStudyEvent, studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documents'
 import { queryKeys } from '@/lib/query-keys'
+import { parseAuthFailureReason } from '@/lib/realtime/auth-failure'
+import { INFRA_RETRY_DELAY_MS, resendHandshake } from '@/lib/realtime/resend-handshake'
 import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 
 type StudyEventListener = (event: StudyEvent) => void
@@ -68,13 +70,22 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
 
     useEffect(() => {
         if (!socket) return undefined
+        let retryTimer: ReturnType<typeof setTimeout> | undefined
         const provider = new HocuspocusProvider({
             websocketProvider: socket,
             name: studyEventsDocName(studyId),
             document: new Doc(),
             token: async () => (await getTokenRef.current()) ?? '',
             // An editor that predates this channel refuses it; the page then works as it did before.
-            onAuthenticationFailed: () => console.warn(`study events channel refused for study ${studyId}`),
+            onAuthenticationFailed: ({ reason }: { reason: string }) => {
+                console.warn(`study events channel refused for study ${studyId}`)
+                // Events were missed while refused, so a later sync must refetch like a reconnect.
+                syncedStudyRef.current = studyId
+                // The shared socket stays up, so nothing else would retry this one room.
+                if (parseAuthFailureReason(reason).code !== 'INFRA_UNAVAILABLE') return
+                clearTimeout(retryTimer)
+                retryTimer = setTimeout(() => void resendHandshake(provider), INFRA_RETRY_DELAY_MS)
+            },
         })
         const onStateless = ({ payload }: { payload: unknown }) => {
             const event = parseStudyEvent(payload)
@@ -92,6 +103,7 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         // A shared socket leaves manageSocket=false, so nothing attaches the room for us.
         provider.attach()
         return () => {
+            clearTimeout(retryTimer)
             provider.off('stateless', onStateless)
             provider.off('synced', onSynced)
             provider.destroy()

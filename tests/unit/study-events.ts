@@ -8,10 +8,10 @@ import * as studyEvents from '@/server/study-events'
 export function captureStudyEvents() {
     const spy = vi.spyOn(studyEvents, 'notifyStudyChanged')
     // Records from this call on, so events the test's own setup published are not counted.
-    spy.mockClear()
+    const from = spy.mock.calls.length
     return {
         get events() {
-            return spy.mock.calls.map(([, input]) => input)
+            return spy.mock.calls.slice(from).map(([, input]) => input)
         },
     }
 }
