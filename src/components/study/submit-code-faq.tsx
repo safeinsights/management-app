@@ -1,9 +1,9 @@
 'use client'
 
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
+import { useState, type FC, type ReactNode } from 'react'
 import { Accordion, Badge, Divider, Group, Stack, Text } from '@mantine/core'
 import { CaretRightIcon, CaretUpIcon, PlayIcon, QuestionIcon } from '@phosphor-icons/react/dist/ssr'
-import { useMutation } from '@/common'
+import { useMarkSeenOnce } from '@/hooks/use-mark-seen-once'
 import { markSubmitCodeFaqSeenAction } from '@/server/actions/submit-code-faq.actions'
 import { MainFileTemplateCopy } from './main-file-template-copy'
 import { OnboardingVideo } from './onboarding-video'
@@ -95,23 +95,6 @@ const VideoDurationBadge: FC<{ minutes: number | null }> = ({ minutes }) => {
     )
 }
 
-/**
- * Records that the researcher has now been shown the FAQ, so their next visit gets it collapsed.
- * Fires on mount rather than on interaction, so someone who scrolls straight past still meets it
- * only once. The ref keeps a re-render from writing a second audit row.
- */
-function useMarkFaqSeen(isFirstVisit: boolean) {
-    const { mutate } = useMutation({ mutationFn: () => markSubmitCodeFaqSeenAction() })
-    const hasMarked = useRef(false)
-
-    useEffect(() => {
-        if (!isFirstVisit || hasMarked.current) return
-
-        hasMarked.current = true
-        mutate()
-    }, [isFirstVisit, mutate])
-}
-
 type SubmitCodeFaqProps = {
     dataPartnerName: string
     /** True only on a researcher's very first Submit code page, across any study. */
@@ -121,7 +104,7 @@ type SubmitCodeFaqProps = {
 
 export const SubmitCodeFaq: FC<SubmitCodeFaqProps> = ({ dataPartnerName, isFirstVisit, videoDurationMinutes }) => {
     const [openValue, setOpenValue] = useState<string | null>(isFirstVisit ? FAQ_ITEM_VALUE : null)
-    useMarkFaqSeen(isFirstVisit)
+    useMarkSeenOnce(isFirstVisit, () => markSubmitCodeFaqSeenAction())
 
     const entries = faqEntries(dataPartnerName)
     // caretRight collapsed, caretUp expanded, per the card. Mantine's own rotation turns a chevron

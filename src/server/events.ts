@@ -1,7 +1,7 @@
 import { type DBExecutor } from '@/database'
 import { AuditEventType, AuditRecordType, Json } from '@/database/types'
 import type { AuditFieldChange } from '@/lib/audit-diff'
-import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import type { ViewedSubject } from '@/lib/audit-subjects'
 import logger from '@/lib/logger'
 import { localStorageContext, currentDb } from '@/server/request-context'
 import { capturePostHogEvent, type PostHogEventName } from '@/server/posthog'
@@ -348,17 +348,16 @@ export const onUserLogIn = deferred(async ({ userId }: { userId: string }) => {
  * OTTER-693: `VIEWED` is deliberately generic, so `metadata.subject` is what says which thing was
  * seen. Not deferred, like auditCodeEnv: the page reads this row back on the next visit.
  */
-export const onUserViewedSubmitCodeFaq = async ({ db: executor, userId }: { db: DBExecutor; userId: string }) => {
-    await audit(
-        {
-            userId,
-            eventType: 'VIEWED',
-            recordType: 'USER',
-            recordId: userId,
-            metadata: { subject: SUBMIT_CODE_FAQ_SUBJECT },
-        },
-        executor,
-    )
+export const onUserViewed = async ({
+    db: executor,
+    userId,
+    subject,
+}: {
+    db: DBExecutor
+    userId: string
+    subject: ViewedSubject
+}) => {
+    await audit({ userId, eventType: 'VIEWED', recordType: 'USER', recordId: userId, metadata: { subject } }, executor)
 }
 
 export const onUserResetPW = deferred(async (userId: string) => {
