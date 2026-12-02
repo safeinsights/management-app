@@ -24,6 +24,13 @@ describe('LaunchIdeControl', () => {
         expect(screen.getByRole('button', { name: /launch ide/i })).toBeInTheDocument()
     })
 
+    it('keeps popover ARIA off the role-less wrapper around the button', () => {
+        renderWithProviders(<LaunchIdeControl {...baseProps} />)
+        const wrapper = screen.getByRole('button', { name: /launch ide/i }).parentElement
+        expect(wrapper).not.toHaveAttribute('aria-haspopup')
+        expect(wrapper).not.toHaveAttribute('aria-expanded')
+    })
+
     it('launches on click', async () => {
         const onLaunch = vi.fn()
         renderWithProviders(<LaunchIdeControl {...baseProps} onLaunch={onLaunch} />)

@@ -19,7 +19,7 @@ type ReplaceFileModalProps = {
  * so Replace carries the red treatment and Cancel sits apart from the two actions.
  */
 export const ReplaceFileModal: FC<ReplaceFileModalProps> = ({ file, onResolve }) => (
-    <AppModal isOpen={file !== null} onClose={() => onResolve('cancel')} title={MODAL_TITLE} size={440}>
+    <AppModal isOpen={file !== null} onClose={() => onResolve('cancel')} title={MODAL_TITLE} size="md">
         <Stack gap="xl">
             <Text size="sm">
                 A file named{' '}
