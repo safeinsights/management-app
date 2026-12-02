@@ -2,7 +2,7 @@ import { InvokeCommand } from '@aws-sdk/client-lambda'
 import { SendMessageCommand } from '@aws-sdk/client-sqs'
 import type { RulesetPointer } from '@/lib/semgrep-rulesets/schemas'
 import { onSemgrepScanRequested } from '@/server/events'
-import { runJob } from '@/server/jobs/registry'
+import { retriesOnFailure, runJob } from '@/server/jobs/registry'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { stubRulesBucket, stubRunner } from '@/tests/semgrep-rules-s3.helpers'
 import { db, describe, expect, insertTestOrg, insertTestStudyJobData, it, vi } from '@/tests/unit.helpers'
@@ -104,6 +104,22 @@ describe('semgrep-scan job', () => {
 
         const log = await scanLogOf(job.id)
         expect(bucket.read(log!.path)).toBe(DID_NOT_COMPLETE)
+        expect(await statusOf(job.id)).toBe('CODE-SCANNED')
+    })
+
+    it('is delivered again after a failure, and the second scan replaces the first result', async () => {
+        const bucket = stubBuckets('v3')
+        const replies = [{ mode: 'gate' }, CLEAN_SCAN]
+        stubRunner(() => ({ payload: JSON.stringify(replies.shift()) }))
+        const { job } = await insertSubmittedJob()
+
+        await expect(scanJob(job.id)).rejects.toThrow('runner-response-invalid')
+        expect(retriesOnFailure({ job: 'semgrep-scan', payload: { studyJobId: job.id, round: 1 } })).toBe(true)
+        await scanJob(job.id)
+
+        const log = await scanLogOf(job.id)
+        expect(log?.semgrepRulesetVersion).toBe('v3')
+        expect(bucket.read(log!.path)).toBe(CLEAN_SCAN.log)
         expect(await statusOf(job.id)).toBe('CODE-SCANNED')
     })
 
