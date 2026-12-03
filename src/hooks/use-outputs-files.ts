@@ -18,6 +18,7 @@ import {
 import type { StudyJobFileAction } from '@/database/types'
 import type { JobFileActivity } from '@/server/db/queries'
 import { queryKeys } from '@/lib/query-keys'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 // Keyed on the org too: a dual-role user moving between the two sides of one study must not be
 // served the other side's rows from cache (OTTER-783).
@@ -38,6 +39,7 @@ type UseOutputsFilesOptions = {
 
 export function useOutputsFiles({ jobId, decryptedFiles }: UseOutputsFilesOptions) {
     const { orgSlug } = useParams<{ orgSlug: string }>()
+    const { tabId } = useStudyEvents()
     const [viewing, setViewing] = useState<OutputFileRowData | null>(null)
     const [isPreparingZip, setIsPreparingZip] = useState(false)
 
@@ -62,6 +64,7 @@ export function useOutputsFiles({ jobId, decryptedFiles }: UseOutputsFilesOption
                         filePath: file.filePath,
                     })),
                     action: variables.action,
+                    originTabId: tabId,
                 }),
             ),
         // Refetch rather than optimistically patch: the row shows the actor's name and the
