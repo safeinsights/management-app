@@ -1,6 +1,5 @@
 import { describe, expect, it, type Mock } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
-import { messageFingerprint } from './logger'
 
 vi.mock('@sentry/nextjs', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@sentry/nextjs')>()),
@@ -23,10 +22,7 @@ describe('logger', () => {
 
         logger.warn('bad study', study)
 
-        expect(captureMessage).toHaveBeenCalledWith(
-            'bad study {"id":7,"size":"10n","self":"[Circular]"}',
-            expect.objectContaining({ level: 'warning' }),
-        )
+        expect(captureMessage).toHaveBeenCalledWith('bad study {"id":7,"size":"10n","self":"[Circular]"}', 'warning')
     })
 
     it('does not mark an object that is only repeated as circular', async () => {
@@ -37,7 +33,7 @@ describe('logger', () => {
 
         expect(captureMessage).toHaveBeenCalledWith(
             'x {"owner":{"slug":"acme"},"reviewer":{"slug":"acme"},"n":"10n"}',
-            expect.objectContaining({ level: 'warning' }),
+            'warning',
         )
     })
 
@@ -50,30 +46,6 @@ describe('logger', () => {
         }
 
         expect(() => logger.warn('Could not process payload', payload)).not.toThrow()
-        expect(captureMessage).toHaveBeenCalledWith(
-            'Could not process payload [Unserializable]',
-            expect.objectContaining({ level: 'warning' }),
-        )
-    })
-
-    it('groups messages by their first argument with the per-call values masked', async () => {
-        const { logger, captureMessage } = await freshLogger()
-
-        logger.warn('Blocking access to: https://a.test/x?id=1 user: 42', { studyId: 'abc' })
-        logger.warn('Blocking access to: https://b.test/y user: 7', { studyId: 'xyz' })
-
-        const [first, second] = captureMessage.mock.calls.map(([, ctx]) => ctx.fingerprint)
-        expect(first).toEqual(['warn', 'Blocking access to: <url> user: <id>'])
-        expect(second).toEqual(first)
-    })
-})
-
-describe('messageFingerprint', () => {
-    it('masks paths, uuids and numbers', () => {
-        expect(
-            messageFingerprint(
-                'loaded /openstax/study/01a1db24-7088-7319-8a2e-af1f598bab9b/review for study 01a1db24-7088-7319-8a2e-af1f598bab9b after 3 tries',
-            ),
-        ).toBe('loaded <path> for study <uuid> after <id> tries')
+        expect(captureMessage).toHaveBeenCalledWith('Could not process payload [Unserializable]', 'warning')
     })
 })

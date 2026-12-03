@@ -281,9 +281,14 @@ describe('proxy session marshaling failures', () => {
         const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
 
         const { proxy } = await import('./proxy')
+        const { default: logger } = await import('@/lib/logger')
+        const warnSpy = vi.spyOn(logger, 'warn')
         const req = new NextRequest('https://app.staging.safeinsights.org/dashboard')
 
         const res = await (proxy as unknown as ProxyHandler)(auth, req)
+
+        // A signed-out visit is routine, so it must not reach Sentry as a warning.
+        expect(warnSpy).not.toHaveBeenCalled()
 
         const location = res.headers.get('location')
         expect(location).toContain('/account/signin')

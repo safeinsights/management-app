@@ -63,16 +63,6 @@ function pretty(a: unknown): string {
     return String(a)
 }
 
-// The synthetic stack of a message ends in this file, so Sentry grouped every warning into one issue
-// titled "fn". Group by the first argument instead, with the values that change per call masked.
-export function messageFingerprint(msg: string): string {
-    return msg
-        .replace(/\bhttps?:\/\/\S+/g, '<url>')
-        .replace(/(^|\s)\/\S*/g, '$1<path>')
-        .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<uuid>')
-        .replace(/\b\w*\d\w*\b/g, '<id>')
-}
-
 function logAndReport(level: 'warn' | 'error', ...args: unknown[]): string | undefined {
     const debugInstance = level === 'warn' ? debugWarn : debugError
     const consoleMethod = consoleMethodMap[level]
@@ -87,14 +77,9 @@ function logAndReport(level: 'warn' | 'error', ...args: unknown[]): string | und
         return safeCapture(() => Sentry.captureException(realErr), `Failed to send ${level} exception to Sentry:`)
     } else {
         const msg = args.map(pretty).join(' ')
-        const fingerprint = messageFingerprint(typeof args[0] === 'string' ? args[0] : msg)
         debugInstance(msg)
         return safeCapture(
-            () =>
-                Sentry.captureMessage(msg, {
-                    level: sentrySeverity,
-                    fingerprint: [level, fingerprint],
-                }),
+            () => Sentry.captureMessage(msg, sentrySeverity),
             `Failed to send ${level} message to Sentry:`,
         )
     }
