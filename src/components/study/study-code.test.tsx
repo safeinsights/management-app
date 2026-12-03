@@ -428,10 +428,10 @@ describe('StudyCode component', () => {
             // toHaveTextContent normalises whitespace, which is what lets this assert the copy as
             // one sentence run across the emphasised span the design calls for.
             expect(await screen.findByTestId('submit-code-intro')).toHaveTextContent(
-                'Develop and test your code in the SafeInsights IDE (Integrated Development Environment) with ' +
-                    `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and any files you ` +
-                    'create will appear here automatically. When you are ready, return here, select your main file, ' +
-                    'and submit your code for review.',
+                'Develop and test code in the SafeInsights IDE (Integrated Development Environment) with ' +
+                    `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and newly created ` +
+                    'files appear here automatically. When ready, return here, select your main file, and submit ' +
+                    'the code for review.',
             )
         })
 
@@ -914,7 +914,7 @@ describe('StudyCode component', () => {
 
             const card = screen.getByTestId('your-files-section')
             expect(within(card).queryByRole('button', { name: /^upload files$/i })).not.toBeInTheDocument()
-            expect(within(card).getByRole('button', { name: 'Upload your existing files' })).toBeInTheDocument()
+            expect(within(card).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
 
         it('is enabled with the locking warning while nobody has claimed it', async () => {
@@ -1249,12 +1249,12 @@ describe('StudyCode component', () => {
             const section = screen.getByTestId('already-have-code')
             expect(section).toHaveTextContent('Already have code?')
             expect(section).toHaveTextContent(
-                /Download the template file from the table above\. Add your code, then edit and test it in the SafeInsights IDE against example data\./,
+                /Download the template file from the table above\. Add code, then edit and test it in the SafeInsights IDE against example data\./,
             )
             expect(section).toHaveTextContent(
-                '(Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
+                'Upload existing files when ready. (Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
             )
-            expect(within(section).getByRole('button', { name: 'Upload your existing files' })).toBeInTheDocument()
+            expect(within(section).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
 
         it('uploads a new file and reports it as a success', async () => {
