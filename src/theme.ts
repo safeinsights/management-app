@@ -17,6 +17,7 @@ import {
     type InputProps,
     MantineColorsTuple,
     Modal,
+    type ModalProps,
     Notification,
     PinInput,
     Radio,
@@ -248,6 +249,42 @@ export const inputVars = (
     },
 })
 
+// Header keeps its own inline padding so `padding={0}` can flush just the body, e.g. a file preview.
+// Legal gates lead with the document name, so `legal` centers a large title with no tinted bar.
+export const modalStyles = (_theme: unknown, props: ModalProps) => {
+    const legal = props.variant === 'legal'
+    return {
+        header: {
+            paddingInline: 'var(--mantine-spacing-xxl)',
+            gap: 'var(--mantine-spacing-md)',
+            ...(legal
+                ? {
+                      justifyContent: 'center',
+                      paddingTop: 'var(--mantine-spacing-xxl)',
+                      paddingBottom: 'var(--mantine-spacing-lg)',
+                  }
+                : { paddingBlock: 'var(--mantine-spacing-md)', backgroundColor: semanticColor('surface.sunken') }),
+        },
+        body: { padding: 'var(--mb-padding)', ...(legal ? { paddingTop: 0 } : {}) },
+        close: {
+            backgroundColor: semanticColor('icon.light'),
+            color: semanticColor('text.white'),
+            borderRadius: '100%',
+            height: rem(16),
+            width: rem(16),
+            minHeight: rem(16),
+            minWidth: rem(16),
+        },
+        // Mantine's line-height 1 crams a title that wraps in a narrow modal.
+        title: {
+            fontSize: legal ? 'var(--mantine-h3-font-size)' : 'var(--mantine-font-size-md)',
+            fontWeight: fontWeight.bold,
+            lineHeight: 'var(--si-line-height-heading)',
+            ...(legal ? { textAlign: 'center' as const } : {}),
+        },
+    }
+}
+
 export const theme = createTheme({
     fontFamily: fontFamilySans,
     fontFamilyMonospace: fontFamilyMono,
@@ -381,33 +418,9 @@ export const theme = createTheme({
             },
             vars: buttonVars,
         },
-        // Header keeps its own inline padding so `padding={0}` can flush just the body, e.g. a file preview.
         Modal: Modal.extend({
             defaultProps: { padding: 'xxl' },
-            styles: {
-                header: {
-                    paddingBlock: 'var(--mantine-spacing-md)',
-                    paddingInline: 'var(--mantine-spacing-xxl)',
-                    gap: 'var(--mantine-spacing-md)',
-                    backgroundColor: semanticColor('surface.sunken'),
-                },
-                body: { padding: 'var(--mb-padding)' },
-                close: {
-                    backgroundColor: semanticColor('icon.light'),
-                    color: semanticColor('text.white'),
-                    borderRadius: '100%',
-                    height: rem(16),
-                    width: rem(16),
-                    minHeight: rem(16),
-                    minWidth: rem(16),
-                },
-                // Mantine's line-height 1 crams a title that wraps in a narrow modal.
-                title: {
-                    fontSize: 'var(--mantine-font-size-md)',
-                    fontWeight: fontWeight.bold,
-                    lineHeight: 'var(--si-line-height-heading)',
-                },
-            },
+            styles: modalStyles,
         }),
         // Figma pads accordion content 24/16; Mantine's content box is only reachable through styles.
         Accordion: Accordion.extend({
