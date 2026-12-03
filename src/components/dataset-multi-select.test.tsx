@@ -8,7 +8,7 @@ import {
     screen,
     vi,
 } from '@/tests/unit.helpers'
-import { DatasetMultiSelect } from './dataset-multi-select'
+import { DATASETS_LOAD_ERROR, DatasetMultiSelect, useDatasetsLoadError } from './dataset-multi-select'
 
 describe('DatasetMultiSelect', () => {
     const renderField = (placeholder?: string) =>
@@ -51,5 +51,26 @@ describe('DatasetMultiSelect', () => {
             await screen.findByText('Classroom Engagement Metrics', { selector: '.mantine-Pill-label' }),
         ).toBeInTheDocument()
         expect(screen.queryByText(dataSource.id)).toBeNull()
+    })
+
+    it('shows an error, never the raw ID, when the dataset list fails to load', async () => {
+        const savedId = '019ee5e6-3246-7927-8939-3e1a7925ea40'
+        const FieldWithError = () => (
+            <DatasetMultiSelect
+                id="datasets"
+                value={[savedId]}
+                onChange={vi.fn()}
+                orgSlug="no-such-org"
+                error={useDatasetsLoadError('no-such-org')}
+            />
+        )
+
+        const { container } = renderWithProviders(<FieldWithError />)
+
+        expect(
+            await screen.findByText(new RegExp(`^${DATASETS_LOAD_ERROR} Reference: [a-f0-9]{32}$`)),
+        ).toBeInTheDocument()
+        expect(screen.queryByText(savedId)).toBeNull()
+        expect(container.querySelector('input#datasets')).toBeDisabled()
     })
 })
