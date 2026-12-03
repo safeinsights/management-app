@@ -2,22 +2,26 @@ import {
     advancesSignIn,
     clerkApiError,
     db,
+    describe,
+    expect,
     faker,
     insertKeylessInvitedUser,
+    it,
+    type Mock,
     mockSessionWithTestData,
     mockSignIn,
     renderWithProviders,
     screen,
     testEmail,
     userEvent,
+    vi,
     waitFor,
-    type Mock,
 } from '@/tests/unit.helpers'
 import { readJoinedOrg } from '@/lib/joined-org'
 import { Routes } from '@/lib/routes'
 import { useAuth, useUser } from '@clerk/nextjs'
+import { notifications } from '@mantine/notifications'
 import router from 'next-router-mock'
-import { describe, expect, it, vi } from 'vitest'
 import { RequestMFA } from './mfa'
 
 const mockSecondFactor = () => {
@@ -206,5 +210,34 @@ describe('RequestMFA', () => {
         await userEvent.click(screen.getByRole('button', { name: /resend code/i }))
 
         await waitFor(() => expect(signIn.mfa.sendPhoneCode).toHaveBeenCalledTimes(2))
+    })
+
+    it('tells the user when a new SMS code could not be sent', async () => {
+        ;(useAuth as Mock).mockReturnValue({ isLoaded: true, getToken: vi.fn() })
+        ;(useUser as Mock).mockReturnValue({ isLoaded: true, isSignedIn: false })
+        const signIn = mockSignIn({
+            status: 'needs_second_factor',
+            supportedSecondFactors: [{ strategy: 'phone_code', safeIdentifier: '+•• ••• ••42' }],
+        })
+        renderWithProviders(<RequestMFA mfa />)
+        await userEvent.click(screen.getByRole('button', { name: /sms verification/i }))
+        await screen.findByText(/phone number ending in ••42/)
+
+        signIn.mfa.sendPhoneCode = vi
+            .fn()
+            .mockResolvedValue(
+                clerkApiError('too_many_requests', 'Too many requests.', 'Too many requests. Try later.'),
+            )
+        await userEvent.click(screen.getByRole('button', { name: /resend code/i }))
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    'data-toast-kind': 'error',
+                    title: 'Error resending code',
+                    message: expect.stringContaining('Too many requests. Try later.'),
+                }),
+            ),
+        )
     })
 })

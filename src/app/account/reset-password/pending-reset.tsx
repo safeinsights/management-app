@@ -47,7 +47,7 @@ export function PendingReset({ attempt }: { attempt: ResetAttempt }) {
                         p={0}
                         loading={isResending}
                         onClick={resendCode}
-                        disabled={isResending || !canResend}
+                        disabled={isResending || isPending || !canResend}
                     >
                         Resend verification code
                     </Button>
@@ -87,7 +87,12 @@ export function PendingReset({ attempt }: { attempt: ResetAttempt }) {
                         onClose={() => verificationForm.clearFieldError('form')}
                         error={verificationForm.errors.form}
                     />
-                    <Button type="submit" size="lg" loading={isPending} disabled={!verificationForm.isValid()}>
+                    <Button
+                        type="submit"
+                        size="lg"
+                        loading={isPending}
+                        disabled={!verificationForm.isValid() || isResending}
+                    >
                         Update password
                     </Button>
                 </Stack>

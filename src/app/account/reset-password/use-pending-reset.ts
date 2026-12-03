@@ -5,17 +5,31 @@ import { useForm, useMutation, useState, z, zodResolver } from '@/common'
 import { errorToString, isClerkApiError } from '@/lib/errors'
 import { onUserResetPWAction } from '@/server/actions/user.actions'
 import { useSignIn } from '@clerk/nextjs'
-import { sendPhoneCodeIfOnlyFactor, throwOnClerkError } from '@/app/account/signin/logic'
+import type { SignInFutureResource } from '@clerk/nextjs/types'
+import { throwOnClerkError } from '@/app/account/signin/logic'
 import { useCompleteSignIn } from '@/app/account/signin/use-complete-sign-in'
 import { PASSWORD_REQUIREMENTS, usePasswordRequirements } from './password-requirements'
 
 const RESEND_COOLDOWN_MS = 30000
 const INCORRECT_CODE_MESSAGE = 'Incorrect verification code. Please try again.'
+const EXPIRED_ATTEMPT_MESSAGE = 'This reset has expired. Please resend the verification code.'
 
 // An unknown email has no attempt: the code screen still shows so it cannot confirm an account.
 export type ResetAttempt = { identifier: string; attemptId: string } | { identifier: null; attemptId: null }
 
 class ResetAttemptError extends Error {}
+
+const isUsingPhoneMFA = (signIn: Pick<SignInFutureResource, 'supportedSecondFactors'>) =>
+    Boolean(
+        signIn.supportedSecondFactors?.find((sf) => sf.strategy == 'phone_code') &&
+        !signIn.supportedSecondFactors?.find((sf) => sf.strategy == 'totp'),
+    )
+
+const sendPhoneCodeIfOnlyFactor = async (signIn: SignInFutureResource) => {
+    if (isUsingPhoneMFA(signIn)) {
+        await throwOnClerkError(signIn.mfa.sendPhoneCode())
+    }
+}
 
 const verificationFormSchema = z
     .object({
@@ -46,6 +60,7 @@ export function usePendingReset({ identifier, attemptId }: ResetAttempt) {
     // The signals sign-in is one attempt for the whole app, so this form checks it still holds its own.
     const attemptIdRef = useRef<string | null>(attemptId)
     const verifiedAttemptIdRef = useRef<string | null>(null)
+    const passwordSetAttemptIdRef = useRef<string | null>(null)
     const [needsMFA, setNeedsMFA] = useState(false)
     const completeSignIn = useCompleteSignIn()
     const [verificationError, setVerificationError] = useState<string | null>(null)
@@ -68,21 +83,25 @@ export function usePendingReset({ identifier, attemptId }: ResetAttempt) {
             const currentAttemptId = attemptIdRef.current
 
             if (!currentAttemptId) throw new ResetAttemptError(INCORRECT_CODE_MESSAGE)
-            if (signIn.id !== currentAttemptId) {
-                throw new ResetAttemptError('This reset has expired. Please resend the verification code.')
-            }
+            if (signIn.id !== currentAttemptId) throw new ResetAttemptError(EXPIRED_ATTEMPT_MESSAGE)
             // A retry after a rejected password: this attempt already spent its code.
             if (verifiedAttemptIdRef.current !== currentAttemptId) {
                 await throwOnClerkError(signIn.resetPasswordEmailCode.verifyCode({ code: form.code }))
                 verifiedAttemptIdRef.current = currentAttemptId
             }
-            // Clerk defaults this to true; the legacy reset left other sessions signed in.
-            await throwOnClerkError(
-                signIn.resetPasswordEmailCode.submitPassword({
-                    password: form.password,
-                    signOutOfOtherSessions: false,
-                }),
-            )
+            // A retry after the session or SMS step failed: the new password is already set.
+            if (passwordSetAttemptIdRef.current !== currentAttemptId) {
+                // Another flow can replace the shared attempt while the code is verified.
+                if (signIn.id !== currentAttemptId) throw new ResetAttemptError(EXPIRED_ATTEMPT_MESSAGE)
+                // Clerk defaults this to true; the legacy reset left other sessions signed in.
+                await throwOnClerkError(
+                    signIn.resetPasswordEmailCode.submitPassword({
+                        password: form.password,
+                        signOutOfOtherSessions: false,
+                    }),
+                )
+                passwordSetAttemptIdRef.current = currentAttemptId
+            }
             return signIn.status
         },
         onError(error: unknown) {
@@ -128,16 +147,15 @@ export function usePendingReset({ identifier, attemptId }: ResetAttempt) {
 
     const { mutate: resendCode, isPending: isResending } = useMutation({
         mutationFn: async () => {
-            if (!identifier) {
-                verificationForm.setFieldError('code', 'An unknown error occurred, please try again later.')
-                return
-            }
+            // Behaves like a real resend, so the screen cannot confirm whether an account exists.
+            if (!identifier) return
 
             // A fresh attempt, as the original one may have expired or already spent its code.
             await throwOnClerkError(signIn.create({ identifier }))
             await throwOnClerkError(signIn.resetPasswordEmailCode.sendCode())
             attemptIdRef.current = signIn.id ?? null
             verifiedAttemptIdRef.current = null
+            passwordSetAttemptIdRef.current = null
         },
         onError: (error: unknown) => {
             verificationForm.setFieldError('code', errorToString(error))

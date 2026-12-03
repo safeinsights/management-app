@@ -1,5 +1,5 @@
 import { semanticColor } from '@/theme/tokens'
-import { InputError } from '@/components/errors'
+import { InputError, reportError } from '@/components/errors'
 import OtpInput from '@/components/otp-input'
 import { Anchor, Box, Button, Group, Text, Title } from '@mantine/core'
 import { UseFormReturnType } from '@mantine/form'
@@ -24,8 +24,8 @@ export const SmsVerification = ({ onResendCode, phoneNumber, form, isVerifyingCo
                 setCanResendCode(false)
                 setTimeout(() => setCanResendCode(true), 30000)
             }
-        } catch {
-            reportError('Error resending code')
+        } catch (error) {
+            reportError(error, 'Error resending code')
         }
     }
 
