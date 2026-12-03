@@ -358,7 +358,7 @@ describe('StudyCode component', () => {
             expect(screen.queryByText('spare.R')).not.toBeInTheDocument()
         })
 
-        expect(screen.getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument()
         expect(screen.queryByText(/write and test your code in ide/i)).not.toBeInTheDocument()
         expect(screen.queryByText('OR')).not.toBeInTheDocument()
     })
@@ -650,7 +650,7 @@ describe('StudyCode component', () => {
 
             const section = screen.getByTestId('your-files-section')
             expect(section).toBeInTheDocument()
-            expect(screen.getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('your-files-divider')).toBeInTheDocument()
             expect(screen.getByTestId('proposal-section-header')).not.toContainElement(section)
         })
