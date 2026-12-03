@@ -22,6 +22,14 @@ describe('clerk fake auth changes', () => {
         expect(routerRefresh()).toHaveBeenCalled()
     })
 
+    it('refuses to finalize a sign-in that has no session, as Clerk does', async () => {
+        const { result } = renderHook(() => useSignIn())
+        const { signIn } = result.current
+        await signIn.password({ identifier: ROLE_FIXTURES.researcher.email, password: 'whatever' })
+
+        await expect(signIn.finalize()).rejects.toThrow('Cannot finalize sign-in without a created session.')
+    })
+
     it('refreshes the router after signOut', async () => {
         const { result } = renderHook(() => useClerk())
 
