@@ -87,28 +87,24 @@ const MenuSection: React.FC<{ items: AccountMenuItem[]; index: number }> = ({ it
     </>
 )
 
-// Mantine moves focus back to the trigger 10ms after any close. When Tab has already moved it past the
-// menu, that would pull it back, so this close skips the focus return.
+// Mantine refocuses the trigger 10ms after a close if focus is still where it was when the close rendered.
+// A close that renders after focus already moved on (Tab in Firefox, a .focus() call, jsdom) steals it back.
 const useCloseOnFocusLeave = ({
-    onToggle,
+    opened,
     onClose,
     triggerRef,
-}: Pick<AccountMenuViewProps, 'onToggle' | 'onClose' | 'triggerRef'>) => {
-    const [returnFocus, setReturnFocus] = useState(true)
-
-    const toggle = () => {
-        setReturnFocus(true)
-        onToggle()
-    }
+}: Pick<AccountMenuViewProps, 'opened' | 'onClose' | 'triggerRef'>) => {
+    const [focusMovedOn, setFocusMovedOn] = useState(false)
+    if (opened && focusMovedOn) setFocusMovedOn(false)
 
     const closeWhenFocusLeaves = (event: FocusEvent<HTMLDivElement>) => {
         const next = event.relatedTarget
         if (next instanceof Node && (event.currentTarget.contains(next) || next === triggerRef.current)) return
-        setReturnFocus(next === null)
+        setFocusMovedOn(next !== null)
         onClose()
     }
 
-    return { returnFocus, toggle, closeWhenFocusLeaves }
+    return { returnFocus: !focusMovedOn, closeWhenFocusLeaves }
 }
 
 // A popover of links and buttons, deliberately not an ARIA menu: Tab walks the items and leaves.
@@ -121,7 +117,7 @@ export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
     initials,
     sections,
 }) => {
-    const { returnFocus, toggle, closeWhenFocusLeaves } = useCloseOnFocusLeave({ onToggle, onClose, triggerRef })
+    const { returnFocus, closeWhenFocusLeaves } = useCloseOnFocusLeave({ opened, onClose, triggerRef })
 
     // Mantine only handles Escape inside the dropdown, and focus stays on the trigger after a click.
     const closeOnEscape = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -148,7 +144,7 @@ export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
                 <UnstyledButton
                     ref={triggerRef}
                     className={styles.trigger}
-                    onClick={toggle}
+                    onClick={onToggle}
                     onKeyDown={closeOnEscape}
                     aria-expanded={opened}
                     aria-haspopup="dialog"
