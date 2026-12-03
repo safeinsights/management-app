@@ -31,7 +31,6 @@ export function AppModal({
     closeOnClickOutside = true,
     closeOnEscape = true,
     trapFocus = true,
-    closeButtonProps,
     ...rest
 }: AppModalProps) {
     const linkCardTakesEscape = useLinkCardTakesEscape(isOpen)
@@ -46,8 +45,6 @@ export function AppModal({
             closeOnClickOutside={closeOnClickOutside}
             closeOnEscape={closeOnEscape && !linkCardTakesEscape}
             trapFocus={trapFocus}
-            // Mantine's CloseButton ships with no accessible name.
-            closeButtonProps={{ 'aria-label': 'Close', ...closeButtonProps }}
             {...rest}
         >
             {children}

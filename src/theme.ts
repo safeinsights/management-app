@@ -383,7 +383,8 @@ export const theme = createTheme({
         },
         // Header keeps its own inline padding so `padding={0}` can flush just the body, e.g. a file preview.
         Modal: Modal.extend({
-            defaultProps: { padding: 'xxl' },
+            // Mantine's CloseButton ships with no accessible name.
+            defaultProps: { padding: 'xxl', closeButtonProps: { 'aria-label': 'Close' } },
             styles: {
                 header: {
                     paddingBlock: 'var(--mantine-spacing-md)',
@@ -436,8 +437,7 @@ export const theme = createTheme({
         }),
         Notification: Notification.extend({
             // Mantine's CloseButton ships no accessible name and its icon has no <title>, so every
-            // toast would otherwise present an unlabelled dismiss control. Matches how the modals in
-            // this repo already label theirs.
+            // toast would otherwise present an unlabelled dismiss control. Matches the Modal default.
             defaultProps: { closeButtonProps: { 'aria-label': 'Close' } },
             styles: {
                 root: {
