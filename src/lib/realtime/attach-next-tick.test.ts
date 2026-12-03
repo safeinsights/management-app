@@ -58,29 +58,23 @@ describe('attachNextTick against a Hocuspocus server', () => {
         return { kept, closedRooms }
     }
 
-    const broadcastReaches = async (kept: Provider) => {
-        const received = vi.fn()
-        kept.on('stateless', received)
-        await vi.waitFor(() => expect(kept.isSynced).toBe(true))
-        // Let the server drain whatever the client queued before the room was opened.
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        server?.hocuspocus.documents.get(DOCUMENT_NAME)?.broadcastStateless('ping')
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        return received.mock.calls.length > 0
-    }
-
     // The kept provider still reports synced, so nothing on the page shows the room is gone.
     it('loses the room when each mount attaches at once', async () => {
-        const { kept, closedRooms } = await mountUnderStrictMode(attachAtOnce)
+        const { closedRooms } = await mountUnderStrictMode(attachAtOnce)
 
-        expect(await broadcastReaches(kept)).toBe(false)
-        expect(closedRooms).toHaveBeenCalled()
+        await vi.waitFor(() => expect(closedRooms).toHaveBeenCalled())
+        expect(server!.hocuspocus.documents.get(DOCUMENT_NAME)?.getConnectionsCount() ?? 0).toBe(0)
     })
 
     it('keeps the room when the throwaway provider never attached', async () => {
         const { kept, closedRooms } = await mountUnderStrictMode(attachNextTick)
+        const received = vi.fn()
+        kept.on('stateless', received)
 
-        expect(await broadcastReaches(kept)).toBe(true)
+        await vi.waitFor(() => expect(kept.isSynced).toBe(true))
+        server!.hocuspocus.documents.get(DOCUMENT_NAME)!.broadcastStateless('ping')
+
+        await vi.waitFor(() => expect(received).toHaveBeenCalled())
         expect(closedRooms).not.toHaveBeenCalled()
     })
 })
