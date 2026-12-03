@@ -3,7 +3,6 @@
 // server.ts wires it to the pool and to Hocuspocus.
 
 import {
-    parseStudyEvent,
     STUDY_EVENTS_CHANNEL,
     STUDY_EVENTS_PREFIX,
     studyEventsDocName,
@@ -120,11 +119,25 @@ async function checkAlive(client: ListenClient): Promise<void> {
     }
 }
 
-// Only a study with an open page has its document loaded, so idle studies cost the editor nothing.
-export function relayStudyEvent(payload: string, documents: Map<string, BroadcastTarget>): void {
-    const event = parseStudyEvent(payload)
-    if (!event || event.change === 'resync') return
-    documents.get(studyEventsDocName(event.studyId))?.broadcastStateless(JSON.stringify(event))
+// Forwards the payload unchanged, so a change type or field added by an app deploy reaches pages
+// without an editor deploy; the client validates it. Only a study with an open page has its
+// document loaded, so idle studies cost the editor nothing.
+export function relayStudyEvent(
+    payload: string,
+    documents: Map<string, BroadcastTarget>,
+    log: ListenerDeps['log'],
+): void {
+    let value: { studyId?: unknown; change?: unknown } | null
+    try {
+        value = JSON.parse(payload)
+    } catch {
+        return log('study-events.relay.dropped')
+    }
+    const studyId = value?.studyId
+    if (typeof studyId !== 'string' || !UUID_RE.test(studyId) || value?.change === 'resync') {
+        return log('study-events.relay.dropped')
+    }
+    documents.get(studyEventsDocName(studyId))?.broadcastStateless(payload)
 }
 
 // Events sent while the LISTEN connection was down are gone, so every open study page is told to

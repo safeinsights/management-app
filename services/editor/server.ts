@@ -267,7 +267,7 @@ log('listening', { port: 4001 })
 // change events come from the app through Postgres and go out on the study-events documents.
 startStudyEventsListener({
     connect: () => pool.connect(),
-    onEvent: (payload) => relayStudyEvent(payload, server.hocuspocus.documents),
+    onEvent: (payload) => relayStudyEvent(payload, server.hocuspocus.documents, log),
     onListening: () => broadcastResync(server.hocuspocus.documents),
     log,
 })

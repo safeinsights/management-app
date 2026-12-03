@@ -38,9 +38,10 @@ const startWith = (clients: Array<FakeClient | Error>) => {
 }
 
 describe('relayStudyEvent', () => {
-    const event = { type: 'study-changed', studyId: STUDY_ID, change: 'job-status', jobId: JOB_ID }
+    // Spacing JSON.stringify would not write, so a parse and re-encode in the relay fails the test.
+    const payload = `{ "type": "study-changed", "studyId": "${STUDY_ID}", "change": "job-status", "jobId": "${JOB_ID}" }`
 
-    it('sends the event to the loaded document of its study only', () => {
+    it('sends the payload unchanged to the loaded document of its study only', () => {
         const mine = target()
         const other = target()
         const documents = new Map([
@@ -48,25 +49,43 @@ describe('relayStudyEvent', () => {
             [`study-events-${OTHER_STUDY_ID}`, other],
         ])
 
-        relayStudyEvent(JSON.stringify(event), documents)
+        relayStudyEvent(payload, documents, vi.fn())
 
-        expect(JSON.parse(mine.broadcastStateless.mock.calls[0][0])).toEqual(event)
+        expect(mine.broadcastStateless).toHaveBeenCalledExactlyOnceWith(payload)
         expect(other.broadcastStateless).not.toHaveBeenCalled()
     })
 
-    it('drops invalid payloads and a resync, which only the editor may send', () => {
+    it('forwards a change type and a field it does not know', () => {
         const mine = target()
-        const documents = new Map([[`study-events-${STUDY_ID}`, mine]])
+        const unknown = `{ "type": "study-changed", "studyId": "${STUDY_ID}", "change": "added-later", "extra": 1 }`
 
-        relayStudyEvent('not json', documents)
-        relayStudyEvent(JSON.stringify({ ...event, studyId: 'nope' }), documents)
-        relayStudyEvent(JSON.stringify({ ...event, change: 'resync' }), documents)
+        relayStudyEvent(unknown, new Map([[`study-events-${STUDY_ID}`, mine]]), vi.fn())
+
+        expect(mine.broadcastStateless).toHaveBeenCalledExactlyOnceWith(unknown)
+    })
+
+    it.each([
+        ['not JSON', 'not json'],
+        ['null', 'null'],
+        ['a bad study id', JSON.stringify({ type: 'study-changed', studyId: 'nope', change: 'job-status' })],
+        [
+            'a resync, which only the editor may send',
+            JSON.stringify({ type: 'study-changed', studyId: STUDY_ID, change: 'resync' }),
+        ],
+    ])('drops and logs %s', (_name, dropped) => {
+        const mine = target()
+        const log = vi.fn()
+
+        expect(() => relayStudyEvent(dropped, new Map([[`study-events-${STUDY_ID}`, mine]]), log)).not.toThrow()
 
         expect(mine.broadcastStateless).not.toHaveBeenCalled()
+        expect(log).toHaveBeenCalledExactlyOnceWith('study-events.relay.dropped')
     })
 
     it('sends nothing for a study with no open page', () => {
-        expect(() => relayStudyEvent(JSON.stringify(event), new Map())).not.toThrow()
+        const log = vi.fn()
+        expect(() => relayStudyEvent(payload, new Map(), log)).not.toThrow()
+        expect(log).not.toHaveBeenCalled()
     })
 })
 
