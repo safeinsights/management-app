@@ -49,16 +49,15 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
+            # OTTER-682 (RISK-139): runs before pnpm install and covers every tracked file, which ESLint's
+            # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
+            - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version: 24
                   check-latest: true
                   cache: 'pnpm'
-            # OTTER-682 (RISK-139): runs before pnpm install and covers every tracked file, which ESLint's
-            # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
-            - name: Check for invisible Unicode characters
-              run: node bin/check-invisible-unicode.mjs
             - name: pnpm install
               run: pnpm install --frozen-lockfile
             - name: pnpm audit signatures
