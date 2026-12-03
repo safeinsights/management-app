@@ -44,7 +44,10 @@ describe('StudyEventsProvider', () => {
 
     // Two active queries, one under the study and one under a job, counting their fetches, plus a
     // subscriber that records what reaches the page's listeners.
-    const mount = ({ singleUserEditing = false } = {}) => {
+    const mount = ({
+        singleUserEditing = false,
+        activityFn,
+    }: { singleUserEditing?: boolean; activityFn?: () => Promise<unknown> } = {}) => {
         const client = createTestQueryClient()
         const fetches = { study: 0, job: 0 }
         const received: StudyEvent[] = []
@@ -63,7 +66,7 @@ describe('StudyEventsProvider', () => {
                 })
                 useTanStackQuery({
                     queryKey: queryKeys.jobFileActivity(jobId, 'org'),
-                    queryFn: async () => ++fetches.job,
+                    queryFn: activityFn ?? (async () => ++fetches.job),
                 })
                 const events = useStudyEvents()
                 useEffect(() => events.subscribe((event) => received.push(event)), [events])
@@ -71,7 +74,7 @@ describe('StudyEventsProvider', () => {
             },
             { wrapper },
         )
-        return { ...view, fetches, received }
+        return { ...view, fetches, received, client }
     }
 
     const mountConnected = async () => {
@@ -99,6 +102,56 @@ describe('StudyEventsProvider', () => {
         expect(received).toHaveLength(1)
         expect(routerRefresh()).not.toHaveBeenCalled()
         expect(fetches).toEqual({ study: 1, job: 1 })
+    })
+
+    it("refreshes only the job's file activity on a file activity event from another tab", async () => {
+        const { fetches, received, client } = await mountConnected()
+        const encryptedFiles = queryKeys.jobEncryptedFiles(jobId, 'reviewer')
+        client.setQueryData(encryptedFiles, [])
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity' }))
+
+        await waitFor(() => expect(fetches).toEqual({ study: 1, job: 2 }))
+        expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(client.getQueryState(encryptedFiles)?.isInvalidated).toBe(false)
+        expect(received).toEqual([{ type: 'study-changed', studyId, jobId, change: 'job-file-activity' }])
+    })
+
+    it('leaves its own file activity event alone', async () => {
+        const { result, fetches, received } = await mountConnected()
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity', originTabId: result.current }))
+
+        expect(received).toHaveLength(1)
+        expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(fetches).toEqual({ study: 1, job: 1 })
+    })
+
+    it('ignores a file activity event for another job', async () => {
+        const { fetches, received } = await mountConnected()
+
+        act(() => emitStudyEvent({ studyId, jobId: faker.string.uuid(), change: 'job-file-activity' }))
+
+        expect(received).toHaveLength(1)
+        expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(fetches).toEqual({ study: 1, job: 1 })
+    })
+
+    it('reads the file activity again when the event arrives during its first load', async () => {
+        let releaseFirst: (value: string) => void = () => {}
+        const activityFn = vi
+            .fn<() => Promise<string>>()
+            .mockImplementationOnce(() => new Promise((resolve) => (releaseFirst = resolve)))
+            .mockResolvedValue('fresh')
+        const { client } = mount({ activityFn })
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        await waitFor(() => expect(activityFn).toHaveBeenCalledOnce())
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity' }))
+        act(() => releaseFirst('stale'))
+
+        await waitFor(() => expect(client.getQueryData(queryKeys.jobFileActivity(jobId, 'org'))).toBe('fresh'))
+        expect(activityFn).toHaveBeenCalledTimes(2)
     })
 
     it('keeps one tab id across renders', async () => {
