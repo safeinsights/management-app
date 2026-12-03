@@ -208,7 +208,7 @@ describe('resubmitProposalAction', () => {
         })
 
         const events = captureStudyEvents()
-        const result = actionResult(
+        actionResult(
             await resubmitProposalAction({
                 studyId: study.id,
                 studyInfo: { title: 'Resubmitted' },
@@ -224,8 +224,6 @@ describe('resubmitProposalAction', () => {
             .where('study.id', '=', study.id)
             .executeTakeFirstOrThrow()
 
-        expect(result.submitterFullName).toBe(user.fullName)
-        expect(result.orgName).toBe(reviewerOrg.orgName)
         expect(events.events).toEqual([
             {
                 studyId: study.id,

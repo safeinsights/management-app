@@ -638,8 +638,9 @@ describe('Study Job Actions', () => {
         // than from the submitting client (OTTER-726).
         test('names the reviewer who decided', async () => {
             const { enclave, job, sharedFiles, reviewer } = await setupResultApprovalFixture()
+            const events = captureStudyEvents()
 
-            const result = actionResult(
+            actionResult(
                 await submitOutputsDecisionAction({
                     orgSlug: enclave.slug,
                     studyJobId: job.id,
@@ -649,7 +650,13 @@ describe('Study Job Actions', () => {
                 }),
             )
 
-            expect(result.submitterFullName).toBe(reviewer.fullName)
+            expect(events.events).toEqual([
+                expect.objectContaining({
+                    jobId: job.id,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: reviewer.fullName },
+                }),
+            ])
         })
 
         test('sharing the outputs approves the files, records the keys and stores the feedback', async () => {

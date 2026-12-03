@@ -184,7 +184,6 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
 
         // Re-renders the decided review page in this response, so the client needs no refresh.
         refresh()
-        return { submitterFullName }
     })
 
 // The summary and scan share one authorization and submission lookup.

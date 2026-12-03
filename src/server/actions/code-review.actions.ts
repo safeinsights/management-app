@@ -137,6 +137,4 @@ export const submitCodeReviewDecisionAction = new Action('submitCodeReviewDecisi
         })
 
         purgeCodeReviewFeedbackYjsDocAfterSubmit({ jobId: claimedJob.id })
-
-        return { submitterFullName }
     })

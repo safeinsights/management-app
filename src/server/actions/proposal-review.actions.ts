@@ -235,5 +235,4 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
         })
 
         purgeReviewFeedbackYjsDocAfterSubmit({ studyId, version: reviewVersion, beforeAt: submittedAt })
-        return { submitterFullName }
     })

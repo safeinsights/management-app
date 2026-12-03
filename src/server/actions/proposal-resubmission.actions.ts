@@ -5,6 +5,7 @@ import { Routes } from '@/lib/routes'
 import { Action, ActionFailure, z } from '@/server/actions/action'
 import { withStudySubject } from '@/server/actions/study-subject'
 import { markStudyOpened, nextVersionForStudyComment } from '@/server/db/mutations'
+import { fetchUserFullName } from '@/server/db/queries'
 import { onStudyProposalResubmitted } from '@/server/events'
 import { revalidatePath } from 'next/cache'
 import { STUDY_TITLE_MAX_CHARACTERS, STUDY_TITLE_OVER_LIMIT_ERROR, draftStudyApiSchema } from '@/schema/study-request'
@@ -117,16 +118,11 @@ export const resubmitProposalAction = new Action('resubmitProposalAction', { per
 
         await markStudyOpened(db, { studyId, userId, seenAt: resubmittedAt })
 
-        const submitter = await db
-            .selectFrom('user')
-            .select(['fullName'])
-            .where('id', '=', userId)
-            .executeTakeFirstOrThrow()
-
+        const submitterFullName = await fetchUserFullName(userId, db)
         await notifyStudyChanged(db, {
             studyId,
             change: 'proposal-submitted',
-            submittedBy: { name: submitter.fullName },
+            submittedBy: { name: submitterFullName },
             orgName: study.orgName,
             originTabId,
         })
@@ -138,11 +134,7 @@ export const resubmitProposalAction = new Action('resubmitProposalAction', { per
         purgeProposalYjsDocsAfterFinalize({ studyId, beforeAt: resubmittedAt })
         onStudyProposalResubmitted({ studyId, userId })
 
-        return {
-            studyId,
-            submitterFullName: submitter.fullName,
-            orgName: study.orgName,
-        }
+        return { studyId }
     })
 
 export const saveProposalResubmissionNoteDraftAction = new Action('saveProposalResubmissionNoteDraftAction', {

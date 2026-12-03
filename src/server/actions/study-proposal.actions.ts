@@ -313,11 +313,7 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
 
         purgeProposalYjsDocsAfterFinalize({ studyId, beforeAt: submittedAt })
 
-        return {
-            studyId,
-            submitterFullName,
-            orgName: reviewerOrg.orgName,
-        }
+        return { studyId }
     })
 
 export const getDraftStudyAction = new Action('getDraftStudyAction')
