@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+// vi.mock is hoisted only when vi comes straight from vitest.
+import { vi } from 'vitest'
 import { clerkClient } from '@clerk/nextjs/server'
 import { memoryRouter } from 'next-router-mock'
 import { db } from '@/database'
@@ -8,19 +8,25 @@ import { Routes } from '@/lib/routes'
 import {
     actionResult,
     advancesSignIn,
+    beforeEach,
     createFakeClerkOrgs,
+    describe,
+    expect,
     faker,
     findFieldErrorShownOnce,
     getAuditEntries,
     insertTestOrg,
+    it,
+    type Mock,
     mockClerkSession,
     mockSessionWithTestData,
     mockSignIn,
     renderWithProviders,
     resetLegalDocuments,
+    screen,
     testUploadFile,
     userEvent,
-    type Mock,
+    waitFor,
 } from '@/tests/unit.helpers'
 import { flushDeferred } from '@/tests/vitest.setup'
 import {
