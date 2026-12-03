@@ -367,6 +367,11 @@ describe('Request Study Actions', () => {
             }),
         )
         const { id: studyJobId } = await insertTestBaselineJob(draft.studyId)
+        // Code uploaded with the proposal, the old way, which is the only code that goes to review with it.
+        await db
+            .insertInto('studyJobFile')
+            .values({ studyJobId, name: 'main.R', path: `test/${studyJobId}/code/main.R`, fileType: 'MAIN-CODE' })
+            .execute()
 
         const visibleWhenSent: boolean[] = []
         const queue = stubJobQueue()
@@ -385,6 +390,30 @@ describe('Request Study Actions', () => {
 
         // The review and the two proposal emails (OTTER-855) all leave after the commit.
         expect(visibleWhenSent).toEqual([true, true, true])
+    })
+
+    it('finalizeStudySubmissionAction leaves a job from exploring example data as a draft round', async () => {
+        const enclave = await insertTestOrg({ type: 'enclave', slug: 'test-explored-draft' })
+        const lab = await insertTestOrg({ slug: `${enclave.slug}-lab`, type: 'lab' })
+        await mockSessionWithTestData({ orgSlug: lab.slug, orgType: 'lab' })
+        const draft = actionResult(
+            await onSaveDraftStudyAction({
+                orgSlug: enclave.slug,
+                studyInfo: { title: 'Explored before submitting', piName: 'PI', language: 'R' as const },
+                submittingOrgSlug: lab.slug,
+            }),
+        )
+        // What launching the IDE from Explore example data leaves behind: a round job, no code files.
+        const { id: studyJobId } = await insertTestBaselineJob(draft.studyId)
+
+        actionResult(await finalizeStudySubmissionAction({ studyId: draft.studyId }))
+
+        const statuses = await db
+            .selectFrom('jobStatusChange')
+            .select('status')
+            .where('studyJobId', '=', studyJobId)
+            .execute()
+        expect(statuses.map((s) => s.status)).toEqual(['INITIATED'])
     })
 
     it('submission flow works with Python language', async () => {

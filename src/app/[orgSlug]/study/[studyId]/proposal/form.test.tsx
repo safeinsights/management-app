@@ -1,4 +1,24 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import {
+    afterEach,
+    BLANK_UUID,
+    cleanupWorkspaceDirs,
+    createWorkspaceDir,
+    db,
+    describe,
+    expect,
+    insertTestStudyOnly,
+    it,
+    mockSessionWithTestData,
+    renderWithProviders,
+    screen,
+    userEvent,
+    waitFor,
+    waitForPendingMutations,
+    waitForPendingQueries,
+    within,
+} from '@/tests/unit.helpers'
+import { sql } from 'kysely'
+import { EXPLORE_DATA_BANNER_SUBJECT } from '@/lib/audit-subjects'
 import { ProposalProvider, type ProposalDraftData } from '@/contexts/proposal'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { ProposalForm } from './form'
@@ -68,7 +88,8 @@ describe('ProposalForm section header and body copy (OTTER-691)', () => {
         const header = screen.getByTestId('proposal-section-header')
         expect(within(header).getByText('Step 2')).toBeInTheDocument()
         expect(within(header).getByRole('heading', { name: 'Submit proposal' })).toBeInTheDocument()
-        expect(screen.getByTestId('proposal-header-divider')).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Study proposal', selected: true })).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Explore example data', selected: false })).toBeInTheDocument()
     })
 
     it('does not render the study title in the header', () => {
@@ -297,5 +318,77 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
         await submit()
 
         expect(document.activeElement?.id).toBe(PI_SELECT_ID)
+    })
+})
+
+describe('ProposalForm Explore example data', () => {
+    const workspaceRoots: string[] = []
+    afterEach(() => cleanupWorkspaceDirs(workspaceRoots))
+
+    const renderDraft = async (props: Partial<Parameters<typeof ProposalForm>[0]> = {}) => {
+        const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+        const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status: 'DRAFT' })
+        workspaceRoots.push(await createWorkspaceDir('proposal-explore'))
+
+        renderWithProviders(
+            <ProposalProvider studyId={study.id} draftData={draftData}>
+                <ProposalForm orgName="Rice University" language="R" researcherName="Ada Lovelace" {...props} />
+            </ProposalProvider>,
+        )
+        return { userId: user.id }
+    }
+
+    const exploreTab = (selected: boolean) => screen.getByRole('tab', { name: 'Explore example data', selected })
+    const linkBanner = () => screen.queryByText(/Develop and test code here before submitting the proposal\./)
+
+    const bannerViews = (userId: string) =>
+        db
+            .selectFrom('audit')
+            .select('metadata')
+            .where('recordId', '=', userId)
+            .where('eventType', '=', 'VIEWED')
+            .where(sql<string>`audit.metadata->>'subject'`, '=', EXPLORE_DATA_BANNER_SUBJECT)
+            .execute()
+
+    it('switches to Explore example data from its tab, where the proposal buttons do not apply', async () => {
+        await renderDraft()
+
+        await userEvent.setup().click(exploreTab(false))
+
+        expect(exploreTab(true)).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Files' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Submit proposal' })).not.toBeInTheDocument()
+    })
+
+    it('shows the link banner on a first visit, records it, and its link opens the Explore tab', async () => {
+        const { userId } = await renderDraft({ isExploreBannerFirstVisit: true })
+
+        const banner = linkBanner()!.closest<HTMLElement>('[data-testid="status-alert"]')!
+        expect(banner).toHaveTextContent(
+            "Use Rice University's example data to check whether the full dataset includes what the research question needs.",
+        )
+        await waitFor(async () => expect(await bannerViews(userId)).toHaveLength(1))
+
+        await userEvent.setup().click(within(banner).getByRole('button', { name: 'Explore example data' }))
+
+        expect(exploreTab(true)).toBeInTheDocument()
+        await waitForPendingQueries()
+    })
+
+    it('lets the researcher dismiss the link banner', async () => {
+        await renderDraft({ isExploreBannerFirstVisit: true })
+
+        const banner = linkBanner()!.closest<HTMLElement>('[data-testid="status-alert"]')!
+        await userEvent.setup().click(within(banner).getByRole('button', { name: 'Dismiss' }))
+
+        expect(linkBanner()).not.toBeInTheDocument()
+        // The first sight of the banner records itself; let that write land before teardown.
+        await waitForPendingMutations()
+    })
+
+    it('leaves the link banner out once it has been shown', async () => {
+        await renderDraft({ isExploreBannerFirstVisit: false })
+
+        expect(linkBanner()).not.toBeInTheDocument()
     })
 })

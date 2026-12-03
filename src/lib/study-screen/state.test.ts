@@ -210,12 +210,19 @@ describe('projectStudyState', () => {
         expect(s.hasStep2Progress).toBe(true)
     })
 
+    // Launching the IDE from Explore example data opens a round job before any proposal text exists.
+    it('hasStep2Progress: true for a draft whose only progress is a job from exploring example data', () => {
+        const s = projectStudyState(raw({ status: 'DRAFT', jobs: [job(ID1, ['INITIATED'])] }))
+        expect(s.hasStep2Progress).toBe(true)
+    })
+
     // Neither persistence layer clears itself on submit, so the projection has to gate.
-    it('hasStep2Progress: false for every non-DRAFT status, from either layer', () => {
+    it('hasStep2Progress: false for every non-DRAFT status, from any layer', () => {
         const statuses: RawStudyState['status'][] = ['PENDING-REVIEW', 'APPROVED', 'REJECTED', 'CHANGE-REQUESTED']
         for (const status of statuses) {
             expect(projectStudyState(raw({ status, piUserId: 'pi-1' })).hasStep2Progress).toBe(false)
             expect(projectStudyState(raw({ status, hasStep2CollabDoc: true })).hasStep2Progress).toBe(false)
+            expect(projectStudyState(raw({ status, jobs: [job(ID1, ['INITIATED'])] })).hasStep2Progress).toBe(false)
         }
     })
 })

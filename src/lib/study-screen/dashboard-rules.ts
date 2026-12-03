@@ -32,7 +32,13 @@ export const DASHBOARD_RULES: DashboardRule[] = [
         when: (s) => s.status === 'APPROVED' && s.hasAnyJob && !s.hasSubmittedCode,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),
     },
-    { when: (s) => s.hasAnyJob, action: (ctx) => ({ href: Routes.studyView(ctx) }) },
+    // A draft that explored example data carries its job through review, so a job alone no longer
+    // means code: it takes approval or a submission. A code rejection that ended the study left it
+    // REJECTED with submitted code.
+    {
+        when: (s) => s.hasAnyJob && (s.status === 'APPROVED' || s.hasSubmittedCode),
+        action: (ctx) => ({ href: Routes.studyView(ctx) }),
+    },
     {
         when: (s) => s.status === 'APPROVED' && s.researcherAgreementsAcked,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),

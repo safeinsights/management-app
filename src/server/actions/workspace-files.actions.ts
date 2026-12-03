@@ -8,7 +8,7 @@ import { withStudySubject } from './study-subject'
 import { getStudyFilesPath } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
-import { requireChangeableCodeFiles } from '@/server/study-code-gate'
+import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
@@ -38,7 +38,7 @@ export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction',
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
+    .middleware(requireUploadableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, file }, session }) => {
         await ensureRoundJobForUpload(db, studyId)
 

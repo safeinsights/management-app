@@ -394,6 +394,59 @@ describe('Workspace Actions', () => {
         })
     })
 
+    describe('explore example data on a draft', () => {
+        const studyAt = async (status: 'DRAFT' | 'PENDING-REVIEW') => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status })
+            return study
+        }
+
+        const jobCount = async (studyId: string) =>
+            (await db.selectFrom('studyJob').select('id').where('studyId', '=', studyId).execute()).length
+
+        test('a draft launches the IDE, which opens its round job', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+            const study = await studyAt('DRAFT')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect(await jobCount(study.id)).toBe(1)
+        })
+
+        test('a draft cannot upload, so nothing reaches its workspace or its activity', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            const study = await studyAt('DRAFT')
+
+            const { uploadWorkspaceFileAction } = await import('@/server/actions/workspace-files.actions')
+            const result = await uploadWorkspaceFileAction({
+                studyId: study.id,
+                file: new File(['print(1)'], 'analysis.r', { type: 'text/plain' }),
+            })
+
+            expect(result).toHaveProperty('error.files', 'can only be uploaded once the proposal is approved')
+            expect(await jobCount(study.id)).toBe(0)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .execute()
+            expect(activity).toHaveLength(0)
+            await expect(fs.readFile(path.join(TEST_CODER_FILES, study.id, 'analysis.r'), 'utf8')).rejects.toThrow()
+        })
+
+        test('a submitted proposal can no longer launch the IDE', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+            const study = await studyAt('PENDING-REVIEW')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            expect(await ensureWorkspaceAction({ studyId: study.id })).toHaveProperty('error')
+            expect(await jobCount(study.id)).toBe(0)
+        })
+    })
+
     // OTTER-719: the `load IDE` grant used to be unconditioned, so any lab member could read or
     // overwrite another lab's in-progress code. These exercise the RPC endpoints themselves.
     describe('server-owned file rules (OTTER-693)', () => {
