@@ -4,21 +4,24 @@ import {
     advancesSignIn,
     clerkApiError,
     db,
+    describe,
+    expect,
     findFieldErrorShownOnce,
     fireEvent,
     getAuditEntries,
     insertKeylessInvitedUser,
+    it,
+    type Mock,
     mockSignIn,
     renderWithProviders,
     screen,
     userEvent,
+    vi,
     waitFor,
-    type Mock,
 } from '@/tests/unit.helpers'
 import { flushDeferred } from '@/tests/vitest.setup'
 import { useAuth } from '@clerk/nextjs'
 import { memoryRouter } from 'next-router-mock'
-import { describe, expect, it, vi } from 'vitest'
 import { PendingReset } from './pending-reset'
 import type { ResetAttempt } from './use-pending-reset'
 
@@ -214,5 +217,106 @@ describe('PendingReset', () => {
         expect(await screen.findByText('Multi-Factor Authentication required')).toBeInTheDocument()
         expect(signIn.mfa.sendPhoneCode).toHaveBeenCalledOnce()
         expect(signIn.finalize).not.toHaveBeenCalled()
+    })
+
+    it('lets the user choose a method without an SMS code when an authenticator app is set up', async () => {
+        const signIn = mockCompletedReset()
+        signIn.supportedSecondFactors = [{ strategy: 'phone_code' }, { strategy: 'totp' }]
+        signIn.resetPasswordEmailCode.submitPassword = advancesSignIn(signIn, 'needs_second_factor')
+
+        await submitReset()
+
+        expect(await screen.findByText('Multi-Factor Authentication required')).toBeInTheDocument()
+        expect(signIn.mfa.sendPhoneCode).not.toHaveBeenCalled()
+    })
+
+    // The new password is set by then; submitting it again would fail on the finished attempt.
+    it('retries only the session step when it fails after the new password was set', async () => {
+        await insertKeylessInvitedUser()
+        memoryRouter.setCurrentUrl('/account/reset-password')
+        const signIn = mockCompletedReset()
+        signIn.finalize = vi
+            .fn()
+            .mockResolvedValueOnce(clerkApiError('network_error', 'Network error. Try again.'))
+            .mockResolvedValue({ error: null })
+
+        await submitReset()
+        await waitFor(() => expect(signIn.finalize).toHaveBeenCalledOnce())
+        await waitFor(() => expect(screen.getByRole('button', { name: /update password/i })).toBeEnabled())
+        clickUpdatePassword()
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.accountKeys))
+        expect(signIn.resetPasswordEmailCode.verifyCode).toHaveBeenCalledOnce()
+        expect(signIn.resetPasswordEmailCode.submitPassword).toHaveBeenCalledOnce()
+        expect(signIn.finalize).toHaveBeenCalledTimes(2)
+    })
+
+    it('retries only the SMS send when it fails after the new password was set', async () => {
+        const signIn = mockCompletedReset()
+        signIn.supportedSecondFactors = [{ strategy: 'phone_code', safeIdentifier: '+•• ••• ••42' }]
+        signIn.resetPasswordEmailCode.submitPassword = advancesSignIn(signIn, 'needs_second_factor')
+        signIn.mfa.sendPhoneCode = vi
+            .fn()
+            .mockResolvedValueOnce(clerkApiError('too_many_requests', 'Too many requests.'))
+            .mockResolvedValue({ error: null })
+
+        await submitReset()
+        await waitFor(() => expect(signIn.mfa.sendPhoneCode).toHaveBeenCalledOnce())
+        await waitFor(() => expect(screen.getByRole('button', { name: /update password/i })).toBeEnabled())
+        clickUpdatePassword()
+
+        expect(await screen.findByText('Multi-Factor Authentication required')).toBeInTheDocument()
+        expect(signIn.resetPasswordEmailCode.submitPassword).toHaveBeenCalledOnce()
+        expect(signIn.mfa.sendPhoneCode).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps resend unavailable while the code is being verified', async () => {
+        const signIn = mockCompletedReset()
+        let finishVerify: () => void = () => {}
+        signIn.resetPasswordEmailCode.verifyCode = vi.fn(
+            () =>
+                new Promise<{ error: null }>((resolve) => {
+                    finishVerify = () => {
+                        signIn.status = 'needs_new_password'
+                        resolve({ error: null })
+                    }
+                }),
+        )
+
+        await submitReset()
+        await waitFor(() => expect(signIn.resetPasswordEmailCode.verifyCode).toHaveBeenCalledOnce())
+
+        expect(screen.getByRole('button', { name: /resend verification code/i })).toBeDisabled()
+        fireEvent.click(screen.getByRole('button', { name: /resend verification code/i }))
+        finishVerify()
+
+        await waitFor(() => expect(signIn.resetPasswordEmailCode.submitPassword).toHaveBeenCalledOnce())
+        expect(signIn.create).not.toHaveBeenCalled()
+    })
+
+    it('does not set the password when another flow replaced the attempt during verification', async () => {
+        const signIn = mockCompletedReset()
+        signIn.resetPasswordEmailCode.verifyCode = vi.fn(async () => {
+            signIn.id = 'sia_other'
+            return { error: null }
+        })
+
+        await submitReset()
+
+        expect(
+            await screen.findByText('This reset has expired. Please resend the verification code.'),
+        ).toBeInTheDocument()
+        expect(signIn.resetPasswordEmailCode.submitPassword).not.toHaveBeenCalled()
+    })
+
+    it('resends for an unknown email the same way as for a real account', async () => {
+        const signIn = mockCompletedReset()
+        renderReset({ identifier: null, attemptId: null })
+
+        fireEvent.click(screen.getByRole('button', { name: /resend verification code/i }))
+
+        await waitFor(() => expect(screen.getByRole('button', { name: /resend verification code/i })).toBeDisabled())
+        expect(screen.queryByText('An unknown error occurred, please try again later.')).not.toBeInTheDocument()
+        expect(signIn.create).not.toHaveBeenCalled()
     })
 })
