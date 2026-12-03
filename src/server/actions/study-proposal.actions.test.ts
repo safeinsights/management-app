@@ -2,6 +2,7 @@ import * as aws from '@/server/aws'
 import {
     actionResult,
     buildFeedback,
+    captureStudyEvents,
     cleanupWorkspaceDirs,
     createTestProposalDraft,
     createWorkspaceDir,
@@ -648,17 +649,22 @@ describe('Request Study Actions', () => {
     })
 
     describe('Multi-user proposal collaboration (OTTER-497)', () => {
-        it('finalizeStudySubmissionAction returns submitterFullName and DO orgName', async () => {
+        it('finalizeStudySubmissionAction names the submitter and the DO org on its event', async () => {
             const { enclave, studyId } = await createTestProposalDraft({
                 enclaveSlug: 'test-otter-497-meta',
                 studyInfo: { title: 'Meta' },
             })
+            const events = captureStudyEvents()
 
-            const result = actionResult(await finalizeStudySubmissionAction({ studyId }))
+            actionResult(await finalizeStudySubmissionAction({ studyId }))
 
-            expect(typeof result.submitterFullName).toBe('string')
-            expect(result.submitterFullName.length).toBeGreaterThan(0)
-            expect(result.orgName).toBe(enclave.name)
+            expect(events.events).toContainEqual(
+                expect.objectContaining({
+                    change: 'proposal-submitted',
+                    orgName: enclave.name,
+                    submittedBy: { name: expect.stringMatching(/.+/) },
+                }),
+            )
         })
 
         it('finalizeStudySubmissionAction is first-submit-wins: second concurrent caller fails', async () => {

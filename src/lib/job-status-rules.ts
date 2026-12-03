@@ -31,6 +31,18 @@ export const STUDY_STATUSES = [
 
 export type StudyStatusValue = (typeof STUDY_STATUSES)[number]
 
+// An enclave member may see a study only once it is submitted. The app's permissions and the
+// editor's study events both read it. A Record, so a new status is a type error until someone
+// makes an explicit visible/hidden decision (OTTER-596).
+export const ENCLAVE_VIEWABLE_STUDY_STATUS: Record<StudyStatusValue, boolean> = {
+    DRAFT: false,
+    'PENDING-REVIEW': true,
+    'CHANGE-REQUESTED': true,
+    APPROVED: true,
+    REJECTED: true,
+    ARCHIVED: true,
+}
+
 export const SUBMITTED_PROPOSAL_REVIEW_STATUSES = [
     'APPROVED',
     'CHANGE-REQUESTED',

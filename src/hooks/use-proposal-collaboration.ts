@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { type CollabFieldKey, type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
@@ -17,18 +16,14 @@ interface Args {
 interface Return {
     websocketProvider: HocuspocusProviderWebsocket | null
     yjsForm: ReturnType<typeof useYjsFormMap>
-    tabSessionId: string
 }
 
 // Shared by the proposal-draft and change-requested resubmit flows, which co-edit the same
 // `proposal-${studyId}-*` Yjs documents and must not drift apart.
 export function useProposalCollaboration({ studyId, form, collabKeys }: Args): Return {
-    // One id per mount, so two tabs of the same Clerk user still differ.
-    const [tabSessionId] = useState(() => crypto.randomUUID())
-
     const websocketProvider = useYjsWebsocket()
 
     const yjsForm = useYjsFormMap({ studyId, form, websocketProvider, collabKeys })
 
-    return { websocketProvider, yjsForm, tabSessionId }
+    return { websocketProvider, yjsForm }
 }

@@ -2,7 +2,6 @@
 
 import { createContext, createElement, useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { WebSocketStatus } from '@hocuspocus/provider'
 
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
@@ -10,8 +9,8 @@ import { ActionFailure, isActionError } from '@/lib/errors'
 import { reportError } from '@/components/errors'
 import { showToast } from '@/components/toast-notifications'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
-import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import type { StudyJobStatus, StudyStatus } from '@/database/types'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 export type EditableSnapshot = {
     status: StudyStatus
@@ -79,7 +78,7 @@ type KickOutTrigger = (options?: KickOutOptions) => Promise<boolean>
 const KickOutContext = createContext<KickOutTrigger | null>(null)
 
 // For the editor's per-document `STUDY_NOT_EDITABLE` auth failure, which is a separate signal from
-// the shared socket's status. A no-op when no kick-out hook is mounted.
+// the study events channel's resync. A no-op when no kick-out hook is mounted.
 export function useTriggerStudyKickOut(): KickOutTrigger {
     const trigger = useContext(KickOutContext)
     return trigger ?? noop
@@ -101,10 +100,7 @@ export function useStudyStatusOnReconnect({
 }: Args) {
     const router = useRouter()
     const pathname = usePathname()
-    const socket = useYjsWebsocket()
     const hasRedirectedRef = useRef(false)
-    // A latch, because `connected` can re-emit without a real disconnect in between.
-    const wasDisconnectedRef = useRef(true)
 
     // Refs so inline arrays/objects from callers don't re-run the effect on every render.
     const editableStatusesRef = useRef(editableStatuses)
@@ -182,30 +178,16 @@ export function useStudyStatusOnReconnect({
         }
     }, [enabled, checkStatus])
 
+    // The study events channel sends resync at its first sync, after each reconnect, and when the
+    // editor's database listener reconnects: a decision may have landed while no event could reach
+    // this tab.
+    const { subscribe } = useStudyEvents()
     useEffect(() => {
-        if (!enabled || !socket) return undefined
-
-        const onStatus = ({ status }: { status: WebSocketStatus }) => {
-            if (status !== WebSocketStatus.Connected) {
-                wasDisconnectedRef.current = true
-                return
-            }
-            if (!wasDisconnectedRef.current) return
-            wasDisconnectedRef.current = false
-            void checkStatus()
-        }
-
-        socket.on('status', onStatus)
-        // Already-connected on mount is common on warm navigation between proposal/review pages.
-        if (socket.status === WebSocketStatus.Connected) {
-            wasDisconnectedRef.current = false
-            void checkStatus()
-        }
-
-        return () => {
-            socket.off('status', onStatus)
-        }
-    }, [enabled, socket, checkStatus])
+        if (!enabled) return undefined
+        return subscribe((event) => {
+            if (event.change === 'resync') void checkStatus()
+        })
+    }, [enabled, subscribe, checkStatus])
 
     return { triggerKickOut: checkStatus }
 }

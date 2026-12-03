@@ -1,0 +1,227 @@
+import { StrictMode, useEffect, type ReactNode } from 'react'
+import { useAuth } from '@clerk/nextjs'
+import { HocuspocusProvider } from '@hocuspocus/provider'
+import { memoryRouter } from 'next-router-mock'
+import { useTanStackQuery } from '@/common'
+import {
+    act,
+    advanceTimers,
+    afterEach,
+    beforeEach,
+    createTestQueryClient,
+    describe,
+    emitStudyEvent,
+    expect,
+    faker,
+    fakeTimeouts,
+    it,
+    QueryClientProvider,
+    render,
+    renderHook,
+    restoreRealTimers,
+    studyEventsChannels,
+    vi,
+    waitFor,
+    type Mock,
+} from '@/tests/unit.helpers'
+import { queryKeys } from '@/lib/query-keys'
+import { YjsWebsocketProvider, __resetSharedYjsWebsocketForTests } from '@/lib/realtime/yjs-websocket-context'
+import { studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documents'
+import { StudyEventsProvider, useStudyEvents } from './use-study-events'
+
+const routerRefresh = () => (memoryRouter as unknown as { refresh: Mock }).refresh
+
+describe('StudyEventsProvider', () => {
+    let studyId: string
+    let jobId: string
+
+    beforeEach(() => {
+        __resetSharedYjsWebsocketForTests()
+        studyId = faker.string.uuid()
+        jobId = faker.string.uuid()
+    })
+    afterEach(restoreRealTimers)
+
+    // Two active queries, one under the study and one under a job, counting their fetches, plus a
+    // subscriber that records what reaches the page's listeners.
+    const mount = ({ singleUserEditing = false } = {}) => {
+        const client = createTestQueryClient()
+        const fetches = { study: 0, job: 0 }
+        const received: StudyEvent[] = []
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryClientProvider client={client}>
+                <YjsWebsocketProvider singleUserEditing={singleUserEditing}>
+                    <StudyEventsProvider studyId={studyId}>{children}</StudyEventsProvider>
+                </YjsWebsocketProvider>
+            </QueryClientProvider>
+        )
+        const view = renderHook(
+            () => {
+                useTanStackQuery({
+                    queryKey: queryKeys.lastJob(studyId),
+                    queryFn: async () => ++fetches.study,
+                })
+                useTanStackQuery({
+                    queryKey: queryKeys.jobFileActivity(jobId, 'org'),
+                    queryFn: async () => ++fetches.job,
+                })
+                const events = useStudyEvents()
+                useEffect(() => events.subscribe((event) => received.push(event)), [events])
+                return events.tabId
+            },
+            { wrapper },
+        )
+        return { ...view, fetches, received }
+    }
+
+    const mountConnected = async () => {
+        const mounted = mount()
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        await waitFor(() => expect(mounted.fetches).toEqual({ study: 1, job: 1 }))
+        return mounted
+    }
+
+    it("refreshes the study's queries, the named job's queries and the server page on an event", async () => {
+        const { fetches, received } = await mountConnected()
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-status' }))
+
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+        expect(received).toEqual([{ type: 'study-changed', studyId, jobId, change: 'job-status' }])
+    })
+
+    it('leaves its own change alone but still tells the page listeners', async () => {
+        const { result, fetches, received } = await mountConnected()
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'code-review-submitted', originTabId: result.current }))
+
+        expect(received).toHaveLength(1)
+        expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(fetches).toEqual({ study: 1, job: 1 })
+    })
+
+    it('keeps one tab id across renders', async () => {
+        const { result, rerender } = await mountConnected()
+        const tabId = result.current
+        rerender()
+        expect(result.current).toBe(tabId)
+    })
+
+    it('re-reads the study and every job once on an editor resync, and tells the page listeners', async () => {
+        const { fetches, received } = await mountConnected()
+
+        act(() => emitStudyEvent({ studyId, change: 'resync' }))
+
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+        expect(received.map((event) => event.change)).toEqual(['resync'])
+    })
+
+    it('recovers on each later sync of the channel, and not on the first or a socket status alone', async () => {
+        const { fetches, received } = await mountConnected()
+        const channel = studyEventsChannels(studyId)[0]
+
+        act(() => channel.__emit('status', { status: 'connected' }))
+        // The page was just rendered, so the first handshake refetches nothing.
+        act(() => channel.__emit('synced', { state: true }))
+        expect(routerRefresh()).not.toHaveBeenCalled()
+        expect(fetches).toEqual({ study: 1, job: 1 })
+
+        // After a disconnect the provider syncs again, which is a recovery.
+        act(() => channel.__emit('synced', { state: true }))
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+        // Both syncs reach the page listeners, which run the kick-out check.
+        expect(received).toEqual([
+            { type: 'study-changed', studyId, change: 'resync' },
+            { type: 'study-changed', studyId, change: 'resync' },
+        ])
+    })
+
+    it('recovers on the first sync of the new channel after a bfcache restore', async () => {
+        const { fetches } = await mountConnected()
+        act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+
+        act(() => {
+            window.dispatchEvent(new Event('pagehide'))
+            window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+        })
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(2))
+        act(() => studyEventsChannels(studyId)[1].__emit('synced', { state: true }))
+
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
+    // The editor answers the channel's handshake as auth.ts does when it refuses one.
+    const refuseChannel = (reason: string) => {
+        const options = (HocuspocusProvider as unknown as { __ctor: Mock }).__ctor.mock.calls
+            .map(([opts]) => opts as { name?: string; onAuthenticationFailed: (data: { reason: string }) => void })
+            .find((opts) => opts.name === studyEventsDocName(studyId))
+        if (!options) throw new Error(`no study events channel was created for study ${studyId}`)
+        act(() => options.onAuthenticationFailed({ reason }))
+    }
+
+    it('retries a channel refused while the editor database was down, and refetches once it syncs', async () => {
+        const { fetches } = await mountConnected()
+        const channel = studyEventsChannels(studyId)[0] as unknown as { sendToken: Mock; startSync: Mock }
+        fakeTimeouts()
+
+        refuseChannel('INFRA_UNAVAILABLE: database unreachable')
+        expect(channel.sendToken).not.toHaveBeenCalled()
+        await advanceTimers(5000)
+        expect(channel.sendToken).toHaveBeenCalledOnce()
+        expect(channel.startSync).toHaveBeenCalledOnce()
+
+        // Events sent while the channel was refused are lost, so its first sync is a recovery.
+        act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+        await waitFor(() => expect(fetches).toEqual({ study: 2, job: 2 }))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
+    it('does not retry a channel refused for lack of access', async () => {
+        await mountConnected()
+        const channel = studyEventsChannels(studyId)[0] as unknown as { sendToken: Mock }
+        fakeTimeouts()
+
+        refuseChannel('NO_MEMBERSHIP: not a member')
+        await advanceTimers(5000)
+        expect(channel.sendToken).not.toHaveBeenCalled()
+    })
+
+    // Strict Mode mounts, unmounts and remounts the layout in dev. A Close from the first provider
+    // would reach the editor ahead of the second one's Auth and shut the room once it opened.
+    it('attaches only the provider Strict Mode keeps', async () => {
+        const client = createTestQueryClient()
+        const Tree = ({ open }: { open: boolean }) => (
+            <StrictMode>
+                <QueryClientProvider client={client}>
+                    <YjsWebsocketProvider>
+                        {open ? <StudyEventsProvider studyId={studyId}>{null}</StudyEventsProvider> : null}
+                    </YjsWebsocketProvider>
+                </QueryClientProvider>
+            </StrictMode>
+        )
+        const { rerender } = render(<Tree open={false} />)
+        rerender(<Tree open />)
+
+        const channels = () => studyEventsChannels(studyId) as unknown as { attach: Mock }[]
+        await waitFor(() => expect(channels().at(-1)?.attach).toHaveBeenCalledOnce())
+        expect(channels()).toHaveLength(2)
+        expect(channels()[0].attach).not.toHaveBeenCalled()
+    })
+
+    it('keeps one channel when Clerk hands back a new getToken', async () => {
+        const { rerender } = await mountConnected()
+        ;(useAuth as Mock).mockReturnValue({ ...(useAuth as Mock)(), getToken: vi.fn(async () => 'token') })
+        rerender()
+        expect(studyEventsChannels(studyId)).toHaveLength(1)
+    })
+
+    it('opens no channel without a socket, and still gives the tab an id', async () => {
+        const { result } = mount({ singleUserEditing: true })
+        await waitFor(() => expect(result.current).toEqual(expect.any(String)))
+        expect(studyEventsChannels(studyId)).toHaveLength(0)
+    })
+})
