@@ -101,12 +101,18 @@ export function parseDocumentName(name: string): ParsedDocumentName | null {
 
 // review-feedback-*, code-review-feedback-* and outputs-review-feedback-* documents are owned
 // by the reviewing org (DO). proposal-* documents are owned by the submitting lab.
-export function requiredOrgIdForDocument(
+// study-events-* admits the lab always, and the DO only for a study the enclave may view.
+export function requiredOrgIdsForDocument(
     parsed: ParsedDocumentName,
-    study: { org_id: string; submitted_by_org_id: string },
-): string {
-    if (parsed.kind === 'review-feedback' || isJobKeyed(parsed)) return study.org_id
-    return study.submitted_by_org_id
+    study: { org_id: string; submitted_by_org_id: string; status: StudyStatusValue },
+): string[] {
+    if (parsed.kind === 'study-events') {
+        return ENCLAVE_VIEWABLE_STUDY_STATUS[study.status]
+            ? [study.submitted_by_org_id, study.org_id]
+            : [study.submitted_by_org_id]
+    }
+    if (parsed.kind === 'review-feedback' || isJobKeyed(parsed)) return [study.org_id]
+    return [study.submitted_by_org_id]
 }
 
 export type StudyEditabilitySnapshot = {
@@ -138,7 +144,7 @@ export function isDocumentEditable(parsed: ParsedDocumentName, snap: StudyEditab
         case 'code-submission':
             // The code actions gate submission (requireResubmittableCode); code-submission only carries presence.
             return true
-        // Nothing is edited there; its access rule lives in studyEventsOrgIds.
+        // Read-only: nothing is edited there.
         case 'study-events':
             return true
     }
@@ -146,18 +152,6 @@ export function isDocumentEditable(parsed: ParsedDocumentName, snap: StudyEditab
 
 // The server's study change events, which clients only receive: their connections are read-only.
 export const isReadOnlyDocument = (parsed: ParsedDocumentName): boolean => parsed.kind === 'study-events'
-
-// The orgs whose members may hear a study's change events, by the app's study-view rule: the lab
-// always, the enclave org only for a submitted study.
-export function studyEventsOrgIds(study: {
-    org_id: string
-    submitted_by_org_id: string
-    status: StudyStatusValue
-}): string[] {
-    return ENCLAVE_VIEWABLE_STUDY_STATUS[study.status] === true
-        ? [study.submitted_by_org_id, study.org_id]
-        : [study.submitted_by_org_id]
-}
 
 // Persist-time gate: returns true when the canonical Yjs state for this
 // document is still allowed to advance. Connection-time auth (`authenticate`)
@@ -322,9 +316,7 @@ export async function authenticate(
     const study = studyRow.rows[0]
     if (!study) throw new AuthFailureError('STUDY_NOT_FOUND', 'study not found')
 
-    // The study events channel may admit either org; every other kind admits exactly one.
-    const isStudyEvents = parsed.kind === 'study-events'
-    const allowedOrgs = isStudyEvents ? studyEventsOrgIds(study) : requiredOrgIdForDocument(parsed, study)
+    const allowedOrgs = requiredOrgIdsForDocument(parsed, study)
 
     // safe-insights admin bypass OR membership in the kind-required org.
     const accessRow = await deps.db.query(
@@ -334,7 +326,7 @@ export async function authenticate(
           WHERE ou.user_id = $1
             AND (
                 (o.slug = $2 AND ou.is_admin = TRUE)
-                OR ou.org_id = ${isStudyEvents ? 'ANY($3)' : '$3'}
+                OR ou.org_id = ANY($3)
             )
           LIMIT 1`,
         [internalUserId, deps.siAdminOrgSlug, allowedOrgs],

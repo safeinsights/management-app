@@ -7,9 +7,8 @@ import {
     isDocumentEditable,
     isReadOnlyDocument,
     parseDocumentName,
-    requiredOrgIdForDocument,
+    requiredOrgIdsForDocument,
     shouldPersistDocument,
-    studyEventsOrgIds,
     type AuthenticateDeps,
     type DbQuery,
     type ParsedDocumentName,
@@ -106,31 +105,31 @@ describe('parseDocumentName', () => {
     })
 })
 
-describe('requiredOrgIdForDocument', () => {
-    const study = { org_id: 'do-org', submitted_by_org_id: 'lab-org' }
+describe('requiredOrgIdsForDocument', () => {
+    const study = { org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' as const }
 
     it('returns DO org for review-feedback', () => {
-        expect(requiredOrgIdForDocument({ kind: 'review-feedback', studyId: STUDY_ID, version: 1 }, study)).toBe(
+        expect(requiredOrgIdsForDocument({ kind: 'review-feedback', studyId: STUDY_ID, version: 1 }, study)).toEqual([
             'do-org',
-        )
+        ])
     })
 
     it('returns DO org for code-review-feedback', () => {
-        expect(requiredOrgIdForDocument({ kind: 'code-review-feedback', jobId: JOB_ID }, study)).toBe('do-org')
+        expect(requiredOrgIdsForDocument({ kind: 'code-review-feedback', jobId: JOB_ID }, study)).toEqual(['do-org'])
     })
 
     it('returns DO org for outputs-review-feedback', () => {
-        expect(requiredOrgIdForDocument({ kind: 'outputs-review-feedback', jobId: JOB_ID }, study)).toBe('do-org')
+        expect(requiredOrgIdsForDocument({ kind: 'outputs-review-feedback', jobId: JOB_ID }, study)).toEqual(['do-org'])
     })
 
     it('returns lab org for proposal-fields', () => {
-        expect(requiredOrgIdForDocument({ kind: 'proposal-fields', studyId: STUDY_ID }, study)).toBe('lab-org')
+        expect(requiredOrgIdsForDocument({ kind: 'proposal-fields', studyId: STUDY_ID }, study)).toEqual(['lab-org'])
     })
 
     it('returns lab org for proposal-text', () => {
         expect(
-            requiredOrgIdForDocument({ kind: 'proposal-text', studyId: STUDY_ID, slug: 'research-questions' }, study),
-        ).toBe('lab-org')
+            requiredOrgIdsForDocument({ kind: 'proposal-text', studyId: STUDY_ID, slug: 'research-questions' }, study),
+        ).toEqual(['lab-org'])
     })
 })
 
@@ -224,7 +223,7 @@ describe('authenticate', () => {
         ).rejects.toThrow(/no membership/)
         const membershipQuery = queries.find((q) => q.text.includes('FROM org_user'))
         // Confirms the kind-aware membership check requires do-org for review-feedback.
-        expect(membershipQuery?.values?.[2]).toBe('do-org')
+        expect(membershipQuery?.values?.[2]).toEqual(['do-org'])
     })
 
     it('rejects a DO member trying to open a proposal-fields document (cross-org)', async () => {
@@ -244,7 +243,7 @@ describe('authenticate', () => {
         ).rejects.toThrow(/no membership/)
         const membershipQuery = queries.find((q) => q.text.includes('FROM org_user'))
         // Confirms proposal-* requires lab-org.
-        expect(membershipQuery?.values?.[2]).toBe('lab-org')
+        expect(membershipQuery?.values?.[2]).toEqual(['lab-org'])
     })
 
     it('passes a lab member opening their lab proposal-fields document', async () => {
@@ -430,7 +429,7 @@ describe('authenticate', () => {
             authenticate({ token: 'tok', documentName: `code-review-feedback-${JOB_ID}` }, baseDeps({ db })),
         ).rejects.toThrow(/no membership/)
         const membershipQuery = queries.find((q) => q.text.includes('FROM org_user'))
-        expect(membershipQuery?.values?.[2]).toBe('do-org')
+        expect(membershipQuery?.values?.[2]).toEqual(['do-org'])
     })
 
     it('throws AuthFailureError with stable codes the client can dispatch on', async () => {
@@ -681,13 +680,21 @@ describe('study-events documents', () => {
 
     it.each(STUDY_STATUSES)('lists the enclave org for %s only when the app lets the enclave see it', (status) => {
         const expected = ENCLAVE_VIEWABLE_STUDY_STATUS[status] ? ['lab-org', 'do-org'] : ['lab-org']
-        expect(studyEventsOrgIds({ org_id: 'do-org', submitted_by_org_id: 'lab-org', status })).toEqual(expected)
+        expect(
+            requiredOrgIdsForDocument(
+                { kind: 'study-events', studyId: STUDY_ID },
+                { org_id: 'do-org', submitted_by_org_id: 'lab-org', status },
+            ),
+        ).toEqual(expected)
     })
 
     it('hides a draft from the enclave org', () => {
-        expect(studyEventsOrgIds({ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'DRAFT' })).toEqual([
-            'lab-org',
-        ])
+        expect(
+            requiredOrgIdsForDocument(
+                { kind: 'study-events', studyId: STUDY_ID },
+                { org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'DRAFT' },
+            ),
+        ).toEqual(['lab-org'])
     })
 
     it('is never editable-gated, never persisted and read-only', async () => {
