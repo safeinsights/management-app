@@ -174,6 +174,7 @@ describe('recordJobFileActivityAction', () => {
 })
 
 describe('recordJobFileActivityAction study event', () => {
+    // The exact payload also shows that no name or org goes out: the lab hears this channel (OTTER-783).
     test('publishes one event with the job and the tab that acted, after recording the view', async () => {
         const { study, job, archive, orgSlug } = await setup()
         const capture = captureStudyEvents()
@@ -228,17 +229,6 @@ describe('recordJobFileActivityAction study event', () => {
         await viewRunLog(job.id, orgSlug, foreignArchive.id)
 
         expect(capture.events).toEqual([])
-    })
-
-    // OTTER-783: the lab hears this channel too, so the event must not name the reviewer or their org.
-    test('leaves the actor and the org out of the event', async () => {
-        const { job, archive, orgSlug } = await setup()
-        const capture = captureStudyEvents()
-
-        await viewRunLog(job.id, orgSlug, archive.id)
-
-        expect(capture.events[0]).not.toHaveProperty('submittedBy')
-        expect(capture.events[0]).not.toHaveProperty('orgName')
     })
 })
 

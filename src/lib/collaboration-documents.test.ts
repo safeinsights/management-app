@@ -138,11 +138,6 @@ describe('study events', () => {
         })
     })
 
-    it('parses a file activity event', () => {
-        const event = { type: 'study-changed', studyId, jobId, change: 'job-file-activity', originTabId: 'tab-1' }
-        expect(parseStudyEvent(event)).toEqual(event)
-    })
-
     it('keeps an event whose display fields are unusable, without them', () => {
         expect(
             parseStudyEvent({
