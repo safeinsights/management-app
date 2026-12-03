@@ -17,7 +17,7 @@ import { IdeLaunchAction } from './launch-ide-control'
 import { YourFilesTable } from './your-files-table'
 import { semanticColor } from '@/theme/tokens'
 
-const SECTION_TITLE = 'Code files'
+const SECTION_TITLE = 'Files'
 
 type FilesBodyProps = {
     ide: StudyCodeIDE
@@ -112,12 +112,12 @@ const SectionDescription: FC<{ text?: string }> = ({ text }) => {
     )
 }
 
-type SectionHeadingProps = { description?: string; fz: 'md' | 'lg' | 'xl'; mih?: number; title?: string }
+type SectionHeadingProps = { description?: string; fz: 'md' | 'lg' | 'xl'; mih?: number }
 
-const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih, title = SECTION_TITLE }) => (
+const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
     <Stack gap="xxs" mih={mih} justify="center">
         <Title order={3} fz={fz} c={semanticColor('text.primary')}>
-            {title}
+            {SECTION_TITLE}
         </Title>
         <SectionDescription text={description} />
     </Stack>
@@ -141,7 +141,7 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isNested, isExploreMode, descri
         return (
             <Stack gap="lg" data-testid="your-files-section">
                 <Group justify="space-between" wrap="nowrap">
-                    <SectionHeading title="Files" fz="xl" mih={BUTTON_SIZES.md.height} />
+                    <SectionHeading fz="xl" mih={BUTTON_SIZES.md.height} />
                     {launchControl}
                 </Group>
                 {body}
@@ -188,7 +188,7 @@ type YourFilesSectionProps = {
 }
 
 /**
- * The Code files card. Standalone so the view-only code screens and /resubmit can adopt it without
+ * The Files card. Standalone so the view-only code screens and /resubmit can adopt it without
  * inheriting the Submit code page's chrome.
  *
  * OTTER-693 gap: starter files only reach the workspace on the first IDE launch, so the template

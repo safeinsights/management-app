@@ -358,7 +358,7 @@ describe('StudyCode component', () => {
             expect(screen.queryByText('spare.R')).not.toBeInTheDocument()
         })
 
-        expect(screen.getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument()
         expect(screen.queryByText(/write and test your code in ide/i)).not.toBeInTheDocument()
         expect(screen.queryByText('OR')).not.toBeInTheDocument()
     })
@@ -428,10 +428,10 @@ describe('StudyCode component', () => {
             // toHaveTextContent normalises whitespace, which is what lets this assert the copy as
             // one sentence run across the emphasised span the design calls for.
             expect(await screen.findByTestId('submit-code-intro')).toHaveTextContent(
-                'Develop and test your code in the SafeInsights IDE (Integrated Development Environment) with ' +
-                    `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and any files you ` +
-                    'create will appear here automatically. When you are ready, return here, select your main file, ' +
-                    'and submit your code for review.',
+                'Develop and test code in the SafeInsights IDE (Integrated Development Environment) with ' +
+                    `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and newly created ` +
+                    'files appear here automatically. When ready, return here, select your main file, and submit ' +
+                    'the code for review.',
             )
         })
 
@@ -449,31 +449,31 @@ describe('StudyCode component', () => {
         const FAQ_COPY: [question: string, answer: string][] = [
             [
                 'What is the SafeInsights IDE?',
-                'It is a research workspace built on VS Code. You can explore preloaded example data, build and test code with the same libraries as a Data Partner’s secure enclave, ask an AI assistant about the datasets, and preview your outputs. Because previews run on example data, they confirm your code works, not what your findings will be.',
+                'A research workspace built on VS Code. Use it to explore preloaded example data, build and test code (with the same libraries as a Data Partner’s secure enclave), ask an AI assistant, and preview outputs. Because code runs on example data, previews confirm the code works, not what the actual findings will be.',
             ],
             [
                 'Who can use the SafeInsights IDE for a study?',
-                'Each study’s IDE is assigned to the first person who launches it. Once launched, access cannot be shared or transferred. Confirm with your team who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss your options.',
+                'Each study’s IDE is assigned to the first person who launches it. Once launched, access cannot be shared or transferred. If working with a group, confirm who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss options.',
             ],
             [
                 'What is example data?',
-                'It is an example dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. You can test your code against it safely, without accessing real data or using an enclave run. Because the values are not real, your example outputs will be different from your actual findings.',
+                'A dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. Code can be tested against it safely, without accessing real data or using an enclave run. Because the values are not real, example outputs will differ from actual findings.',
             ],
             [
                 'What is the main file?',
-                'It is the file that runs first in the secure enclave. It can call other files in your study. Select your main file before submitting.',
+                'It is the file that runs first in the secure enclave. It can call other files in your study. Select the main file before submitting.',
             ],
             [
                 'What is the main file template?',
-                `It is a template from ${DATA_PARTNER} that connects to their dataset. You’ll see it listed below, and it’s pre-loaded as your starting point when you click Launch IDE. Leave the fixed setup code unchanged, or your code will not work correctly. The rest is a working example with reference notes you can edit or replace with your own code.`,
+                `A template from ${DATA_PARTNER} that connects to their dataset. It is listed below and is preloaded as the starting point when clicking Launch IDE. Leave the fixed setup code unchanged, or the code will not work correctly. The rest is a working example with reference notes that can be edited or replaced.`,
             ],
             [
-                'Is my work saved if I close this tab or the IDE?',
-                'Yes. Your work is automatically saved here in your study’s workspace, so you can safely log out or close either the SI tab or IDE tab and pick up right where you left off.',
+                'Is work saved after closing this tab or the IDE?',
+                "Yes. All progress is automatically saved in the study's workspace, so it is safe to log out or close either the SafeInsights tab or IDE tab and pick up from the same point.",
             ],
             [
-                'What happens after I submit my code?',
-                `${DATA_PARTNER} will review your code before it runs in their secure enclave against real data. Once the analysis is complete, ${DATA_PARTNER} will review the outputs and share them with you. You will receive an email when your outputs are available.`,
+                'What happens after code is submitted?',
+                `${DATA_PARTNER} will review the code before it runs in their secure enclave against real data. Once the analysis is complete, ${DATA_PARTNER} will review and share the outputs. An email notification will be sent when the files are available.`,
             ],
         ]
 
@@ -555,13 +555,13 @@ describe('StudyCode component', () => {
             await userEvent.setup().click(faqControl())
 
             const faq = await screen.findByTestId('submit-code-faq')
-            expect(faq).toHaveTextContent('It is a template from Rice University that connects to their dataset.')
+            expect(faq).toHaveTextContent('A template from Rice University that connects to their dataset.')
             expect(faq).toHaveTextContent(
-                'Rice University will review your code before it runs in their secure enclave against real data. ' +
-                    'Once the analysis is complete, Rice University will review the outputs',
+                'Rice University will review the code before it runs in their secure enclave against real data. ' +
+                    'Once the analysis is complete, Rice University will review and share the outputs',
             )
             // The card words this one generically, so it must NOT pick up the partner name.
-            expect(faq).toHaveTextContent('It is an example dataset from a Data Partner that mirrors')
+            expect(faq).toHaveTextContent('A dataset from a Data Partner that mirrors')
         })
 
         it('announces the video duration as part of the accordion title', async () => {
@@ -650,7 +650,7 @@ describe('StudyCode component', () => {
 
             const section = screen.getByTestId('your-files-section')
             expect(section).toBeInTheDocument()
-            expect(screen.getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('your-files-divider')).toBeInTheDocument()
             expect(screen.getByTestId('proposal-section-header')).not.toContainElement(section)
         })
@@ -914,7 +914,7 @@ describe('StudyCode component', () => {
 
             const card = screen.getByTestId('your-files-section')
             expect(within(card).queryByRole('button', { name: /^upload files$/i })).not.toBeInTheDocument()
-            expect(within(card).getByRole('button', { name: 'Upload your existing files' })).toBeInTheDocument()
+            expect(within(card).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
 
         it('is enabled with the locking warning while nobody has claimed it', async () => {
@@ -1249,12 +1249,12 @@ describe('StudyCode component', () => {
             const section = screen.getByTestId('already-have-code')
             expect(section).toHaveTextContent('Already have code?')
             expect(section).toHaveTextContent(
-                /Download the template file from the table above\. Add your code, then edit and test it in the SafeInsights IDE against example data\./,
+                /Download the template file from the table above\. Add code, then edit and test it in the SafeInsights IDE against example data\./,
             )
             expect(section).toHaveTextContent(
-                '(Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
+                'Upload existing files when ready. (Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
             )
-            expect(within(section).getByRole('button', { name: 'Upload your existing files' })).toBeInTheDocument()
+            expect(within(section).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
 
         it('uploads a new file and reports it as a success', async () => {
@@ -1844,7 +1844,7 @@ describe('StudyCode component', () => {
             await renderWithTemplate({ baseline: 'pristine' })
             await waitFor(() => expect(screen.getByText('Template')).toBeInTheDocument())
 
-            const copy = () => screen.queryAllByText(/It is a template from Test Data Partner that connects to their/)
+            const copy = () => screen.queryAllByText(/A template from Test Data Partner that connects to their/)
             // One copy already on the page: the FAQ answer, whose panel stays mounted while
             // collapsed. Hovering the badge adds a second, which is the shared constant rendering
             // in both places rather than the wording being typed out twice.
