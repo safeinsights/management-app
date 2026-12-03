@@ -64,6 +64,7 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
             >
                 <ProposalForm
                     orgName={result.orgName}
+                    language={result.language}
                     members={memberOptions}
                     researcherName={result.researcherName}
                     researcherId={result.researcherId}

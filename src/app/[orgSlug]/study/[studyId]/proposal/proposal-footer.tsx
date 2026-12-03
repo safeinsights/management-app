@@ -112,7 +112,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
 
     return (
         <>
-            <Group mt="xs" justify="space-between" align="flex-start" w="100%">
+            <Group justify="space-between" align="flex-start" w="100%">
                 <PreviousStepButton
                     isVisible={hasPreviousStep}
                     isBusy={isBusy}

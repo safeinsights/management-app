@@ -60,6 +60,7 @@ export default async function StudyEditAndResubmitRoute(props: {
             <EditResubmitForm
                 header={<StudyPageHeader study={study} step={EDIT_PROPOSAL_STEP} />}
                 orgName={study.orgName}
+                language={study.language}
                 members={memberOptions}
                 researcherName={study.createdBy}
                 researcherId={study.researcherId}

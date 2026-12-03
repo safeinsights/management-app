@@ -38,6 +38,7 @@ const renderForm = (draft: EditResubmitDraftData, initialNote = '') =>
             <EditResubmitForm
                 header={null}
                 orgName={ORG_NAME}
+                language="R"
                 members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                 researcherName="Ada Lovelace"
                 researcherId="researcher-1"
