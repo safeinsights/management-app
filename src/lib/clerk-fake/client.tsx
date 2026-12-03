@@ -113,10 +113,12 @@ export function useSignIn() {
         // Reads fall through to the shared attempt; finalize needs this hook's router.
         const signIn = Object.create(fakeSignIn) as FakeSignIn & { finalize(): Promise<{ error: null }> }
         signIn.finalize = async () => {
-            if (fakeSignIn.createdSessionId && fakeSignIn.role) {
-                writeRoleCookieToDocument(fakeSignIn.role)
-                authChanged()
+            // Clerk throws here rather than returning an error.
+            if (!fakeSignIn.createdSessionId || !fakeSignIn.role) {
+                throw new Error('Cannot finalize sign-in without a created session.')
             }
+            writeRoleCookieToDocument(fakeSignIn.role)
+            authChanged()
             return { error: null }
         }
         return { signIn, errors: NO_SIGN_IN_ERRORS, fetchStatus: 'idle' as const }

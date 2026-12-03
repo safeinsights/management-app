@@ -46,11 +46,18 @@ const fail = async (code: string, message: string) => ({ error: new FakeClerkErr
 
 let attemptCount = 0
 
-const startAttempt = (identifier: string) => {
+const startAttempt = (identifier: string, role: FakeRole | null) => {
     fakeSignIn.id = `e2e-sign-in-${++attemptCount}`
     fakeSignIn.identifier = identifier
-    fakeSignIn.role = fixtureForEmail(identifier)?.role ?? null
+    fakeSignIn.role = role
     fakeSignIn.createdSessionId = null
+    fakeSignIn.firstFactorVerification = { status: null }
+}
+
+// Every fixture user has MFA enrolled, so a password or a reset always stops at the second factor.
+const needSecondFactor = () => {
+    fakeSignIn.status = 'needs_second_factor'
+    fakeSignIn.supportedSecondFactors = [{ strategy: 'phone_code', safeIdentifier: '+•• ••• ••42' }]
 }
 
 const complete = () => {
@@ -73,39 +80,53 @@ export const fakeSignIn: FakeSignIn = {
     firstFactorVerification: { status: null },
     role: null,
 
+    // Like Clerk, a rejected call leaves the previous attempt in place.
     async password({ identifier, password }) {
-        startAttempt(identifier)
         if (!password || password === 'wrong') {
             return fail('form_password_incorrect', 'Password is incorrect. Try again.')
         }
 
         // A non-fixture email has no role, so no second factor completes it, mirroring a new
         // Clerk account with no enrolled factors.
-        fakeSignIn.status = 'needs_second_factor'
-        fakeSignIn.supportedSecondFactors = [{ strategy: 'phone_code', safeIdentifier: '+•• ••• ••42' }]
+        startAttempt(identifier, fixtureForEmail(identifier)?.role ?? null)
+        needSecondFactor()
         return ok()
     },
 
     async create({ identifier }) {
-        startAttempt(identifier)
-        if (!fakeSignIn.role) return fail('form_identifier_not_found', "Couldn't find your account.")
+        const role = fixtureForEmail(identifier)?.role
+        if (!role) return fail('form_identifier_not_found', "Couldn't find your account.")
+        startAttempt(identifier, role)
         fakeSignIn.status = 'needs_first_factor'
         return ok()
     },
 
+    // Clerk takes the reset in order: send the code, verify it once, then submit the new password.
     resetPasswordEmailCode: {
         async sendCode() {
+            if (fakeSignIn.status !== 'needs_first_factor') {
+                return fail('sign_in_not_started', 'Start a sign-in before sending a reset code.')
+            }
             fakeSignIn.firstFactorVerification = { status: 'unverified' }
             return ok()
         },
         async verifyCode({ code }) {
+            if (fakeSignIn.firstFactorVerification.status === 'verified') {
+                return fail('verification_already_verified', 'This verification has already been verified.')
+            }
+            if (fakeSignIn.firstFactorVerification.status !== 'unverified') {
+                return fail('verification_missing', 'Send a reset code before verifying it.')
+            }
             if (code !== MFA_CODE) return fail('form_code_incorrect', 'Invalid code. Try again.')
             fakeSignIn.status = 'needs_new_password'
             fakeSignIn.firstFactorVerification = { status: 'verified' }
             return ok()
         },
         async submitPassword() {
-            complete()
+            if (fakeSignIn.status !== 'needs_new_password') {
+                return fail('verification_missing', 'Verify the reset code before setting a new password.')
+            }
+            needSecondFactor()
             return ok()
         },
     },
