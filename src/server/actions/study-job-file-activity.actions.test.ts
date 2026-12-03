@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
     actionResult,
+    captureStudyEvents,
     db,
     faker,
     insertTestBaselineJob,
@@ -24,9 +25,9 @@ const insertArchive = async (jobId: string, name = 'encrypted-logs.zip') =>
 
 const setup = async () => {
     const session = await mockSessionWithTestData({ orgType: 'enclave' })
-    const { job } = await insertTestStudyJobData({ org: session.org, jobStatus: 'JOB-ERRORED' })
+    const { study, job } = await insertTestStudyJobData({ org: session.org, jobStatus: 'JOB-ERRORED' })
     const archive = await insertArchive(job.id)
-    return { ...session, job, archive, orgSlug: session.org.slug }
+    return { ...session, study, job, archive, orgSlug: session.org.slug }
 }
 
 type SideUser = Awaited<ReturnType<typeof insertTestUser>>['user']
@@ -169,6 +170,75 @@ describe('recordJobFileActivityAction', () => {
         })
 
         expect(result).toEqual({ error: expect.objectContaining({ permission_denied: expect.any(String) }) })
+    })
+})
+
+describe('recordJobFileActivityAction study event', () => {
+    test('publishes one event with the job and the tab that acted, after recording the view', async () => {
+        const { study, job, archive, orgSlug } = await setup()
+        const capture = captureStudyEvents()
+
+        actionResult(
+            await recordJobFileActivityAction({
+                jobId: job.id,
+                orgSlug,
+                files: [{ studyJobFileId: archive.id, filePath: 'run.log' }],
+                action: 'VIEWED',
+                originTabId: 'tab-1',
+            }),
+        )
+
+        expect(capture.events).toEqual([
+            { studyId: study.id, jobId: job.id, change: 'job-file-activity', originTabId: 'tab-1' },
+        ])
+        const rows = await db
+            .selectFrom('studyJobFileActivity')
+            .select('id')
+            .where('studyJobFileId', '=', archive.id)
+            .execute()
+        expect(rows).toHaveLength(1)
+    })
+
+    test('publishes one event for a download of every file', async () => {
+        const { job, archive, orgSlug } = await setup()
+        const other = await insertArchive(job.id, 'other.zip')
+        const capture = captureStudyEvents()
+
+        actionResult(
+            await recordJobFileActivityAction({
+                jobId: job.id,
+                orgSlug,
+                files: [
+                    { studyJobFileId: archive.id, filePath: 'run.log' },
+                    { studyJobFileId: other.id, filePath: 'results.csv' },
+                ],
+                action: 'DOWNLOADED',
+            }),
+        )
+
+        expect(capture.events).toHaveLength(1)
+    })
+
+    test('publishes nothing when no file of the job was recorded', async () => {
+        const { job, org, orgSlug } = await setup()
+        const { job: otherJob } = await insertTestStudyJobData({ org, jobStatus: 'JOB-ERRORED' })
+        const foreignArchive = await insertArchive(otherJob.id, 'other.zip')
+        const capture = captureStudyEvents()
+
+        await viewRunLog(job.id, orgSlug, foreignArchive.id)
+
+        expect(capture.events).toEqual([])
+    })
+
+    // OTTER-783: the lab hears this channel too, so the event must not name the reviewer or their org.
+    test('leaves the actor and the org out of the event', async () => {
+        const { job, archive, orgSlug } = await setup()
+        const capture = captureStudyEvents()
+
+        await viewRunLog(job.id, orgSlug, archive.id)
+
+        expect(capture.events[0]).not.toHaveProperty('submittedBy')
+        expect(capture.events[0]).not.toHaveProperty('orgName')
     })
 })
 
