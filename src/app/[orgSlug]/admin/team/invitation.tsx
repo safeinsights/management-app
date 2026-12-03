@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useMutation, useQueryClient, zodResolver } from '@/common'
+import { useForm, useMutation, zodResolver } from '@/common'
 import { handleMutationErrorsWithForm } from '@/components/errors'
 import { AppModal } from '@/components/modals/app-modal'
 import { SuccessPanel } from '@/components/panel'
@@ -14,6 +14,7 @@ import { orgAdminInviteUserAction } from '@/server/actions/admin-users.actions'
 import { InviteUserFormValues, inviteUserSchema } from '@/schema/invite-user'
 import { PendingUsers } from './pending-invites'
 import { InviteFormView } from './invite-form-view'
+import { queryKeys } from '@/lib/query-keys'
 
 interface InviteFormProps {
     orgSlug: string
@@ -28,7 +29,6 @@ const InviteSuccess: FC<{ onContinue: () => void }> = ({ onContinue }) => {
 }
 
 const InviteForm: FC<{ orgSlug: string; onInvited: () => void }> = ({ orgSlug, onInvited }) => {
-    const queryClient = useQueryClient()
     const { isLoaded } = useSession()
 
     const studyProposalForm = useForm({
@@ -43,8 +43,8 @@ const InviteForm: FC<{ orgSlug: string; onInvited: () => void }> = ({ orgSlug, o
     const { mutate: inviteUser, isPending: isInviting } = useMutation({
         mutationFn: (invite: InviteUserFormValues) => orgAdminInviteUserAction({ invite, orgSlug }),
         onError: handleMutationErrorsWithForm(studyProposalForm),
+        invalidates: () => [queryKeys.orgPendingUsers(orgSlug)],
         onSuccess(data) {
-            queryClient.invalidateQueries({ queryKey: ['pendingUsers', orgSlug] })
             if (data?.alreadyInvited) {
                 showToast({
                     category: 'success',

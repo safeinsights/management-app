@@ -15,6 +15,7 @@ import {
     screen,
     userEvent,
     waitFor,
+    waitForPendingMutations,
     waitForPendingQueries,
     within,
     writeWorkspaceFiles,
@@ -34,7 +35,6 @@ vi.mock('@/server/aws', async () => {
     return {
         ...actual,
         storeS3File: vi.fn(),
-        triggerScanForStudyJob: vi.fn(),
         deleteFolderContents: vi.fn(),
         createSignedUploadUrl: vi.fn().mockResolvedValue('https://mock-s3-url.example.com'),
     }
@@ -187,6 +187,7 @@ describe('CodeUploadPage', () => {
         await waitFor(async () => {
             expect(await codeSubmittedCount(study.id)).toBe(1)
         })
+        await waitForPendingMutations()
 
         const updated = await db
             .selectFrom('study')

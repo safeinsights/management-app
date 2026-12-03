@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { generateAndStoreStudyReview } from '@/server/agents/review-agent/runner'
+import { runSemgrepScan, semgrepScanPayloadSchema } from '@/server/job-scan'
 import * as mailer from '@/server/mailer'
 import { runRulesetChange, semgrepRulesetChangePayloadSchema } from '@/server/semgrep-rulesets/change'
 
@@ -46,6 +47,9 @@ const jobs = {
     }),
     // No retry: the request record holds a failure, and its claim would stop a second delivery anyway.
     'semgrep-ruleset-change': defineJob({ payload: semgrepRulesetChangePayloadSchema, run: runRulesetChange }),
+    // A failure while storing the result records nothing and would leave the round pending for good.
+    // A second delivery is safe: it checks the round, reuses the log slot, and its transition is refused.
+    'semgrep-scan': defineJob({ payload: semgrepScanPayloadSchema, retry: true, run: runSemgrepScan }),
 }
 
 export type JobName = keyof typeof jobs

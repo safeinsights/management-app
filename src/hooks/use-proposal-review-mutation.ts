@@ -3,17 +3,18 @@
 import { useUser } from '@clerk/nextjs'
 import { usePathname, useRouter } from 'next/navigation'
 
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation } from '@/common'
 import { showToast } from '@/components/toast-notifications'
 import { captureException } from '@sentry/nextjs'
-import { pushDecided } from '@/lib/navigation'
 import { DECISION_NOTICES, type Decision } from '@/lib/review-decision'
+import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 import { type SubmissionEvent } from '@/hooks/use-submission-redirect-listener'
 import { useReviewFeedbackProvider } from '@/lib/realtime/review-feedback-provider-context'
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { actionResult } from '@/lib/utils'
+import { queryKeys } from '@/lib/query-keys'
 
 export type SubmitReviewArgs = { decision: Decision; feedback: string }
 
@@ -32,7 +33,6 @@ export function useProposalReviewMutation({
 }: UseProposalReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
-    const queryClient = useQueryClient()
     const { user } = useUser()
     // The editor's provider is authenticated since page mount, so the server's onStateless gate
     // passes; a private provider could still be mid-handshake and get dropped silently.
@@ -46,12 +46,12 @@ export function useProposalReviewMutation({
     } = useMutation({
         mutationFn: async (args: SubmitReviewArgs) =>
             actionResult(await submitProposalReviewAction({ orgSlug, studyId, reviewVersion, ...args })),
+        invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onError: (err) => {
             captureException(err)
             showToast(DECISION_NOTICES.failed)
         },
         onSuccess: (result) => {
-            queryClient.invalidateQueries({ queryKey: ['org-studies', orgSlug] })
             showToast(DECISION_NOTICES.submitted)
 
             const submittedByClerkId = user?.id

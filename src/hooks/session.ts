@@ -8,8 +8,7 @@ import { useUser } from '@clerk/nextjs'
 import { useQuery, useQueryClient } from '@/common'
 import { currentUserInfoAction } from '@/server/actions/user.actions'
 import { useSessionInfoUpdatedAt, useSessionInfo } from '@/components/layout/session-info-context'
-
-export const CURRENT_USER_INFO_KEY = ['currentUserInfo']
+import { queryKeys } from '@/lib/query-keys'
 
 type ClerkUser = ReturnType<typeof useUser>['user']
 
@@ -35,12 +34,12 @@ function useOrgListInfo(user: ClerkUser): UserInfo | null {
     const serverInfo = usableServerInfo(useSessionInfo(), user)
     const clerkUserId = user?.id
     const { data } = useQuery({
-        queryKey: [...CURRENT_USER_INFO_KEY, clerkUserId],
+        queryKey: queryKeys.currentUserInfo(clerkUserId),
         queryFn: fetchSignedInUserInfo,
         enabled: Boolean(clerkUserId),
         initialData: clerkUserId ? (serverInfo ?? undefined) : undefined,
         initialDataUpdatedAt: useSessionInfoUpdatedAt(),
-        // The member's own joins call useReloadOrgList. This picks up changes an admin makes, which
+        // The member's own joins invalidate it. This picks up changes an admin makes, which
         // the server enforces at the next request, about as soon as a new session token would.
         staleTime: 60_000,
         // Retry on focus or mount after an initial failure; the cache deduplicates notifications.
@@ -58,8 +57,8 @@ function useOrgListInfo(user: ClerkUser): UserInfo | null {
 export const useReloadOrgList = (): (() => Promise<void>) => {
     const queryClient = useQueryClient()
     return useCallback(async () => {
-        await queryClient.cancelQueries({ queryKey: CURRENT_USER_INFO_KEY })
-        await queryClient.invalidateQueries({ queryKey: CURRENT_USER_INFO_KEY })
+        await queryClient.cancelQueries({ queryKey: queryKeys.currentUserInfoAll() })
+        await queryClient.invalidateQueries({ queryKey: queryKeys.currentUserInfoAll() })
     }, [queryClient])
 }
 
