@@ -2,7 +2,7 @@ import { Avatar, Popover, UnstyledButton, VisuallyHidden } from '@mantine/core'
 import { CaretDownIcon, CaretUpIcon } from '@phosphor-icons/react/dist/ssr'
 import type { Route } from 'next'
 import Link from 'next/link'
-import type { FocusEvent, KeyboardEvent, ReactNode, RefObject } from 'react'
+import { useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { navIcon } from '../nav-icon'
 import styles from './top-nav.module.css'
 
@@ -87,6 +87,30 @@ const MenuSection: React.FC<{ items: AccountMenuItem[]; index: number }> = ({ it
     </>
 )
 
+// Mantine moves focus back to the trigger 10ms after any close. When Tab has already moved it past the
+// menu, that would pull it back, so this close skips the focus return.
+const useCloseOnFocusLeave = ({
+    onToggle,
+    onClose,
+    triggerRef,
+}: Pick<AccountMenuViewProps, 'onToggle' | 'onClose' | 'triggerRef'>) => {
+    const [returnFocus, setReturnFocus] = useState(true)
+
+    const toggle = () => {
+        setReturnFocus(true)
+        onToggle()
+    }
+
+    const closeWhenFocusLeaves = (event: FocusEvent<HTMLDivElement>) => {
+        const next = event.relatedTarget
+        if (next instanceof Node && (event.currentTarget.contains(next) || next === triggerRef.current)) return
+        setReturnFocus(next === null)
+        onClose()
+    }
+
+    return { returnFocus, toggle, closeWhenFocusLeaves }
+}
+
 // A popover of links and buttons, deliberately not an ARIA menu: Tab walks the items and leaves.
 export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
     opened,
@@ -97,11 +121,7 @@ export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
     initials,
     sections,
 }) => {
-    const closeWhenFocusLeaves = (event: FocusEvent<HTMLDivElement>) => {
-        const next = event.relatedTarget
-        if (next instanceof Node && (event.currentTarget.contains(next) || next === triggerRef.current)) return
-        onClose()
-    }
+    const { returnFocus, toggle, closeWhenFocusLeaves } = useCloseOnFocusLeave({ onToggle, onClose, triggerRef })
 
     // Mantine only handles Escape inside the dropdown, and focus stays on the trigger after a click.
     const closeOnEscape = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -120,7 +140,7 @@ export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
             hideDetached={false}
             middlewares={{ flip: false, shift: false }}
             trapFocus={false}
-            returnFocus
+            returnFocus={returnFocus}
             transitionProps={{ transition: 'pop-top-right', duration: MENU_TRANSITION_MS }}
             classNames={{ dropdown: styles.dropdown }}
         >
@@ -128,7 +148,7 @@ export const AccountMenuView: React.FC<AccountMenuViewProps> = ({
                 <UnstyledButton
                     ref={triggerRef}
                     className={styles.trigger}
-                    onClick={onToggle}
+                    onClick={toggle}
                     onKeyDown={closeOnEscape}
                     aria-expanded={opened}
                     aria-haspopup="dialog"

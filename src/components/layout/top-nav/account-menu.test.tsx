@@ -153,6 +153,8 @@ describe('AccountMenu', () => {
 
         screen.getByRole('button', { name: 'Log out' }).focus()
         await userEvent.tab()
+        // Outlast Mantine's 10ms focus-return timer, which would pull focus back to the trigger.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)))
 
         expect(screen.getByRole('button', { name: 'After the menu' })).toHaveFocus()
         expect(screen.getByRole('button', { name: /profile menu/ })).toHaveAttribute('aria-expanded', 'false')
