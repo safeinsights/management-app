@@ -218,9 +218,9 @@ test('Reviewer approves submitted code', async ({ browser, studyFeatures }) => {
     })
 })
 
-// Owns the outputs-available surface end to end (OTTER-668 + OTTER-676): decrypt, the
-// validation gate, and sharing the outputs through the confirmation modal. Seeds a
-// JOB-READY job, uploads an encrypted result via the debug script (no runner), then
+// Owns the outputs-available surface end to end (OTTER-668 + OTTER-676): a blank-key click
+// (OTTER-1059), decrypt, the validation gate, and sharing the outputs through the confirmation
+// modal. Seeds a JOB-READY job, uploads an encrypted result via the debug script (no runner), then
 // drives the UI, then ends on the researcher's side: sharing records FILES-APPROVED, which is
 // what surfaces the approved-results message on their study view.
 test('Successful results review', async ({ browser, studyFeatures }) => {
@@ -229,7 +229,9 @@ test('Successful results review', async ({ browser, studyFeatures }) => {
     study.uploadResults(jobId!)
 
     await withRole(browser, 'reviewer', async (page) => {
-        await study.reviewerDecryptsAvailableOutputs(page, studyTitle)
+        await study.reviewerOpensAvailableOutputs(page, studyTitle)
+        await study.reviewerClicksViewFilesWithBlankKey(page)
+        await study.reviewerDecryptsOpenOutputs(page)
         await study.reviewerPreviewsCsvOutput(page)
         await study.reviewerSeesValidationOnBlankSubmit(page)
         await study.reviewerSharesOutputs(page, 'Reviewed the outputs — no sensitive or restricted data present.')
