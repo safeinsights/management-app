@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+    act,
     faker,
     fireEvent,
     insertTestStudyJobData,
@@ -74,8 +75,10 @@ describe('DecryptAndViewOutputs', () => {
         await screen.findByRole('button', { name: 'View files' })
         const keyInput = within(screen.getByTestId('security-key-form')).getByRole('textbox')
 
-        keyInput.focus()
-        keyInput.blur()
+        act(() => {
+            keyInput.focus()
+            keyInput.blur()
+        })
 
         expect(screen.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
     })

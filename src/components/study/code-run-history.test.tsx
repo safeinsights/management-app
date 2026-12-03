@@ -1,4 +1,5 @@
 import {
+    act,
     db,
     describe,
     expect,
@@ -666,8 +667,10 @@ describe('CodeRunHistory expanded row', () => {
         expect(within(oldA).queryByText(/Invalid key/)).toBeNull()
         expect(keyInput(oldA)).not.toHaveAttribute('aria-invalid', 'true')
 
-        keyInput(oldA).focus()
-        keyInput(oldA).blur()
+        act(() => {
+            keyInput(oldA).focus()
+            keyInput(oldA).blur()
+        })
         expect(within(oldA).queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
     })
 

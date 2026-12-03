@@ -1,4 +1,5 @@
 import {
+    act,
     actionResult,
     describe,
     expect,
@@ -404,8 +405,10 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const { org, study, raw, job } = await setupShared(variant)
         const blurBlankKey = async () => {
             const keyInput = await screen.findByRole('textbox', { name: 'Security key' })
-            keyInput.focus()
-            keyInput.blur()
+            act(() => {
+                keyInput.focus()
+                keyInput.blur()
+            })
         }
         const { unmount } = await renderScreen(variant, study, raw, org.slug)
 

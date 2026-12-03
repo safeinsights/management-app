@@ -3,9 +3,10 @@ import { forwardRef } from 'react'
 
 import { ERROR_LINE_MIN_HEIGHT, InputError } from '@/components/errors'
 import { resizableTextareaProps } from '@/components/textarea-resize'
+import { INPUT_ERROR_OFFSET } from '@/theme'
 
-// The row Mantine adds under the input with an error: the theme's xs offset (inputVars) plus one line.
-const ERROR_ROW_HEIGHT = `calc(var(--mantine-spacing-xs) + ${ERROR_LINE_MIN_HEIGHT})`
+// The row Mantine adds under the input with an error: the theme's error offset plus one line.
+const ERROR_ROW_HEIGHT = `calc(${INPUT_ERROR_OFFSET} + ${ERROR_LINE_MIN_HEIGHT})`
 
 type SecurityKeyInputProps = Omit<TextareaProps, 'autoComplete' | 'aria-required' | 'aria-label'> & {
     /** Holds the error row open, so an error raised on blur cannot move the control under a click. */

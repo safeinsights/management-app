@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import {
+    act,
     createTestQueryClient,
     fireEvent,
     insertTestStudyJobData,
@@ -28,9 +29,7 @@ const clickView = () => {
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
 }
 
-const blurInput = () => {
-    screen.getByRole('textbox').blur()
-}
+const blurInput = () => act(() => screen.getByRole('textbox').blur())
 
 describe('SecurityKeyFields', () => {
     let org: Org
@@ -360,7 +359,7 @@ describe('SecurityKeyFields', () => {
             blurInput()
             expect(screen.queryByText(EMPTY_ERROR)).toBeNull()
 
-            screen.getByRole('textbox').focus()
+            act(() => screen.getByRole('textbox').focus())
             enterKey('   ')
             blurInput()
             expect(await screen.findByText(EMPTY_ERROR)).toBeInTheDocument()

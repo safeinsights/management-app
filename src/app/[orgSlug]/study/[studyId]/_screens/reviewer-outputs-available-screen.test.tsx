@@ -5,6 +5,7 @@ import { ModalsProvider } from '@mantine/modals'
 import dayjs from 'dayjs'
 import { OUTPUTS_FEEDBACK_MAX_CHARACTERS } from '@/lib/outputs-review'
 import {
+    act,
     actionResult,
     createTestQueryClient,
     fireEvent,
@@ -160,8 +161,10 @@ describe('ReviewerOutputsAvailableScreen before decryption', () => {
         await view.findByRole('button', { name: 'View files' })
         const keyInput = view.getByRole('textbox')
 
-        keyInput.focus()
-        keyInput.blur()
+        act(() => {
+            keyInput.focus()
+            keyInput.blur()
+        })
         expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
 
         fireEvent.change(keyInput, { target: { value: 'k' } })

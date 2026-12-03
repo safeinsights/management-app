@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Route } from 'next'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+    act,
     fireEvent,
     insertTestStudyJobData,
     mockSessionWithTestData,
@@ -200,8 +201,10 @@ describe('SharedOutputsPanel', () => {
             const view = within(container)
             await view.findByRole('button', { name: 'View files' })
 
-            view.getByRole('textbox').focus()
-            view.getByRole('textbox').blur()
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
             expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
 
             fireEvent.change(view.getByRole('textbox'), { target: { value: 'k' } })
@@ -213,8 +216,10 @@ describe('SharedOutputsPanel', () => {
             const view = within(container)
             await view.findByRole('button', { name: 'View files' })
 
-            view.getByRole('textbox').focus()
-            view.getByRole('textbox').blur()
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
 
             expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
         })
