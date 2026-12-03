@@ -8,7 +8,7 @@ import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
-import { DatasetMultiSelect } from '@/components/dataset-multi-select'
+import { DatasetMultiSelect, useDatasetsLoadError } from '@/components/dataset-multi-select'
 import {
     SaveStatusAnnouncer,
     SaveStatusIndicator,
@@ -17,6 +17,7 @@ import {
 } from '@/components/save-status'
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
 import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
+import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
 import { ExternalLinks } from '@/lib/routes'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
@@ -46,14 +47,25 @@ interface ProposalFieldsSectionProps {
     isDraftCreator?: boolean
 }
 
-function useDatasetsHandlers(form: UseFormReturnType<ProposalFormValues>, yjsForm: ReturnType<typeof useYjsFormMap>) {
+function useDatasetsField(
+    form: UseFormReturnType<ProposalFormValues>,
+    yjsForm: ReturnType<typeof useYjsFormMap>,
+    enclaveOrgSlug?: string,
+) {
     const onChange = (datasets: string[]) => {
         form.setFieldValue('datasets', datasets)
         yjsForm.pushField('datasets', datasets)
     }
     const onBlur = () => form.validateField('datasets')
 
-    return { onChange, onBlur }
+    // The saved selection lives in the live draft, which syncs after the page's own data; until
+    // then the form holds an older value (OTTER-1066). Single-user editing has no live draft.
+    const singleUserEditing = useSingleUserEditing()
+    const isAwaitingSavedValue = !singleUserEditing && !yjsForm.isSynced
+
+    const loadError = useDatasetsLoadError(enclaveOrgSlug)
+
+    return { onChange, onBlur, isAwaitingSavedValue, error: loadError ?? form.errors.datasets }
 }
 
 interface DatasetsOfInterestFieldProps {
@@ -71,7 +83,7 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     enclaveOrgSlug,
     saveStatus,
 }) => {
-    const { onChange, onBlur } = useDatasetsHandlers(form, yjsForm)
+    const { onChange, onBlur, isAwaitingSavedValue, error } = useDatasetsField(form, yjsForm, enclaveOrgSlug)
 
     return (
         <FormField
@@ -79,7 +91,7 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
             label="Dataset(s) of interest"
             required
             description={datasetsDescription(orgName)}
-            error={form.errors.datasets}
+            error={error}
             validatesOnBlur
         >
             <Group align="center" gap="xxl">
@@ -90,9 +102,10 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
                         value={form.values.datasets}
                         onChange={onChange}
                         onBlur={onBlur}
-                        error={form.errors.datasets}
+                        error={error}
                         suppressOwnError
                         required
+                        isAwaitingValue={isAwaitingSavedValue}
                         orgSlug={enclaveOrgSlug}
                         // The card removes placeholder text from every input.
                         placeholder=""
