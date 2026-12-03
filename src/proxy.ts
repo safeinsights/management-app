@@ -39,7 +39,16 @@ const ANON_ROUTES: Array<string> = [
 // before the auth check keeps them from becoming signin redirects. /dl serves user files of any name.
 const PROBE_EXTENSION_RE = /\.(?:sql|bak|old|swp|tar|tgz|gz|rar|7z|php\d?|aspx?|jsp|cgi)$/i
 
-export function isScannerProbe(pathname: string): boolean {
+function decodePath(pathname: string): string {
+    try {
+        return decodeURIComponent(pathname)
+    } catch {
+        return pathname
+    }
+}
+
+export function isScannerProbe(rawPathname: string): boolean {
+    const pathname = decodePath(rawPathname)
     if (pathname.startsWith('/dl/')) return false
     const hasDotSegment = pathname.split('/').some((seg) => seg.startsWith('.') && seg !== '.well-known')
     return hasDotSegment || PROBE_EXTENSION_RE.test(pathname)

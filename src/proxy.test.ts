@@ -69,29 +69,35 @@ describe('proxy scanner probes', () => {
         ;(createRouteMatcher as unknown as Mock).mockReturnValue(() => false)
     })
 
-    it.each(['/.env', '/.git/HEAD', '/app/.svn/entries', '/backup.sql', '/site.tar.gz', '/wp-login.php'])(
-        'returns 404 for %s without checking auth',
-        async (path) => {
-            const { proxy } = await import('./proxy')
-            const auth = vi.fn()
+    it.each([
+        '/.env',
+        '/.git/HEAD',
+        '/app/.svn/entries',
+        '/backup.sql',
+        '/site.tar.gz',
+        '/wp-login.php',
+        '/%2Eenv',
+        '/backup%2Esql',
+    ])('returns 404 for %s without checking auth', async (path) => {
+        const { proxy } = await import('./proxy')
+        const auth = vi.fn()
 
-            const res = await (proxy as unknown as ProxyHandler)(
-                auth as Mock,
-                new NextRequest(`https://app.test${path}`),
-            )
+        const res = await (proxy as unknown as ProxyHandler)(auth as Mock, new NextRequest(`https://app.test${path}`))
 
-            expect(res.status).toBe(404)
-            expect(auth).not.toHaveBeenCalled()
-        },
-    )
+        expect(res.status).toBe(404)
+        expect(auth).not.toHaveBeenCalled()
+    })
 
-    it.each(['/dashboard', '/.well-known/security.txt', '/dl/results/1/output.sql', '/dl/study-code/1/.Rprofile'])(
-        'does not treat %s as a probe',
-        async (path) => {
-            const { isScannerProbe } = await import('./proxy')
-            expect(isScannerProbe(path)).toBe(false)
-        },
-    )
+    it.each([
+        '/dashboard',
+        '/.well-known/security.txt',
+        '/dl/results/1/output.sql',
+        '/dl/study-code/1/.Rprofile',
+        '/bad%E0%A4%A',
+    ])('does not treat %s as a probe', async (path) => {
+        const { isScannerProbe } = await import('./proxy')
+        expect(isScannerProbe(path)).toBe(false)
+    })
 })
 
 describe('proxy redirect_url sanitization', () => {
