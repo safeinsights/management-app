@@ -3,7 +3,6 @@
 import { FC } from 'react'
 import { type UseFormReturnType } from '@mantine/form'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
-import type { NavAction } from '@/lib/study-screen'
 import { ProposalFooter } from '@/app/[orgSlug]/study/[studyId]/proposal/proposal-footer'
 import { invalidProposalFieldIds } from '@/app/[orgSlug]/study/[studyId]/proposal/use-proposal-submit-attempt'
 import { ORDERED_FIELD_IDS } from '@/app/[orgSlug]/study/[studyId]/proposal/field-ids'
@@ -31,20 +30,18 @@ interface EditResubmitFooterProps {
     orgName: string
     /** The persisted `study.title`, which this page reads for the reviewer preview but no longer edits. */
     studyTitle?: string | null
-    previousStep: NavAction
 }
 
 // Edit proposal's footer: the shared ProposalFooter wired to the edit-and-resubmit context, which
-// adds the resubmission note to validation and to the flush before leaving (OTTER-762).
+// adds the resubmission note to validation.
 export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
     researcherName,
     researcherId,
     enclaveOrgSlug,
     orgName,
     studyTitle,
-    previousStep,
 }) => {
-    const { studyId, form, noteForm, flushNote, resubmit, isSubmitting, isSavingNote } = useEditResubmit()
+    const { studyId, form, noteForm, resubmit, isSubmitting } = useEditResubmit()
     const validate = () => invalidResubmitFieldIds(form, noteForm)
 
     return (
@@ -61,9 +58,6 @@ export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
             isSubmitting={isSubmitting}
             validate={validate}
             orderedFieldIds={RESUBMIT_ORDERED_FIELD_IDS}
-            flushBeforeLeave={flushNote}
-            isFlushing={isSavingNote}
-            previousHref={previousStep.href}
         />
     )
 }

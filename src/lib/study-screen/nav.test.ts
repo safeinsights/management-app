@@ -11,8 +11,6 @@ import {
     resolveStepNav,
     codeSubmissionNav,
     codeResubmissionNav,
-    editProposalPreviousStep,
-    setupStepNav,
     type NavCtx,
     type StepNav,
 } from './nav'
@@ -119,35 +117,32 @@ describe('resolveStepNav — spec pattern invariants', () => {
 describe('resolveStepNav — proposal phase', () => {
     const submitted = { isDraft: false } as const
 
-    it('anchors "Previous step" to the read-only Step 1 record', () => {
-        const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'APPROVED' }), ctx)
-        expect(nav.back).toMatchObject({ label: 'Previous step', variant: 'subtle', href: `${base}/edit` })
-    })
-
-    it('under review: the Data Partner holds the next move, so the exit is elevated', () => {
+    it('under review: the Data Partner holds the next move, so the exit is the only action', () => {
         const nav = resolveStepNav('study-overview', state({ ...submitted, status: 'PENDING-REVIEW' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Back to my studies'])
-        expect(nav.back?.href).toBe(`${base}/edit`)
+        expect(labels(nav)).toEqual([undefined, undefined, 'Back to my studies'])
     })
 
     it('approved, no code yet: "Next step" opens Step 3', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'APPROVED' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Next step'])
+        expect(labels(nav)).toEqual([undefined, undefined, 'Next step'])
         expect(nav.forward?.href).toBe(`${base}/code`)
     })
 
-    it('revision requested: "Edit proposal" is the solid action', () => {
+    it('revision requested: "Edit proposal" is the only action', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'CHANGE-REQUESTED' }), ctx)
-        expect(nav.forward).toMatchObject({
-            label: 'Edit proposal',
-            variant: 'solid',
-            href: `${base}/edit-and-resubmit`,
+        expect(nav).toEqual({
+            forward: {
+                label: 'Edit proposal',
+                variant: 'solid',
+                href: `${base}/edit-and-resubmit`,
+                testId: 'cta-edit-proposal',
+            },
         })
     })
 
-    it('declined is terminal, so the exit is the action', () => {
+    it('declined is terminal, so the exit is the only action', () => {
         const nav = resolveStepNav('proposal-feedback', state({ ...submitted, status: 'REJECTED' }), ctx)
-        expect(labels(nav)).toEqual(['Previous step', undefined, 'Back to my studies'])
+        expect(labels(nav)).toEqual([undefined, undefined, 'Back to my studies'])
     })
 
     // Submitting code and code decisions rewrite study.status; a submitted job means the proposal
@@ -160,7 +155,7 @@ describe('resolveStepNav — proposal phase', () => {
                 state({ ...submitted, status, hasSubmittedCode: true }),
                 ctx,
             )
-            expect(labels(nav)).toEqual(['Previous step', undefined, 'Next step'])
+            expect(labels(nav)).toEqual([undefined, undefined, 'Next step'])
             expect(nav.forward?.href).toBe(`${base}/view/code`)
         },
     )
@@ -204,12 +199,6 @@ describe('resolveStepNav — proposal phase', () => {
         const s = state({ ...submitted, status: 'APPROVED', hasSubmittedCode: true, codeDecision: 'CODE-APPROVED' })
         const nav = resolveStepNav('proposal-feedback', s, { ...ctx, from: 'edit-code' })
         expect(nav.forward?.href).toBe(`${base}/view/code`)
-    })
-
-    it('ignores an Edit proposal origin: only Step 1 returns to Edit proposal', () => {
-        const s = state({ ...submitted, status: 'CHANGE-REQUESTED' })
-        const nav = resolveStepNav('proposal-feedback', s, { ...ctx, from: 'edit-proposal' })
-        expect(nav.forward?.href).toBe(`${base}/edit-and-resubmit`)
     })
 })
 
@@ -341,44 +330,6 @@ describe('codeResubmissionNav', () => {
 
     it('never adds a solid action: Resubmit is form-owned', () => {
         expect(solids(codeResubmissionNav(state({ ...decided, resultsApproved: true }), ctx))).toBe(0)
-    })
-})
-
-// Edit proposal's footer follows this; setupStepNav reads the origin back on Step 1 (OTTER-673).
-describe('editProposalPreviousStep', () => {
-    it('steps back to Step 1 and names Edit proposal as the origin', () => {
-        expect(editProposalPreviousStep(ctx)).toEqual({
-            label: 'Previous step',
-            href: `${base}/edit?from=edit-proposal`,
-            variant: 'subtle',
-            testId: 'cta-previous-step',
-        })
-    })
-})
-
-// /edit resolves its own nav as a form route; a submitted study's only action is "Next step" (OTTER-673).
-describe('setupStepNav', () => {
-    it('returns to Edit proposal when the step back came from it', () => {
-        expect(setupStepNav('CHANGE-REQUESTED', { ...ctx, from: 'edit-proposal' })).toEqual({
-            forward: {
-                label: 'Next step',
-                href: `${base}/edit-and-resubmit`,
-                variant: 'solid',
-                testId: 'cta-next-step',
-            },
-        })
-    })
-
-    it.each([
-        ['without an origin', 'CHANGE-REQUESTED', undefined],
-        ['once the proposal is decided', 'APPROVED', 'edit-proposal'],
-        ['for an Edit code origin', 'CHANGE-REQUESTED', 'edit-code'],
-    ] as const)('steps forward to the proposal status %s', (_label, status, from) => {
-        expect(setupStepNav(status, { ...ctx, from }).forward?.href).toBe(`${base}/submitted`)
-    })
-
-    it('gives a draft no action, since its CTA saves and continues', () => {
-        expect(setupStepNav('DRAFT', { ...ctx, from: 'edit-proposal' })).toEqual({})
     })
 })
 
