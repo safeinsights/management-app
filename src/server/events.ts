@@ -187,6 +187,10 @@ export const onStudyReviewRequested = (payload: JobPayload<'study-review'>) =>
 export const onSemgrepRulesetChangeRequested = (payload: JobPayload<'semgrep-ruleset-change'>) =>
     startJob({ job: 'semgrep-ruleset-change', payload })
 
+// Sent once the submission commits, so the worker finds the round it is asked to scan.
+export const onSemgrepScanRequested = (payload: JobPayload<'semgrep-scan'>) =>
+    onCommit(() => reported(() => startJob({ job: 'semgrep-scan', payload })))
+
 // Queued on the commit path, never from after(): once the response is sent a Lambda freezes, so a
 // send scheduled there waits for the instance's next request or is lost (OTTER-855). Outside a
 // transaction the caller awaits it, so the message is out before the route answers.

@@ -20,6 +20,8 @@ overrides:
     '@smithy/core': 3.24.3
     '@smithy/types': 4.14.2
     '@types/react': 19.2.14
+    # cross-spawn <7.1.0: CVE-2026-137199 (command injection on Windows batch files), via eslint and ladle.
+    cross-spawn: ^7.1.0
     esbuild: ^0.28.1
     form-data: ^4.0.6
     # follow-redirects <1.16.1: CVE-2026-111755 and CVE-2026-111756 (header handling on redirects), via
@@ -29,17 +31,19 @@ overrides:
     # fast-xml-parser <=5.11.2: GHSA-474x-hrwr-fgx4 (quadratic CPU on unterminated stop-node tags), via @aws-sdk.
     fast-xml-parser: ^5.11.3
     # glob <14.0.2: CVE-2026-118773 (abort does not stop traversal), via @sentry and test-exclude.
-    glob: ^14.0.2
-    # minimatch <11.0.1: CVE-2026-118764 (DoS expanding **/.. segments).
-    minimatch: ^11.0.1
-    # picomatch: newest release. CVE-2026-112366 is still open in it, see .trivyignore.yaml.
+    # Then GHSA-qxr8-q827-836c against 14.0.5: `ignore` patterns skip the braceExpandMax limit.
+    glob: ^14.0.6
+    # minimatch <11.0.7: CVE-2026-140008 (quadratic compile time for long wildcard patterns).
+    minimatch: ^11.0.7
+    # picomatch: newest release.
     picomatch: ^4.0.7
     # postcss <8.5.23: GHSA-r28c-9q8g-f849 (path traversal via sourceMappingURL auto-loading), then
     # GHSA-fxqj-rqcc-2cmp, an incomplete fix of the follow-up GHSA-6g55-p6wh-862q: an
     # attacker-controlled sourceMappingURL still reads arbitrary .map files when `from` is unset.
     postcss: ^8.5.23
     vite: ^8.3.4
-    ws: ^8.21.0
+    # ws <8.23.0: CVE-2026-140009 (memory exhaustion DoS via unbounded automatic pong responses).
+    ws: ^8.23.0
     # js-yaml <4.3.2: CVE-2026-59869, then CVE-2026-59870 (GHSA-5p4m-2wfm-xmqj) against 4.3.0, now
     # CVE-2026-84375 against 4.3.1 — DoS resolving YAML anchors. Range widened past the version the
     # earlier pin landed on. Bounded to <5 to avoid a surprise major bump.

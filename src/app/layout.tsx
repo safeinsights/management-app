@@ -16,9 +16,8 @@ import '@mantine/notifications/styles.layer.css'
 
 import { Providers } from '@/components/layout/providers'
 import { env, getConfigValue, SINGLE_USER_EDITING } from '@/server/config'
-import { Suspense, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { PiSymbol } from '../components/pi-symbol'
-import { GlobalLoading } from '@/components/layout/global-loading'
 import { HydrationMarker } from '@/components/layout/hydration-marker'
 import { RouteFocusManager } from '@/components/layout/route-focus-manager'
 import { connection } from 'next/server'
@@ -60,10 +59,10 @@ export default async function RootLayout({
                     userInfo={userInfo}
                     userInfoUpdatedAt={updatedAt}
                 >
-                    <Suspense fallback={<GlobalLoading />}>
-                        {children}
-                        <HydrationMarker />
-                    </Suspense>
+                    {/* No Suspense around the page: once a fallback streams, the response is committed
+                        and redirect() can only answer with a timed <meta refresh> (OTTER-987). */}
+                    {children}
+                    <HydrationMarker />
                     <RouteFocusManager />
                     <PiSymbol />
                 </Providers>
