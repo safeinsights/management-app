@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@/tests/unit.helpers'
+import { clerkApiResponseError, describe, expect, it } from '@/tests/unit.helpers'
 import { throwOnClerkError } from './logic'
 
 describe('throwOnClerkError', () => {
@@ -7,7 +7,7 @@ describe('throwOnClerkError', () => {
     })
 
     it('rejects with the returned error object unchanged', async () => {
-        const error = { errors: [{ code: 'form_code_incorrect', message: 'Incorrect code' }] }
+        const error = clerkApiResponseError('form_code_incorrect')
 
         await expect(throwOnClerkError(Promise.resolve({ error }))).rejects.toBe(error)
     })

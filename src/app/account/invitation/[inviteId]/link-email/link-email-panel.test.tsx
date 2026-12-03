@@ -1,6 +1,7 @@
 import {
     act,
     advanceTimers,
+    clerkApiResponseError,
     createTestQueryClient,
     db,
     fakeTimeouts,
@@ -44,8 +45,6 @@ const fakeAddress = (emailAddress: string, status = 'unverified'): FakeAddress =
     address.reload.mockResolvedValue(address)
     return address
 }
-
-const clerkApiError = (code: string) => ({ errors: [{ code, message: code, longMessage: code }] })
 
 // Clerk is auto-mocked globally, so every export is a bare spy; these give the two this screen uses
 // the shapes the real SDK returns.
@@ -197,7 +196,7 @@ describe('invite email linking screen', () => {
     it('shows the generic failure when Clerk refuses the address, and skipping still lands on the dashboard', async () => {
         const { user, invitingOrg, invite } = await setupClaimedInvite()
         const { createEmailAddress } = mockClerkUser(user.email!, [])
-        createEmailAddress.mockRejectedValue(clerkApiError('form_identifier_exists'))
+        createEmailAddress.mockRejectedValue(clerkApiResponseError('form_identifier_exists'))
 
         renderPage(invite.id)
 
@@ -247,7 +246,7 @@ describe('invite email linking screen', () => {
     it('reports a wrong code without leaving the screen', async () => {
         const { user, invitedEmail, invite } = await setupClaimedInvite()
         const address = fakeAddress(invitedEmail)
-        address.attemptVerification.mockRejectedValue(clerkApiError('form_code_incorrect'))
+        address.attemptVerification.mockRejectedValue(clerkApiResponseError('form_code_incorrect'))
         const { createEmailAddress } = mockClerkUser(user.email!, [])
         createEmailAddress.mockResolvedValue(address)
 
@@ -286,7 +285,7 @@ describe('invite email linking screen', () => {
         renderPage(invite.id)
 
         await userEvent.type(await screen.findByLabelText('Digit 1 of 6'), '424242')
-        address.prepareVerification.mockRejectedValue(clerkApiError('too_many_requests'))
+        address.prepareVerification.mockRejectedValue(clerkApiResponseError('too_many_requests'))
         vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000)
         await userEvent.click(screen.getByRole('button', { name: /resend code/i }))
 

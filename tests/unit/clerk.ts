@@ -258,6 +258,10 @@ export const advancesSignIn = (signIn: MockSignIn, status: string, sessionId = '
         return { error: null }
     })
 
+export const clerkApiResponseError = (code: string, message = code, longMessage?: string) => ({
+    errors: [{ code, message, longMessage }],
+})
+
 export const clerkApiError = (code: string, message = code, longMessage?: string) => ({
-    error: { errors: [{ code, message, longMessage }] },
+    error: clerkApiResponseError(code, message, longMessage),
 })
