@@ -117,24 +117,31 @@ describe('StudyEventsProvider', () => {
         expect(received).toEqual([{ type: 'study-changed', studyId, jobId, change: 'job-file-activity' }])
     })
 
+    // The file activity refetch runs after a cancel resolves. A later event from another tab takes the
+    // same path, so once its one refetch lands, the event under test has had its chance to fetch too.
+    const settleFileActivity = async (fetches: { study: number; job: number }) => {
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity' }))
+        await waitFor(() => expect(fetches).toEqual({ study: 1, job: 2 }))
+    }
+
     it('leaves its own file activity event alone', async () => {
         const { result, fetches, received } = await mountConnected()
 
         act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity', originTabId: result.current }))
+        await settleFileActivity(fetches)
 
-        expect(received).toHaveLength(1)
+        expect(received).toHaveLength(2)
         expect(routerRefresh()).not.toHaveBeenCalled()
-        expect(fetches).toEqual({ study: 1, job: 1 })
     })
 
     it('ignores a file activity event for another job', async () => {
         const { fetches, received } = await mountConnected()
 
         act(() => emitStudyEvent({ studyId, jobId: faker.string.uuid(), change: 'job-file-activity' }))
+        await settleFileActivity(fetches)
 
-        expect(received).toHaveLength(1)
+        expect(received).toHaveLength(2)
         expect(routerRefresh()).not.toHaveBeenCalled()
-        expect(fetches).toEqual({ study: 1, job: 1 })
     })
 
     it('reads the file activity again when the event arrives during its first load', async () => {
