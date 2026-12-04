@@ -1,6 +1,7 @@
 import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { InvokeCommand, LambdaClient, type InvokeCommandOutput } from '@aws-sdk/client-lambda'
 import { mockClient } from 'aws-sdk-client-mock'
+import { createVersion, writePointer } from '@/server/semgrep-rulesets/store'
 import { onTestFinished, vi } from 'vitest'
 import type { GateResponse, RulesetEnv, TestRequest, TestResponse } from '../services/semgrep-runner/protocol'
 
@@ -140,4 +141,25 @@ export function stubTestRunner(
     })
     onTestFinished(() => lambda.restore())
     return lambda
+}
+
+// v1 "first rules" published and v2 "second rules" a draft, in the dev environment.
+export async function seedPublishedRuleset() {
+    const author = { userId: null, name: 'Seed Admin' }
+    const files = [{ path: 'rules/secrets.yaml', content: 'rules: []' }]
+    await createVersion({ env: 'dev', files, changeNote: 'first rules', author, source: null })
+    await createVersion({ env: 'dev', files, changeNote: 'second rules', author, source: null })
+    await writePointer(
+        'dev',
+        {
+            schemaVersion: 1,
+            version: 'v1',
+            publishedAt: new Date().toISOString(),
+            publishedBy: author,
+            kind: 'publish',
+            previousVersion: null,
+            requestId: crypto.randomUUID(),
+        },
+        null,
+    )
 }

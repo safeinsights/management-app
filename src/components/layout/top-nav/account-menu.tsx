@@ -12,6 +12,7 @@ import {
     FileTextIcon,
     GearSixIcon,
     LockIcon,
+    ShieldCheckIcon,
     SignOutIcon,
     SlidersIcon,
     UserIcon,
@@ -59,6 +60,7 @@ const buildSections = ({
         ? [
               link('Orgs & Context', navIcon(SlidersIcon), Routes.adminSafeinsights),
               link('SafeInsights legal', navIcon(BooksIcon), Routes.adminSafeinsightsLegal),
+              link('Semgrep rules', navIcon(ShieldCheckIcon), Routes.adminSafeinsightsSemgrepRules),
           ]
         : []
 

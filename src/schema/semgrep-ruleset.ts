@@ -35,3 +35,8 @@ export const runSemgrepRulesTestSchema = z
         ({ scratchFiles }) => new Set(scratchFiles.map((file) => file.name)).size === scratchFiles.length,
         'duplicate test file names',
     )
+
+export const semgrepRulesetQueryKeys = {
+    versions: () => ['semgrepRuleset', 'versions'] as const,
+    version: (version: string) => ['semgrepRuleset', 'version', version] as const,
+}
