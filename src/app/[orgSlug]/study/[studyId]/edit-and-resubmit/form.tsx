@@ -3,6 +3,7 @@
 import { FC, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
+import type { Language } from '@/database/types'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
@@ -23,6 +24,7 @@ const RESUBMIT_EDITABLE_STATUSES = ['CHANGE-REQUESTED'] as const
 interface EditResubmitFormProps {
     header: ReactNode
     orgName: string
+    language: Language
     members: MemberOption[]
     researcherName: string
     researcherId: string
@@ -39,6 +41,7 @@ interface EditResubmitFormProps {
 export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     header,
     orgName,
+    language,
     members,
     researcherName,
     researcherId,
@@ -69,6 +72,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     websocketProvider={websocketProvider}
                     step={EDIT_PROPOSAL_STEP}
                     orgName={orgName}
+                    language={language}
                     members={members}
                     researcherName={researcherName}
                     enclaveOrgSlug={enclaveOrgSlug}
