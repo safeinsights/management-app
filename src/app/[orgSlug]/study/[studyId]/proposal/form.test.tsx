@@ -1,5 +1,18 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import { HocuspocusProvider } from '@hocuspocus/provider'
+import {
+    act,
+    BLANK_UUID,
+    describe,
+    expect,
+    it,
+    renderWithProviders,
+    screen,
+    userEvent,
+    waitFor,
+    within,
+} from '@/tests/unit.helpers'
 import { ProposalProvider, type ProposalDraftData } from '@/contexts/proposal'
+import { proposalFieldsDocName } from '@/lib/collaboration-documents'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { ProposalForm } from './form'
 import { PI_SELECT_ID, textFieldInputId } from './field-ids'
@@ -29,6 +42,20 @@ const renderForm = (data: ProposalDraftData = draftData, props: Partial<Paramete
             />
         </ProposalProvider>,
     )
+
+type FakeProvider = { configuration: { name?: string }; isSynced: boolean; __emit: (event: string) => void }
+
+// The datasets field stays disabled until the live draft syncs (OTTER-1066). `__instances` comes
+// from the global `@hocuspocus/provider` fake in tests/vitest.setup.ts.
+const syncFieldsDoc = async (container: HTMLElement) => {
+    const providers = (HocuspocusProvider as unknown as { __instances: FakeProvider[] }).__instances
+    const provider = providers.find((instance) => instance.configuration.name === proposalFieldsDocName(STUDY_ID))
+    act(() => {
+        provider!.isSynced = true
+        provider!.__emit('synced')
+    })
+    await waitFor(() => expect(container.querySelector('input#datasets')).not.toBeDisabled())
+}
 
 describe('ProposalForm study title removal (OTTER-690)', () => {
     it('does not render a Study title field', () => {
@@ -204,7 +231,8 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
 
     it('moves focus to the first flagged field in page order', async () => {
         const user = userEvent.setup()
-        renderForm(emptyDraft)
+        const { container } = renderForm(emptyDraft)
+        await syncFieldsDoc(container)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
