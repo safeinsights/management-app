@@ -421,7 +421,8 @@ export const theme = createTheme({
             vars: buttonVars,
         },
         Modal: Modal.extend({
-            defaultProps: { padding: 'xxl' },
+            // Mantine's CloseButton ships with no accessible name.
+            defaultProps: { padding: 'xxl', closeButtonProps: { 'aria-label': 'Close' } },
             styles: modalStyles,
         }),
         // Figma pads accordion content 24/16; Mantine's content box is only reachable through styles.
@@ -451,8 +452,7 @@ export const theme = createTheme({
         }),
         Notification: Notification.extend({
             // Mantine's CloseButton ships no accessible name and its icon has no <title>, so every
-            // toast would otherwise present an unlabelled dismiss control. Matches how the modals in
-            // this repo already label theirs.
+            // toast would otherwise present an unlabelled dismiss control. Matches the Modal default.
             defaultProps: { closeButtonProps: { 'aria-label': 'Close' } },
             styles: {
                 root: {
