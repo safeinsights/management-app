@@ -17,10 +17,14 @@ const screenFiles = (dir: string): string[] =>
 // `generateMetadata` covers the 'use server' pages, which may export nothing but async functions.
 // Each match is bounded to its own export, so a `title:` prop elsewhere in the file cannot stand in.
 const METADATA_EXPORT = /^export const metadata\b.*$|^export async function generateMetadata\b[\s\S]*?^\}/m
-const TITLE = /title:\s*'([^']+)'/
+// A step constant's `heading` is typed `string`, so it counts as a title as much as a quoted one does.
+const TITLE = /title:\s*(?:'([^']+)'|([A-Z_]+_STEP\.heading)\b)/
 
-const declaredTitle = (file: string): string | undefined =>
-    existsSync(file) ? readFileSync(file, 'utf8').match(METADATA_EXPORT)?.[0].match(TITLE)?.[1] : undefined
+const declaredTitle = (file: string): string | undefined => {
+    if (!existsSync(file)) return undefined
+    const title = readFileSync(file, 'utf8').match(METADATA_EXPORT)?.[0].match(TITLE)
+    return title?.[1] ?? title?.[2]
+}
 
 // A client page cannot export metadata, so its title sits in a layout beside it.
 const titleFor = (page: string) => declaredTitle(page) ?? declaredTitle(join(dirname(page), 'layout.tsx'))
