@@ -142,6 +142,9 @@ export async function fillAndSubmitProposal(page: Page, opts: { linkNotes?: bool
     await expect(confirmDialog.getByText('Submit your proposal?')).toBeVisible()
     await confirmDialog.getByRole('button', { name: 'Submit proposal' }).click()
 
+    // Step 2 has status alerts of its own (the Explore example data banners), so the page has to
+    // have moved on before the one confirming the submission can be told apart.
+    await page.waitForURL(onStudyPage(LAB_SLUG, Routes.studySubmitted))
     await expect(page.getByTestId('status-alert')).toContainText('Proposal submitted to')
 
     // The Data Partner holds the next move, so the exit is the solid action (OTTER-673).

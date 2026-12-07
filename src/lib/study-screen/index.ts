@@ -35,5 +35,6 @@ export {
     canResearcherResubmitCode,
     canResearcherSubmitCodeForReview,
     canResearcherChangeCodeFiles,
+    canResearcherUploadCodeFiles,
     isCodeResubmissionInDraft,
 } from './eligibility'

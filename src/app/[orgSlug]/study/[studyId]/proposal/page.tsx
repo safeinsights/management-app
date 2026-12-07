@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { getDraftStudyAction } from '@/server/actions/study-proposal.actions'
-import { getUsersForOrgId } from '@/server/db/queries'
+import { getUsersForOrgId, hasUserViewed } from '@/server/db/queries'
 import { sessionFromClerk } from '@/server/clerk'
 import { notFound, redirect } from 'next/navigation'
 import { Routes } from '@/lib/routes'
@@ -11,6 +11,9 @@ import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { countCharacters } from '@/lib/field-limits'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import { PageLayout } from '@/components/page-layout'
+import { EXPLORE_DATA_BANNER_SUBJECT, SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import { IDE_ONBOARDING_VIDEO_URL } from '@/lib/config'
+import { fetchVideoDurationMinutes } from '@/server/vimeo'
 
 export const metadata: Metadata = { title: SUBMIT_PROPOSAL_STEP.heading }
 
@@ -47,6 +50,14 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
     const labMembers = await getUsersForOrgId(result.submittedByOrgId)
     const memberOptions = labMembers.map((m) => ({ value: m.id, label: m.fullName }))
 
+    // Read on the server so the banner and the Explore FAQ render in their final state on first
+    // paint. Both records are the caller's own history.
+    const [hasViewedFaq, hasViewedExploreBanner, videoDurationMinutes] = await Promise.all([
+        session ? hasUserViewed(session.user.id, SUBMIT_CODE_FAQ_SUBJECT) : true,
+        session ? hasUserViewed(session.user.id, EXPLORE_DATA_BANNER_SUBJECT) : true,
+        fetchVideoDurationMinutes(IDE_ONBOARDING_VIDEO_URL),
+    ])
+
     return (
         <PageLayout header={<StudyPageHeader study={result} step={SUBMIT_PROPOSAL_STEP} />}>
             <ProposalProvider
@@ -71,6 +82,9 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
                     enclaveOrgSlug={result.orgSlug}
                     studyTitle={result.title}
                     isDraftCreator={isDraftCreator}
+                    isFaqFirstVisit={!hasViewedFaq}
+                    videoDurationMinutes={videoDurationMinutes}
+                    isExploreBannerFirstVisit={!hasViewedExploreBanner}
                 />
             </ProposalProvider>
         </PageLayout>

@@ -1,4 +1,4 @@
-import { describe, expect, it, renderWithProviders, screen, vi, within } from '@/tests/unit.helpers'
+import { describe, expect, it, renderWithProviders, screen, userEvent, vi, within } from '@/tests/unit.helpers'
 import type { StudyCodeIDE } from '@/hooks/use-ide-files'
 import { showsLaunchIdeControl } from './study-code-files'
 import { SELECT_MAIN_FILE_MESSAGE, SUBMIT_CODE_ERROR_ID } from './submit-code-error'
@@ -115,6 +115,68 @@ describe('YourFilesSection', () => {
 
             expect(screen.getByText('main.R')).toBeInTheDocument()
             expect(screen.getByTestId('already-have-code')).toBeInTheDocument()
+        })
+    })
+
+    describe('on Explore example data', () => {
+        it('titles the section "Files" and keeps Launch IDE in its header', () => {
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+            )
+
+            const section = screen.getByTestId('your-files-section')
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
+            expect(within(section).getByRole('button', { name: /launch ide/i })).toBeInTheDocument()
+        })
+
+        it('lists the files with no upload and no main file to choose', () => {
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+            )
+
+            expect(screen.getByText('main.R')).toBeInTheDocument()
+            expect(screen.queryByTestId('already-have-code')).not.toBeInTheDocument()
+            expect(screen.queryByRole('radiogroup', { name: 'Main file' })).not.toBeInTheDocument()
+            expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+        })
+
+        // No star to move here, so the template stays undeletable until approval, as the Figma Explore frame shows.
+        it('keeps delete off the main file and on for the others', async () => {
+            const user = userEvent.setup()
+            const removeFile = vi.fn()
+            renderWithProviders(
+                <YourFilesSection
+                    ide={createMockIde({ mainFile: 'main.R', templateFileNames: ['main.R'], removeFile })}
+                    dataPartnerName="Test Data Partner"
+                    isExploreMode
+                />,
+            )
+
+            const deleteMain = screen.getByRole('button', { name: 'Delete main.R' })
+            expect(deleteMain).toBeDisabled()
+            await user.hover(deleteMain)
+            expect(
+                await screen.findByText('Main file cannot be deleted. Set another file as main first.'),
+            ).toBeInTheDocument()
+
+            await user.click(screen.getByRole('button', { name: 'Delete helper.R' }))
+            const dialog = await screen.findByRole('dialog', { name: 'Delete file?' })
+            await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
+            expect(removeFile).toHaveBeenCalledWith('helper.R')
+        })
+
+        it('keeps Launch IDE and the table, not the upload view, before the workspace has a file', () => {
+            renderWithProviders(
+                <YourFilesSection
+                    ide={createMockIde({ files: [], fileDetails: [], showEmptyState: true })}
+                    dataPartnerName="Test Data Partner"
+                    isExploreMode
+                />,
+            )
+
+            expect(launchIde()).toBeInTheDocument()
+            expect(screen.getByRole('columnheader', { name: 'File name' })).toBeInTheDocument()
+            expect(screen.queryByText('Upload your files')).not.toBeInTheDocument()
         })
     })
 
