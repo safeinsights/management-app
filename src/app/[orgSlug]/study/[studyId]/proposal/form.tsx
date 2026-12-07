@@ -7,7 +7,7 @@ import type { Language } from '@/database/types'
 import { useProposal } from '@/contexts/proposal'
 import { useSubmissionRedirectListener } from '@/hooks/use-submission-redirect-listener'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
-import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { DraftProposalFooter } from './footer'
 import { ProposalFieldsSection, type MemberOption } from './proposal-fields-section'
 
@@ -62,7 +62,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
                     form={form}
                     yjsForm={yjsForm}
                     websocketProvider={websocketProvider}
-                    step={STUDY_PROPOSAL_STEP}
+                    step={SUBMIT_PROPOSAL_STEP}
                     orgName={orgName}
                     language={language}
                     members={members}
