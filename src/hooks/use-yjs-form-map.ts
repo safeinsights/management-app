@@ -6,6 +6,7 @@ import { type UseFormReturnType } from '@mantine/form'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import * as Y from 'yjs'
 
+import { captureError } from '@/components/errors'
 import { isActionError } from '@/lib/errors'
 import { PROPOSAL_FIELDS_MAP_NAME, proposalFieldsDocName } from '@/lib/collaboration-documents'
 import { getYjsDocumentUpdatedAtAction } from '@/server/actions/editor.actions'
@@ -102,8 +103,15 @@ export function useYjsFormMap({ studyId, form, websocketProvider, collabKeys = C
             const map = doc.getMap<unknown>(FIELDS_MAP_NAME)
             setFieldsMap(map)
 
-            const updatedAt = await getYjsDocumentUpdatedAtAction({ documentName: docName, studyId })
-            const docExists = !isActionError(updatedAt) && updatedAt !== null
+            // A lookup that never answered (network drop, stale action id) counts as an existing doc:
+            // the remote values apply and nothing is seeded over them.
+            const updatedAt = await getYjsDocumentUpdatedAtAction({ documentName: docName, studyId }).catch(
+                (error: unknown) => {
+                    captureError(error)
+                    return undefined
+                },
+            )
+            const docExists = updatedAt === undefined || (!isActionError(updatedAt) && updatedAt !== null)
 
             if (!docExists) {
                 doc.transact(() => {

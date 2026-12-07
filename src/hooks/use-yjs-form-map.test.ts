@@ -19,6 +19,7 @@ import {
     PROPOSAL_PAGE_COLLAB_KEYS,
     type ProposalFormValues,
 } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
+import { getYjsDocumentUpdatedAtAction } from '@/server/actions/editor.actions'
 import { useYjsFormMap } from './use-yjs-form-map'
 
 // Dynamic import inside the factory: a top-level import leaves the binding in TDZ once vitest
@@ -26,6 +27,12 @@ import { useYjsFormMap } from './use-yjs-form-map'
 vi.mock('@hocuspocus/provider', async () => {
     const { createHocuspocusMock } = await import('@/tests/hocuspocus.mock')
     return createHocuspocusMock({ withYDoc: true })
+})
+
+// Real by default. A test overrides it only for a transport failure, which a real action never throws.
+vi.mock('@/server/actions/editor.actions', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/server/actions/editor.actions')>()
+    return { ...actual, getYjsDocumentUpdatedAtAction: vi.fn(actual.getYjsDocumentUpdatedAtAction) }
 })
 
 import * as HocuspocusModule from '@hocuspocus/provider'
@@ -235,6 +242,29 @@ describe('useYjsFormMap', () => {
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
         await waitFor(() => expect(form.getValues().piName).toBe('Remote PI'))
         expect(form.getValues().datasets).toEqual(['ds-step-1'])
+    })
+
+    // A session that never reports synced holds the datasets field disabled for good (OTTER-1066).
+    it('syncs with the remote values when the document lookup never answers', async () => {
+        const { studyId } = await createDraftStudy('lookup-fails')
+        vi.mocked(getYjsDocumentUpdatedAtAction).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+        const { form, hookResult } = setupCollabHook({
+            studyId,
+            formInitial: { title: 'Original', datasets: ['ds-row'], piName: 'PI' },
+        })
+
+        const handle = constructed[0]
+        const seedDoc = new Y.Doc()
+        seedDoc.getMap('fields').set('datasets', ['ds-remote'])
+        Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
+
+        handle.triggerSync()
+
+        await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
+        expect(form.getValues().datasets).toEqual(['ds-remote'])
+        // Nothing seeded: the doc may exist with values this client has not read.
+        expect(handle.document!.getMap('fields').has('title')).toBe(false)
     })
 
     it('remote update applies to local form mid-session', async () => {

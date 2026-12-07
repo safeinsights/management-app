@@ -5,7 +5,7 @@ import { MultiSelect } from '@mantine/core'
 import { CaretUpDownIcon } from '@phosphor-icons/react'
 import { captureError } from '@/components/errors'
 import { useOrgDataSources } from '@/hooks/use-org-data-sources'
-import { isStaleDeploymentError } from '@/lib/errors'
+import { isPermissionDenied, isStaleDeploymentError } from '@/lib/errors'
 
 // Mirrors Mantine's form contract so call sites can spread `form.getInputProps('datasets')`.
 interface DatasetMultiSelectProps {
@@ -37,12 +37,15 @@ export const DATASETS_LOAD_ERROR = 'Datasets could not be loaded. Reload the pag
 export const useDatasetsLoadError = (orgSlug?: string) => {
     const { loadError } = useOrgDataSources(orgSlug)
     const [reference, setReference] = useState<string>()
-    const capturedRef = useRef<unknown>(null)
+    const hasCapturedRef = useRef(false)
 
     useEffect(() => {
-        // The query cache already captures a stale deployment and shows its reload notice.
-        if (!loadError || capturedRef.current === loadError || isStaleDeploymentError(loadError)) return
-        capturedRef.current = loadError
+        // Once per mount: each failed refetch brings a new error object, and the reference shown
+        // must not change under the reader. The query cache already captures a stale deployment
+        // and shows its reload notice; Action already logs a refusal (OTTER-878).
+        const isReportedElsewhere = isStaleDeploymentError(loadError) || isPermissionDenied(loadError)
+        if (!loadError || hasCapturedRef.current || isReportedElsewhere) return
+        hasCapturedRef.current = true
         setReference(captureError(loadError))
     }, [loadError])
 

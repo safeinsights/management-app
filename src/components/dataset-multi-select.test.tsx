@@ -1,4 +1,5 @@
 import {
+    createTestQueryClient,
     describe,
     expect,
     insertTestDataSource,
@@ -7,6 +8,7 @@ import {
     renderWithProviders,
     screen,
     vi,
+    waitFor,
 } from '@/tests/unit.helpers'
 import { DATASETS_LOAD_ERROR, DatasetMultiSelect, useDatasetsLoadError } from './dataset-multi-select'
 
@@ -72,5 +74,18 @@ describe('DatasetMultiSelect', () => {
         ).toBeInTheDocument()
         expect(screen.queryByText(savedId)).toBeNull()
         expect(container.querySelector('input#datasets')).toBeDisabled()
+    })
+
+    const LoadError = ({ orgSlug }: { orgSlug: string }) => <p>{useDatasetsLoadError(orgSlug)}</p>
+
+    it('keeps its first reference when a refetch fails again', async () => {
+        const queryClient = createTestQueryClient()
+        renderWithProviders(<LoadError orgSlug="no-such-org" />, { queryClient })
+        const shown = (await screen.findByText(/Reference: [a-f0-9]{32}$/)).textContent
+
+        await queryClient.refetchQueries()
+        await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+        expect(screen.getByText(/Reference:/).textContent).toBe(shown)
     })
 })
