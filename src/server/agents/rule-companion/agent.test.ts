@@ -53,18 +53,22 @@ describe('advanceCompanion', () => {
         expect(options.signal).toBeInstanceOf(AbortSignal)
     })
 
-    it('lists the files of the draft after the cached instructions', async () => {
+    it('caches up to the end of the chat and lists the files of the draft without sizes', async () => {
         const { client, create } = makeClient([text('ok')])
 
         await advanceCompanion({ client, runTests: null }, turn())
 
-        const [instructions, files] = create.mock.calls[0][0].system
-        expect(instructions.cache_control).toEqual({ type: 'ephemeral' })
+        const body = create.mock.calls[0][0]
+        const [instructions, files] = body.system
+        expect(body.cache_control).toEqual({ type: 'ephemeral' })
+        expect(instructions.cache_control).toBeUndefined()
         expect(instructions.text).toContain('Semgrep Registry')
         expect(files.cache_control).toBeUndefined()
-        expect(files.text).toContain('- rules/shell.yaml (9 characters)')
-        expect(files.text).toContain('- tests/shell.r (12 characters), with your pending edit')
-        expect(files.text).toContain('- scratch/mine.r (16 characters), read only')
+        expect(files.text.split('\n').slice(2)).toEqual([
+            '- rules/shell.yaml',
+            '- tests/shell.r, with your pending edit',
+            '- scratch/mine.r, read only',
+        ])
     })
 
     it('says that an empty draft has no files', async () => {

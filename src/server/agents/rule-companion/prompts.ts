@@ -31,17 +31,14 @@ Keep each edit small, at most about 60 lines. Make a larger change as several ed
 - Use the severity ERROR, WARNING or INFO.
 - Do not say that a rule works before a test run shows it.`
 
-const size = (content: string) => `${content.length.toLocaleString('en-US')} characters`
-
-// Not part of the cached prompt: it changes when the admin or Claude adds a file.
+// No file sizes: this sits before the chat, so a count that changes with each edit would miss the cache.
 export function describeDraft({ files, scratchFiles, proposedFiles }: CompanionTurn): string {
     const proposed = new Set(proposedFiles.map((file) => file.path))
     const lines = [
         ...workingCopy(files, proposedFiles).map(
-            (file) =>
-                `- ${file.path} (${size(file.content)})${proposed.has(file.path) ? ', with your pending edit' : ''}`,
+            (file) => `- ${file.path}${proposed.has(file.path) ? ', with your pending edit' : ''}`,
         ),
-        ...scratchFiles.map((file) => `- ${SCRATCH_PREFIX}${file.name} (${size(file.content)}), read only`),
+        ...scratchFiles.map((file) => `- ${SCRATCH_PREFIX}${file.name}, read only`),
     ]
     return `## Files in the draft now\n\n${lines.length ? lines.join('\n') : 'The draft has no files yet.'}`
 }

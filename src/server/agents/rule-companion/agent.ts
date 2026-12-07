@@ -79,8 +79,11 @@ async function askClaude({ client, model }: CompanionDeps, turn: CompanionTurn):
             {
                 model: model ?? DEFAULT_MODEL,
                 max_tokens: MAX_TOKENS,
+                // Marks the last message: each hop resends the whole chat, and the prompt and tools
+                // alone are too short for the model to cache.
+                cache_control: { type: 'ephemeral' },
                 system: [
-                    { type: 'text', text: COMPANION_SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
+                    { type: 'text', text: COMPANION_SYSTEM_PROMPT },
                     { type: 'text', text: describeDraft(turn) },
                 ],
                 tools: COMPANION_TOOLS,
