@@ -259,7 +259,7 @@ describe('useYjsFormMap', () => {
         seedDoc.getMap('fields').set('datasets', ['ds-remote'])
         Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
 
-        handle.triggerSync()
+        await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
         expect(form.getValues().datasets).toEqual(['ds-remote'])
