@@ -7,7 +7,7 @@ import { useAuth } from '@clerk/nextjs'
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { Doc } from 'yjs'
 
-import { useQueryClient } from '@/common'
+import { invalidateAfterReads, useQueryClient } from '@/common'
 import { parseStudyEvent, studyEventsDocName, type StudyEvent } from '@/lib/collaboration-documents'
 import { queryKeys } from '@/lib/query-keys'
 import { attachNextTick } from '@/lib/realtime/attach-next-tick'
@@ -49,18 +49,16 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
     }, [getToken])
 
     const refresh = (jobKey: readonly unknown[] | null) => {
-        queryClient.invalidateQueries({ queryKey: queryKeys.study(studyId) })
-        if (jobKey) queryClient.invalidateQueries({ queryKey: jobKey })
+        void invalidateAfterReads(queryClient, queryKeys.study(studyId))
+        if (jobKey) void invalidateAfterReads(queryClient, jobKey)
         router.refresh()
     }
 
     const refreshFor = (event: StudyEvent) => {
         if (event.change !== 'job-file-activity') return refresh(event.jobId ? queryKeys.job(event.jobId) : null)
         if (!event.jobId) return
-        // File activity changes nothing a server component renders, so no page refresh. The cancel makes
-        // a first load that is still in flight read again instead of keeping a read from before the write.
-        const queryKey = queryKeys.jobFileActivityAll(event.jobId)
-        void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }))
+        // File activity changes nothing a server component renders, so no page refresh.
+        void invalidateAfterReads(queryClient, queryKeys.jobFileActivityAll(event.jobId))
     }
 
     // Events can be missed while the room is not synced, and nothing says which job they named.
