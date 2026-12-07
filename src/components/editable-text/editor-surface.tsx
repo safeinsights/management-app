@@ -135,7 +135,7 @@ export function EditorSurface({
             {/* Inside the field on purpose: a card in a portal would read as a blur (OTTER-647),
                 and this position puts it before the toolbar in the tab order. */}
             <LinkHoverCardPlugin />
-            <Box ref={chromeRef} p="xxs" onMouseDown={focusFromSlack}>
+            <Box ref={chromeRef} p="xxs" role="presentation" onMouseDown={focusFromSlack}>
                 <Toolbar />
             </Box>
         </Paper>

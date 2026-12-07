@@ -187,6 +187,7 @@ export const Toolbar = () => {
             radius="xs"
             w="fit-content"
             bd={`1px solid ${semanticColor('border.default')}`}
+            role="presentation"
             onMouseDown={(e: React.MouseEvent) => {
                 if (!(e.target instanceof HTMLInputElement)) {
                     e.preventDefault()

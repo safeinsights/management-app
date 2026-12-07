@@ -3,6 +3,7 @@ import js from '@eslint/js'
 import nextPlugin from '@next/eslint-plugin-next'
 import reactPlugin from 'eslint-plugin-react'
 import reactHooksPlugin from 'eslint-plugin-react-hooks'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
 import importPlugin from 'eslint-plugin-import'
 import antiTrojanSource from 'eslint-plugin-anti-trojan-source'
 import typescriptEslint from 'typescript-eslint'
@@ -97,6 +98,34 @@ const eslintConfig = [
         settings: {
             react: {
                 version: 'detect',
+            },
+        },
+    },
+    // A click handler on a plain element has no keyboard path and no role (OTTER-852). The rules only
+    // see DOM elements, so the Mantine wrappers that render one are mapped to it.
+    {
+        files: ['src/**/*.tsx'],
+        ignores: ['**/*.test.tsx'],
+        plugins: { 'jsx-a11y': jsxA11y },
+        rules: {
+            'jsx-a11y/click-events-have-key-events': 'error',
+            'jsx-a11y/no-static-element-interactions':
+                jsxA11y.flatConfigs.recommended.rules['jsx-a11y/no-static-element-interactions'],
+        },
+        settings: {
+            'jsx-a11y': {
+                polymorphicPropName: 'component',
+                components: {
+                    Badge: 'div',
+                    Box: 'div',
+                    Card: 'div',
+                    Center: 'div',
+                    Flex: 'div',
+                    Group: 'div',
+                    Paper: 'div',
+                    Stack: 'div',
+                    Text: 'p',
+                },
             },
         },
     },
