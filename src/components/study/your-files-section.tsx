@@ -14,10 +14,8 @@ import { SubmitCodeError } from './submit-code-error'
 import { StudyCodeEmptyView } from './study-code-empty-view'
 import { showsLaunchIdeControl } from './study-code-files'
 import { IdeLaunchAction } from './launch-ide-control'
-import { YourFilesTable } from './your-files-table'
+import { FILES_CARD_TITLE, YourFilesTable } from './your-files-table'
 import { semanticColor } from '@/theme/tokens'
-
-const SECTION_TITLE = 'Files'
 
 type FilesBodyProps = {
     ide: StudyCodeIDE
@@ -117,7 +115,7 @@ type SectionHeadingProps = { description?: string; fz: 'md' | 'lg' | 'xl'; mih?:
 const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
     <Stack gap="xxs" mih={mih} justify="center">
         <Title order={3} fz={fz} c={semanticColor('text.primary')}>
-            {SECTION_TITLE}
+            {FILES_CARD_TITLE}
         </Title>
         <SectionDescription text={description} />
     </Stack>

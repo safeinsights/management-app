@@ -6,9 +6,8 @@ import type { LatestJobForStudy } from '@/server/db/queries'
 import { useExpandable } from '@/hooks/use-expandable'
 import { SubmittedCodeTable } from './submitted-code-table'
 import type { FileActivityByName } from './submitted-code-table-view'
+import { FILES_CARD_TITLE } from './your-files-table'
 import { semanticColor } from '@/theme/tokens'
-
-const SECTION_TITLE = 'Files'
 
 const MAX_VISIBLE_FILES = 1
 
@@ -32,7 +31,7 @@ export const SubmittedCodeFilesSection: FC<SubmittedCodeFilesSectionProps> = ({
         <Paper p="xxl" data-testid="submitted-code-files-section">
             <Stack gap="md">
                 <Title order={3} fz="lg" c={semanticColor('text.primary')}>
-                    {SECTION_TITLE}
+                    {FILES_CARD_TITLE}
                 </Title>
                 <Divider />
                 <SubmittedCodeTable
