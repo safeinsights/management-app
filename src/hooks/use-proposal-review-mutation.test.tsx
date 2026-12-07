@@ -3,11 +3,11 @@ import {
     act,
     beforeEach,
     buildFeedback,
+    captureStudyEvents,
     createTestQueryWrapper,
     db,
     describe,
     expect,
-    faker,
     insertTestStudyJobData,
     it,
     mockSessionWithTestData,
@@ -20,60 +20,23 @@ import {
 import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
-import { useEffect, type ReactNode } from 'react'
-import {
-    ReviewFeedbackProviderShare,
-    usePublishReviewFeedbackProvider,
-} from '@/lib/realtime/review-feedback-provider-context'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
-
-// Published into ReviewFeedbackProviderShare to imitate CollaborativeEditor's `onProviderReady`.
-type StubProvider = {
-    sendStateless: ReturnType<typeof vi.fn>
-}
-
-function createStubProvider(): StubProvider {
-    return { sendStateless: vi.fn() }
-}
-
-function PublishProvider({ provider }: { provider: StubProvider | null }) {
-    const publish = usePublishReviewFeedbackProvider()
-    useEffect(() => {
-        publish(provider as unknown as Parameters<typeof publish>[0])
-        return () => publish(null)
-    }, [publish, provider])
-    return null
-}
-
-function makeWrapper(provider: StubProvider | null) {
-    const QueryWrapper = createTestQueryWrapper()
-    // PublishProvider mounts after children so the hook subscribes before the publish effect runs;
-    // otherwise publish notifies an empty subscriber set and editorProvider stays null.
-    return function Wrapper({ children }: { children: ReactNode }) {
-        return (
-            <QueryWrapper>
-                <ReviewFeedbackProviderShare>
-                    {children}
-                    <PublishProvider provider={provider} />
-                </ReviewFeedbackProviderShare>
-            </QueryWrapper>
-        )
-    }
-}
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
 
 describe('useProposalReviewMutation', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
 
-    it('approve decision broadcasts via the editor provider and navigates', async () => {
+    it('approve decision publishes its event from the server and navigates', async () => {
         const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
         const { study } = await insertTestStudyJobData({
             org,
@@ -81,17 +44,16 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        const provider = createStubProvider()
+        const events = captureStudyEvents()
 
         const { result } = renderHook(
             () =>
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(provider) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         await act(async () => {
@@ -109,13 +71,14 @@ describe('useProposalReviewMutation', () => {
             expect(result.current.isSubmitting).toBe(true)
         })
 
-        expect(provider.sendStateless).toHaveBeenCalledTimes(1)
-        const payload = JSON.parse(provider.sendStateless.mock.calls[0][0] as string)
-        expect(payload.type).toBe('proposal-review-submitted')
-        expect(payload.studyId).toBe(study.id)
-        expect(payload.submittedByTabId).toBe(tabSessionId)
-        expect(typeof payload.submittedByName).toBe('string')
-        expect(payload.submittedByName.length).toBeGreaterThan(0)
+        expect(events.events).toHaveLength(1)
+        // One event, the decision, from the action's transaction.
+        expect(events.events[0]).toMatchObject({
+            studyId: study.id,
+            change: 'proposal-review-submitted',
+            submittedBy: { name: expect.stringMatching(/.+/) },
+            originTabId: tabId,
+        })
 
         expect(notifications.show).toHaveBeenCalledWith(
             expect.objectContaining({ 'data-toast-kind': 'success', title: 'Decision submitted' }),
@@ -129,7 +92,7 @@ describe('useProposalReviewMutation', () => {
     it.each([
         { decision: 'needs-clarification' as const, expectedStatus: 'CHANGE-REQUESTED' as const },
         { decision: 'reject' as const, expectedStatus: 'REJECTED' as const },
-    ])('$decision decision broadcasts with the same wiring', async ({ decision, expectedStatus }) => {
+    ])('$decision decision publishes with the same wiring', async ({ decision, expectedStatus }) => {
         const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
         const { study } = await insertTestStudyJobData({
             org,
@@ -137,7 +100,7 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        const provider = createStubProvider()
+        const events = captureStudyEvents()
         const reviewUrl = Routes.studyReview({ orgSlug: org.slug, studyId: study.id })
         memoryRouter.setCurrentUrl(reviewUrl)
         const refresh = (memoryRouter as unknown as { refresh: Mock }).refresh
@@ -147,10 +110,9 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(provider) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         await act(async () => {
@@ -164,48 +126,21 @@ describe('useProposalReviewMutation', () => {
                 .executeTakeFirstOrThrow()
             expect(updated.status).toBe(expectedStatus)
             expect(result.current.isSubmitting).toBe(true)
-            expect(provider.sendStateless).toHaveBeenCalledTimes(1)
+            expect(events.events).toHaveLength(1)
         })
 
-        const payload = JSON.parse(provider.sendStateless.mock.calls[0][0] as string)
-        expect(payload.type).toBe('proposal-review-submitted')
-        expect(payload.studyId).toBe(study.id)
-        expect(payload.submittedByTabId).toBe(tabSessionId)
+        // One event, the decision, from the action's transaction.
+        expect(events.events[0]).toMatchObject({
+            studyId: study.id,
+            change: 'proposal-review-submitted',
+            submittedBy: { name: expect.stringMatching(/.+/) },
+            originTabId: tabId,
+        })
         // The editable screen is already this URL, so push alone would leave the locked form mounted.
         expect(refresh).toHaveBeenCalledTimes(1)
     })
 
-    it('no editor provider published: navigates without broadcasting', async () => {
-        const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: user.id,
-            studyStatus: 'PENDING-REVIEW',
-            jobStatus: 'CODE-SUBMITTED',
-        })
-
-        // No provider in the share context, simulating the editor not having mounted yet.
-        const { result } = renderHook(
-            () =>
-                useProposalReviewMutation({
-                    studyId: study.id,
-                    orgSlug: org.slug,
-                    tabSessionId,
-                    reviewVersion: REVIEW_VERSION,
-                }),
-            { wrapper: makeWrapper(null) },
-        )
-
-        await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
-        })
-        await waitFor(() =>
-            expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id })),
-        )
-        expect(result.current.isSubmitting).toBe(true)
-    })
-
-    it('action error: no navigation, no broadcast', async () => {
+    it('action error: no navigation, no event', async () => {
         const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
         const { study } = await insertTestStudyJobData({
             org,
@@ -215,17 +150,16 @@ describe('useProposalReviewMutation', () => {
         })
         // Promoting out of PENDING-REVIEW forces the action's editable-status guard to reject.
         await setTestStudyStatus(study.id, 'APPROVED')
-        const provider = createStubProvider()
+        const events = captureStudyEvents()
 
         const { result } = renderHook(
             () =>
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(provider) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         await act(async () => {
@@ -238,7 +172,7 @@ describe('useProposalReviewMutation', () => {
         )
         expect(errorCall).toBeDefined()
         expect(errorCall![0]).toMatchObject({ message: 'Your work is saved. Try again.' })
-        expect(provider.sendStateless).not.toHaveBeenCalled()
+        expect(events.events).toEqual([])
         expect(memoryRouter.asPath).toBe('/start')
 
         const after = await db.selectFrom('study').select('status').where('id', '=', study.id).executeTakeFirstOrThrow()
@@ -254,7 +188,6 @@ describe('useProposalReviewMutation', () => {
             jobStatus: 'CODE-SUBMITTED',
         })
         await setTestStudyStatus(study.id, 'APPROVED')
-        const provider = createStubProvider()
 
         const callerOnError = vi.fn()
 
@@ -263,10 +196,9 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(provider) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         await act(async () => {
@@ -284,17 +216,16 @@ describe('useProposalReviewMutation', () => {
             researcherId: user.id,
             studyStatus: 'PENDING-REVIEW',
         })
-        const provider = createStubProvider()
+        const events = captureStudyEvents()
 
         const { result } = renderHook(
             () =>
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(provider) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         // No render between the two calls, as with both clicks of a double-click.
@@ -314,7 +245,7 @@ describe('useProposalReviewMutation', () => {
         expect(notifications.show).not.toHaveBeenCalledWith(
             expect.objectContaining({ title: 'Decision could not be submitted' }),
         )
-        expect(provider.sendStateless).toHaveBeenCalledTimes(1)
+        expect(events.events).toHaveLength(1)
     })
 
     it('a failed submit lets the reviewer try again', async () => {
@@ -331,10 +262,9 @@ describe('useProposalReviewMutation', () => {
                 useProposalReviewMutation({
                     studyId: study.id,
                     orgSlug: org.slug,
-                    tabSessionId,
                     reviewVersion: REVIEW_VERSION,
                 }),
-            { wrapper: makeWrapper(createStubProvider()) },
+            { wrapper: createTestQueryWrapper() },
         )
 
         await act(async () => {

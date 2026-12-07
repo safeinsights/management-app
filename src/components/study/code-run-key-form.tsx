@@ -13,10 +13,18 @@ interface CodeRunKeyFieldsProps {
     description: string
     onDecrypted: (files: JobFileInfo[]) => void
     onKeyAccepted?: (privateKey: string) => void
+    validateOnBlur?: boolean
 }
 
 // The Output files section of the latest run's card, before its outputs are decrypted.
-export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({ job, type, description, onDecrypted, onKeyAccepted }) => (
+export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({
+    job,
+    type,
+    description,
+    onDecrypted,
+    onKeyAccepted,
+    validateOnBlur,
+}) => (
     <Stack gap="lg" data-testid="security-key-form">
         <CodeRunSectionTitle>Output files</CodeRunSectionTitle>
         <Stack gap="xs">
@@ -37,6 +45,7 @@ export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({ job, type, descrip
             buttonLabel="View files"
             onDecrypted={onDecrypted}
             onKeyAccepted={onKeyAccepted}
+            validateOnBlur={validateOnBlur}
         />
     </Stack>
 )

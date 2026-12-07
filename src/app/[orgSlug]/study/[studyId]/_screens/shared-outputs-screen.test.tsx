@@ -1,4 +1,5 @@
 import {
+    act,
     actionResult,
     describe,
     expect,
@@ -47,6 +48,7 @@ const SHARE_SENTENCE =
     'Output files are encrypted. Enter your security key to access outputs from this and previous code runs.'
 const VIEWED_SENTENCE = 'The outputs are encrypted. Enter your security key to view them again.'
 const NO_OUTPUTS_TEXT = 'No output files were shared for this code run.'
+const EMPTY_KEY_ERROR = 'Enter your security key to decrypt the outputs.'
 
 const formatDate = (date: Date) => dayjs(date).format('MMM DD, YYYY')
 
@@ -397,6 +399,29 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const other = variant.keySentenceOnceViewed === SHARE_SENTENCE ? VIEWED_SENTENCE : SHARE_SENTENCE
         expect(await screen.findByText(variant.keySentenceOnceViewed)).toBeInTheDocument()
         expect(screen.queryByText(other)).toBeNull()
+    })
+
+    it('flags a blank key on blur until the outputs are reviewed, like the key sentence', async () => {
+        const { org, study, raw, job } = await setupShared(variant)
+        const blurBlankKey = async () => {
+            const keyInput = await screen.findByRole('textbox', { name: 'Security key' })
+            act(() => {
+                keyInput.focus()
+                keyInput.blur()
+            })
+        }
+        const { unmount } = await renderScreen(variant, study, raw, org.slug)
+
+        await blurBlankKey()
+        expect(await screen.findByText(EMPTY_KEY_ERROR)).toBeInTheDocument()
+        unmount()
+
+        await insertTestJobStatus(job.id, 'RESULTS-VIEWED', { at: VIEWED_AT })
+        await renderScreen(variant, study, await requireRawState(study.id), org.slug)
+
+        await blurBlankKey()
+        const isStillRequired = variant.keySentenceOnceViewed === SHARE_SENTENCE
+        expect(screen.queryByText(EMPTY_KEY_ERROR) !== null).toBe(isStillRequired)
     })
 
     it('shows the required key field and View files instead of the sign-up copy', async () => {

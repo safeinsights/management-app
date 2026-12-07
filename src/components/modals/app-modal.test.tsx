@@ -73,6 +73,16 @@ describe('AppModal', () => {
         expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
     })
 
+    it('keeps the close button name when the caller passes other close button props', () => {
+        renderWithProviders(
+            <AppModal isOpen onClose={vi.fn()} title="Details" closeButtonProps={{ disabled: true }}>
+                Body
+            </AppModal>,
+        )
+
+        expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    })
+
     it('lets the caller rename the close button', () => {
         renderWithProviders(
             <AppModal isOpen onClose={vi.fn()} title="Details" closeButtonProps={{ 'aria-label': 'Dismiss' }}>
