@@ -8,7 +8,7 @@ import { SubmittedCodeTable } from './submitted-code-table'
 import type { FileActivityByName } from './submitted-code-table-view'
 import { semanticColor } from '@/theme/tokens'
 
-const SECTION_TITLE = 'Code files'
+const SECTION_TITLE = 'Files'
 
 const MAX_VISIBLE_FILES = 1
 
