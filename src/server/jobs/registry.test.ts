@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, type Mock } from 'vitest'
+import { ZodError } from 'zod'
 import { deliver } from '@/server/mailgun'
 import { insertTestStudyJobData, mockSessionWithTestData } from '@/tests/unit.helpers'
 import { runJob } from './registry'
@@ -27,5 +28,17 @@ describe('study-email job', () => {
             runJob({ job: 'study-email', payload: { email: 'sendInviteEmail', studyId: 'study-1' } }),
         ).rejects.toThrow()
         expect(deliverMock).not.toHaveBeenCalled()
+    })
+})
+
+describe('job registry load order', () => {
+    it('loads after job-scan.ts in a fresh module graph', async () => {
+        vi.resetModules()
+        await import('@/server/job-scan')
+        const { runJob: freshRunJob } = await import('./registry')
+
+        await expect(freshRunJob({ job: 'semgrep-scan', payload: { studyJobId: 'x', round: 0 } })).rejects.toThrow(
+            ZodError,
+        )
     })
 })

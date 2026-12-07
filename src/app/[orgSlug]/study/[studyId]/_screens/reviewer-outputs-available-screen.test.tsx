@@ -5,6 +5,7 @@ import { ModalsProvider } from '@mantine/modals'
 import dayjs from 'dayjs'
 import { OUTPUTS_FEEDBACK_MAX_CHARACTERS } from '@/lib/outputs-review'
 import {
+    act,
     actionResult,
     createTestQueryClient,
     fireEvent,
@@ -147,6 +148,27 @@ describe('ReviewerOutputsAvailableScreen before decryption', () => {
 
         expect(await screen.findByText(textIncludes('Invalid key. Check that you copied'))).toBeInTheDocument()
         expect(screen.queryByTestId('code-run-outputs')).toBeNull()
+    })
+
+    it('shows the empty-key error when the key field is left blank, and clears it on input', async () => {
+        const { org, study, job, raw } = await setupAvailable()
+        await seedEncryptedArtifact(job.id, {
+            fileType: 'ENCRYPTED-RESULT',
+            files: [{ name: 'results.csv', content: 'a,b\n1,2' }],
+        })
+        const { container } = await renderScreen({ study, raw }, org.slug)
+        const view = within(container)
+        await view.findByRole('button', { name: 'View files' })
+        const keyInput = view.getByRole('textbox')
+
+        act(() => {
+            keyInput.focus()
+            keyInput.blur()
+        })
+        expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
+
+        fireEvent.change(keyInput, { target: { value: 'k' } })
+        expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
     })
 
     it('links Previous step to the read-only code page for this study', async () => {
