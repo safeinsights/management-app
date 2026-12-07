@@ -31,6 +31,7 @@ export function AppModal({
     closeOnClickOutside = true,
     closeOnEscape = true,
     trapFocus = true,
+    closeButtonProps,
     ...rest
 }: AppModalProps) {
     const linkCardTakesEscape = useLinkCardTakesEscape(isOpen)
@@ -45,6 +46,8 @@ export function AppModal({
             closeOnClickOutside={closeOnClickOutside}
             closeOnEscape={closeOnEscape && !linkCardTakesEscape}
             trapFocus={trapFocus}
+            // Theme defaultProps merge shallowly, so a caller's closeButtonProps would drop the theme's label.
+            closeButtonProps={{ 'aria-label': 'Close', ...closeButtonProps }}
             {...rest}
         >
             {children}
