@@ -29,17 +29,24 @@ export function useRulesetFiles(initialFiles: RulesetDraftFile[]) {
     const updateSelected = (content: string) =>
         setFiles((current) => current.map((file) => (file.path === selectedPath ? { ...file, content } : file)))
 
-    const addFile = (path: string) => {
-        setFiles((current) => [...current, { path, content: '' }].sort((a, b) => a.path.localeCompare(b.path)))
-        setSelectedPath(path)
+    // Adds the file, or replaces its content, and opens it.
+    const putFile = (file: RulesetDraftFile) => {
+        setFiles((current) =>
+            [...current.filter((existing) => existing.path !== file.path), file].sort((a, b) =>
+                a.path.localeCompare(b.path),
+            ),
+        )
+        setSelectedPath(file.path)
     }
+
+    const addFile = (path: string) => putFile({ path, content: '' })
 
     const removeFile = (path: string) => {
         setFiles((current) => current.filter((file) => file.path !== path))
         if (path === selectedPath) setSelectedPath(null)
     }
 
-    return { files, selected, isDirty, select: setSelectedPath, updateSelected, addFile, removeFile }
+    return { files, selected, isDirty, select: setSelectedPath, updateSelected, addFile, putFile, removeFile }
 }
 
 export function useScratchFiles() {

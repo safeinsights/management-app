@@ -8,7 +8,7 @@ const SUBMISSION_ROOT = 'src'
 // A subfolder keeps a scratch file from pairing with a rule of the same stem in the fixture test.
 export const SCRATCH_DIR = '_scratch'
 
-export const scratchFileSchema = z.object({
+const scratchFileSchema = z.object({
     name: z
         .string()
         .min(1)
@@ -17,6 +17,11 @@ export const scratchFileSchema = z.object({
     content: z.string(),
 })
 export type ScratchFile = z.infer<typeof scratchFileSchema>
+
+export const scratchFilesSchema = z
+    .array(scratchFileSchema)
+    .max(20)
+    .refine((files) => new Set(files.map((file) => file.name)).size === files.length, 'duplicate test file names')
 
 const under = (dir: string, path: string) => (path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : null)
 
