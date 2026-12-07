@@ -124,6 +124,9 @@ const eslintConfig = [
                     Group: 'div',
                     Paper: 'div',
                     Stack: 'div',
+                    // Not 'td' / 'tr': the plugin counts those as interactive grid parts and skips them.
+                    'Table.Td': 'div',
+                    'Table.Tr': 'div',
                     Text: 'p',
                 },
             },

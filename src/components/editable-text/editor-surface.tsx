@@ -135,7 +135,8 @@ export function EditorSurface({
             {/* Inside the field on purpose: a card in a portal would read as a blur (OTTER-647),
                 and this position puts it before the toolbar in the tab order. */}
             <LinkHoverCardPlugin />
-            <Box ref={chromeRef} p="xxs" role="presentation" onMouseDown={focusFromSlack}>
+            {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- catches bubbled presses only */}
+            <Box ref={chromeRef} p="xxs" onMouseDown={focusFromSlack}>
                 <Toolbar />
             </Box>
         </Paper>

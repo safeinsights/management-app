@@ -182,12 +182,12 @@ export const Toolbar = () => {
     const outdent = () => runOnEditor(() => editor.dispatchCommand(OUTDENT_CONTENT_COMMAND, undefined))
 
     return (
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keeps focus in the editor, acts on no press
         <Paper
             shadow="md"
             radius="xs"
             w="fit-content"
             bd={`1px solid ${semanticColor('border.default')}`}
-            role="presentation"
             onMouseDown={(e: React.MouseEvent) => {
                 if (!(e.target instanceof HTMLInputElement)) {
                     e.preventDefault()
