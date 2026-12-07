@@ -19,8 +19,6 @@ import {
 import { EditResubmitProvider, useEditResubmit, type EditResubmitDraftData } from '@/contexts/edit-resubmit'
 import { SUBMIT_FAILURE_TITLE, SUBMIT_FAILURE_UNSAVED_MESSAGE } from '@/contexts/proposal/hooks/submission-toasts'
 import { lexicalJson } from '@/lib/lexical'
-import { Routes } from '@/lib/routes'
-import { editProposalPreviousStep } from '@/lib/study-screen'
 import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
 import { REQUIRED_NOTE_ERROR } from '@/schema/resubmission-note'
 import { EditResubmitFooter } from './footer'
@@ -33,8 +31,6 @@ function NoteSection() {
 }
 
 const STUDY_ID = '11111111-1111-4111-8111-111111111111'
-
-const PREVIOUS_STEP = editProposalPreviousStep({ orgSlug: 'lab-1', studyId: STUDY_ID })
 
 const wordsString = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(' ')
 
@@ -69,12 +65,7 @@ const renderFooter = ({
         <EditResubmitProvider studyId={studyId} draftData={draft}>
             <NoteProbe note={note} />
             <NoteSection />
-            <EditResubmitFooter
-                researcherName="Researcher"
-                researcherId="researcher-1"
-                orgName={ORG_NAME}
-                previousStep={PREVIOUS_STEP}
-            />
+            <EditResubmitFooter researcherName="Researcher" researcherId="researcher-1" orgName={ORG_NAME} />
         </EditResubmitProvider>,
     )
 
@@ -202,79 +193,33 @@ describe('EditResubmitFooter — confirmation modal (OTTER-762)', () => {
     })
 })
 
-// Yjs autosave is inactive in single-user mode, so Back must flush the form to the study row or
-// edits made since page load are lost (OTTER-573).
-describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
-    const setupChangeRequestedStudy = async (studyStatus: 'CHANGE-REQUESTED' | 'PENDING-REVIEW') => {
-        const { org, user: researcher } = await mockSessionWithTestData({ orgType: 'lab' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: researcher.id,
-            studyStatus,
-            title: 'Original title',
-        })
-        memoryRouter.setCurrentUrl('/start')
-        return { org, researcher, study }
-    }
-
-    // The title is a seed this page no longer edits (OTTER-762); the probe only dirties the form.
+// The server only serves PI profiles the persisted study row names, so opening the modal on unsaved
+// state would show "Profile not available".
+describe('EditResubmitFooter — save before the reviewer preview', () => {
+    // The title is a seed this page no longer edits; the probe only dirties the form.
     const TitleInputProbe = () => {
         const { form } = useEditResubmit()
         return <TextInput aria-label="Study Title Probe" {...form.getInputProps('title')} />
     }
 
-    // piUserId must reference a real user row or the flush trips the foreign key.
-    const renderFooterForStudy = (orgSlug: string, studyId: string, piUserId: string) =>
-        renderWithProviders(
-            <EditResubmitProvider studyId={studyId} draftData={{ ...VALID_PROPOSAL_DRAFT, piUserId }}>
-                <TitleInputProbe />
-                <EditResubmitFooter
-                    researcherName="Researcher"
-                    researcherId="researcher-1"
-                    orgName={ORG_NAME}
-                    previousStep={editProposalPreviousStep({ orgSlug, studyId })}
-                />
-            </EditResubmitProvider>,
-        )
-
-    const dirtyTheForm = async (user: ReturnType<typeof userEvent.setup>) => {
-        await user.type(screen.getByLabelText('Study Title Probe'), ' edited')
-    }
-
-    it('flushes edited fields to the study row and leaves the title alone, then steps back to the read-only Step 1 record', async () => {
-        const user = userEvent.setup()
-        const { org, researcher, study } = await setupChangeRequestedStudy('CHANGE-REQUESTED')
-
-        renderFooterForStudy(org.slug, study.id, researcher.id)
-        await dirtyTheForm(user)
-
-        await user.click(screen.getByRole('button', { name: 'Previous step' }))
-
-        await waitFor(() =>
-            expect(memoryRouter.asPath).toBe(
-                Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
-            ),
-        )
-
-        const after = await db
-            .selectFrom('study')
-            .select(['title', 'status', 'piName', 'datasets'])
-            .where('id', '=', study.id)
-            .executeTakeFirstOrThrow()
-        expect(after.title).toBe('Original title')
-        expect(after.status).toBe('CHANGE-REQUESTED')
-        expect(after.piName).toBe('PI Name')
-        expect(after.datasets).toEqual(['some-dataset'])
-    })
-
-    // The server only serves PI profiles the persisted study row names, so opening the modal on
-    // unsaved state would show "Profile not available" (OTTER-724).
     it('flushes the draft to the study row before opening the reviewer preview', async () => {
         const user = userEvent.setup()
-        const { org, researcher, study } = await setupChangeRequestedStudy('CHANGE-REQUESTED')
+        const { org, user: researcher } = await mockSessionWithTestData({ orgType: 'lab' })
+        const { study } = await insertTestStudyJobData({
+            org,
+            researcherId: researcher.id,
+            studyStatus: 'CHANGE-REQUESTED',
+            title: 'Original title',
+        })
 
-        renderFooterForStudy(org.slug, study.id, researcher.id)
-        await dirtyTheForm(user)
+        // piUserId must reference a real user row or the flush trips the foreign key.
+        renderWithProviders(
+            <EditResubmitProvider studyId={study.id} draftData={{ ...VALID_PROPOSAL_DRAFT, piUserId: researcher.id }}>
+                <TitleInputProbe />
+                <EditResubmitFooter researcherName="Researcher" researcherId="researcher-1" orgName={ORG_NAME} />
+            </EditResubmitProvider>,
+        )
+        await user.type(screen.getByLabelText('Study Title Probe'), ' edited')
 
         await user.click(screen.getByRole('button', { name: 'View as reviewer' }))
 
@@ -288,47 +233,6 @@ describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
         expect(after.title).toBe('Original title')
         expect(after.piUserId).toBe(researcher.id)
     })
-
-    it('reports the error and stays on the page when the flush fails', async () => {
-        const user = userEvent.setup()
-        const { org, researcher, study } = await setupChangeRequestedStudy('PENDING-REVIEW')
-        ;(notifications.show as Mock).mockClear()
-
-        renderFooterForStudy(org.slug, study.id, researcher.id)
-        await dirtyTheForm(user)
-
-        await user.click(screen.getByRole('button', { name: 'Previous step' }))
-
-        await waitFor(() => expect(notifications.show).toHaveBeenCalled())
-        const errorCall = (notifications.show as Mock).mock.calls.find(
-            ([arg]) => (arg as { title?: string })?.title === 'Failed to save draft',
-        )
-        expect(errorCall).toBeDefined()
-        expect(memoryRouter.asPath).toBe('/start')
-
-        const after = await db.selectFrom('study').select('piName').where('id', '=', study.id).executeTakeFirstOrThrow()
-        expect(after.piName).toBe('test')
-    })
-
-    it('skips the flush and navigates when the form is pristine', async () => {
-        const user = userEvent.setup()
-        const { org, researcher, study } = await setupChangeRequestedStudy('PENDING-REVIEW')
-        ;(notifications.show as Mock).mockClear()
-
-        renderFooterForStudy(org.slug, study.id, researcher.id)
-
-        await user.click(screen.getByRole('button', { name: 'Previous step' }))
-
-        await waitFor(() =>
-            expect(memoryRouter.asPath).toBe(
-                Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
-            ),
-        )
-        expect(notifications.show).not.toHaveBeenCalled()
-
-        const after = await db.selectFrom('study').select('title').where('id', '=', study.id).executeTakeFirstOrThrow()
-        expect(after.title).toBe('Original title')
-    })
 })
 
 describe('EditResubmitFooter — reviewer preview title (OTTER-762)', () => {
@@ -341,7 +245,6 @@ describe('EditResubmitFooter — reviewer preview title (OTTER-762)', () => {
                     researcherId="researcher-1"
                     orgName={ORG_NAME}
                     studyTitle="Persisted Step 1 title"
-                    previousStep={PREVIOUS_STEP}
                 />
             </EditResubmitProvider>,
         )
@@ -351,5 +254,14 @@ describe('EditResubmitFooter — reviewer preview title (OTTER-762)', () => {
         const dialog = await screen.findByRole('dialog')
         expect(within(dialog).getByText('Persisted Step 1 title')).toBeInTheDocument()
         expect(within(dialog).queryByText('stale form copy')).not.toBeInTheDocument()
+    })
+})
+
+describe('EditResubmitFooter — navigation', () => {
+    it('offers no "Previous step", unlike the draft proposal footer', () => {
+        renderFooter()
+
+        expect(screen.queryByRole('button', { name: 'Previous step' })).not.toBeInTheDocument()
+        expect(resubmitButton()).toBeInTheDocument()
     })
 })

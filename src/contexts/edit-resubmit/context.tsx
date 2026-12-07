@@ -156,8 +156,8 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         return () => clearTimeout(handle)
     }, [currentNote, singleUserEditing, flushNoteSave])
 
-    // Without this a note typed inside the last debounce window is lost on navigation. Returns
-    // false on failure so Back can block.
+    // Saves a note typed inside the last debounce window. Returns false on failure, so a failed
+    // resubmit's toast does not promise the work is saved.
     const flushNote = useCallback(() => flushNoteSave(pendingNoteRef.current), [flushNoteSave])
 
     const { resubmit, isSubmitting } = useResubmitProposal({

@@ -40,7 +40,7 @@ export const InviteSearchParams = z.object({
 
 // The edit page a researcher stepped back from, so the page it lands on can step forward to it again
 // (OTTER-673). It lasts one hop: nothing passes it on.
-const NavOriginParam = z.enum(['edit-proposal', 'edit-code'])
+const NavOriginParam = z.enum(['edit-code'])
 export type NavOrigin = z.infer<typeof NavOriginParam>
 
 const StudyNavParams = StudyParams.extend({ from: NavOriginParam.optional() })
@@ -69,10 +69,7 @@ export const Routes = {
     // 404s until the code step is reached; /view resolves to results once decided.
     studyViewCode: makeRoute(({ orgSlug, studyId }) => `/${orgSlug}/study/${studyId}/view/code`, StudyParams),
 
-    studyEdit: makeRoute(
-        ({ orgSlug, studyId, from }) => withQuery(`/${orgSlug}/study/${studyId}/edit`, { from }),
-        StudyNavParams,
-    ),
+    studyEdit: makeRoute(({ orgSlug, studyId }) => `/${orgSlug}/study/${studyId}/edit`, StudyParams),
 
     studyReview: makeRoute(({ orgSlug, studyId }) => `/${orgSlug}/study/${studyId}/review`, StudyParams),
 
