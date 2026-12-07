@@ -1,11 +1,12 @@
 'use client'
 
-import { FC } from 'react'
-import { Anchor, Box, Group, Paper, Select, Stack, Text } from '@mantine/core'
+import { FC, type ReactNode } from 'react'
+import { Anchor, Box, Group, Select, Stack, Text } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
+import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
 import { DatasetMultiSelect } from '@/components/dataset-multi-select'
@@ -18,6 +19,8 @@ import {
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
 import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
+import { languageLabels } from '@/lib/languages'
+import type { Language } from '@/database/types'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
 import { editableTextFields } from './field-config'
@@ -36,9 +39,10 @@ interface ProposalFieldsSectionProps {
     form: UseFormReturnType<ProposalFormValues>
     yjsForm: ReturnType<typeof useYjsFormMap>
     websocketProvider: HocuspocusProviderWebsocket | null
-    /** "Study proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
+    /** "Submit proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
     step: PageHeaderStep
     orgName: string
+    language: Language
     members: MemberOption[]
     researcherName: string
     enclaveOrgSlug?: string
@@ -117,6 +121,91 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     )
 }
 
+function usePrincipalInvestigatorHandlers(
+    form: UseFormReturnType<ProposalFormValues>,
+    yjsForm: ReturnType<typeof useYjsFormMap>,
+    members: MemberOption[],
+) {
+    // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
+    // the label, so the two are set together.
+    const onChange = (id: string | null) => {
+        const piUserId = id ?? ''
+        const piName = members.find((member) => member.value === id)?.label ?? ''
+        form.setFieldValue('piUserId', piUserId)
+        form.setFieldValue('piName', piName)
+        yjsForm.pushPI(piUserId, piName)
+    }
+    const onBlur = () => form.validateField('piName')
+
+    return { onChange, onBlur }
+}
+
+interface PrincipalInvestigatorFieldProps {
+    form: UseFormReturnType<ProposalFormValues>
+    yjsForm: ReturnType<typeof useYjsFormMap>
+    members: MemberOption[]
+    saveStatus: SaveStatusValue
+}
+
+const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form, yjsForm, members, saveStatus }) => {
+    const { onChange, onBlur } = usePrincipalInvestigatorHandlers(form, yjsForm, members)
+
+    return (
+        <FormField
+            inputId={PI_SELECT_ID}
+            label="Principal Investigator"
+            required
+            description="Select the Principal Investigator for this study."
+            error={form.errors.piName}
+            validatesOnBlur
+        >
+            <Box w="30%">
+                <Select
+                    id={PI_SELECT_ID}
+                    aria-label="Principal Investigator"
+                    placeholder=""
+                    searchable
+                    data={members}
+                    value={form.values.piUserId || null}
+                    onChange={onChange}
+                    onBlur={onBlur}
+                    {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
+                />
+            </Box>
+            <SaveStatusIndicator status={saveStatus} announce={false} />
+        </FormField>
+    )
+}
+
+// Figma measures each gap from the input box, so the row a field renders under it (FormField's
+// reserved error line, the editor's counter) comes out of the gap.
+const ERROR_ROW_HEIGHT = `calc(var(--mantine-spacing-xs) + ${ERROR_LINE_MIN_HEIGHT})`
+const COUNTER_ROW_HEIGHT =
+    'calc(var(--mantine-spacing-xxs) + var(--mantine-font-size-xs) * var(--mantine-line-height-xs))'
+
+const GapBelow: FC<{ gap: 'xl' | 'xxl'; rowHeight: string; children: ReactNode }> = ({ gap, rowHeight, children }) => (
+    <Box mb={`calc(var(--mantine-spacing-${gap}) - ${rowHeight})`}>{children}</Box>
+)
+
+const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) => (
+    <Group gap="xs" wrap="nowrap">
+        <Text component="dt" w={200} fz="sm" fw={fontWeight.bold} lh="var(--si-line-height-tight)">
+            {label}
+        </Text>
+        <Text component="dd" m={0} fz="sm" lh="var(--si-line-height-normal)">
+            {value}
+        </Text>
+    </Group>
+)
+
+// Fixed on Step 1, so shown as plain values rather than fields.
+const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, language }) => (
+    <Stack component="dl" gap="xl" m={0}>
+        <SetupChoiceRow label="Data Partner" value={orgName} />
+        <SetupChoiceRow label="Programming language" value={languageLabels[language]} />
+    </Stack>
+)
+
 // One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
 // collaboration handles as props rather than reading either page's context, so the two cannot
 // drift apart again.
@@ -127,6 +216,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     websocketProvider,
     step,
     orgName,
+    language,
     members,
     researcherName,
     enclaveOrgSlug,
@@ -145,16 +235,6 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
 
     const intro = proposalIntroText(orgName)
 
-    // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
-    // the label, so the two are set together.
-    const handlePIChange = (id: string | null) => {
-        const piUserId = id ?? ''
-        const piName = members.find((member) => member.value === id)?.label ?? ''
-        form.setFieldValue('piUserId', piUserId)
-        form.setFieldValue('piName', piName)
-        yjsForm.pushPI(piUserId, piName)
-    }
-
     return (
         <Stack gap="xxl">
             <SaveStatusAnnouncer status={fieldsAnnouncedStatus} />
@@ -164,59 +244,49 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                 <Stack gap="lg">
                     <Text>{intro}</Text>
 
-                    <DatasetsOfInterestField
-                        form={form}
-                        yjsForm={yjsForm}
-                        orgName={orgName}
-                        enclaveOrgSlug={enclaveOrgSlug}
-                        saveStatus={datasetsSaveStatus}
-                    />
+                    <Stack gap="xl">
+                        <SetupChoices orgName={orgName} language={language} />
+
+                        <Stack gap={0}>
+                            <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
+                                <DatasetsOfInterestField
+                                    form={form}
+                                    yjsForm={yjsForm}
+                                    orgName={orgName}
+                                    enclaveOrgSlug={enclaveOrgSlug}
+                                    saveStatus={datasetsSaveStatus}
+                                />
+                            </GapBelow>
+
+                            {editableTextFields.map((field) => (
+                                <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
+                                    <ProposalTextFieldEntry
+                                        field={field}
+                                        form={form}
+                                        studyId={studyId}
+                                        websocketProvider={websocketProvider}
+                                    />
+                                </GapBelow>
+                            ))}
+
+                            <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
+                                <PrincipalInvestigatorField
+                                    form={form}
+                                    yjsForm={yjsForm}
+                                    members={members}
+                                    saveStatus={piSaveStatus}
+                                />
+                            </GapBelow>
+
+                            <ResearcherField
+                                researcherName={researcherName}
+                                orgName={orgName}
+                                isDraftCreator={isDraftCreator}
+                            />
+                        </Stack>
+                    </Stack>
                 </Stack>
             </ProposalStepHeader>
-
-            {editableTextFields.map((field) => (
-                <ProposalTextFieldEntry
-                    key={field.id}
-                    field={field}
-                    form={form}
-                    studyId={studyId}
-                    websocketProvider={websocketProvider}
-                />
-            ))}
-
-            <Paper p="xxl">
-                <Stack gap="xxl">
-                    <FormField
-                        inputId={PI_SELECT_ID}
-                        label="Principal Investigator"
-                        required
-                        description="Select the Principal Investigator for this study."
-                        error={form.errors.piName}
-                        validatesOnBlur
-                    >
-                        <Box w="30%">
-                            <Select
-                                id={PI_SELECT_ID}
-                                aria-label="Principal Investigator"
-                                placeholder=""
-                                searchable
-                                data={members}
-                                value={form.values.piUserId || null}
-                                onChange={handlePIChange}
-                                onBlur={() => form.validateField('piName')}
-                                {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
-                            />
-                        </Box>
-                        <SaveStatusIndicator status={piSaveStatus} announce={false} />
-                    </FormField>
-
-                    <ResearcherField
-                        researcherName={researcherName}
-                        orgName={orgName}
-                        isDraftCreator={isDraftCreator}
-                    />
-                </Stack>
-            </Paper>
         </Stack>
     )
 }

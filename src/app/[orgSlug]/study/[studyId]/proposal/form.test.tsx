@@ -24,6 +24,7 @@ const renderForm = (data: ProposalDraftData = draftData, props: Partial<Paramete
             <ProposalForm
                 members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                 orgName="Rice University"
+                language="R"
                 researcherName="Ada Lovelace"
                 {...props}
             />
@@ -66,7 +67,7 @@ describe('ProposalForm section header and body copy (OTTER-691)', () => {
 
         const header = screen.getByTestId('proposal-section-header')
         expect(within(header).getByText('Step 2')).toBeInTheDocument()
-        expect(within(header).getByRole('heading', { name: 'Study proposal' })).toBeInTheDocument()
+        expect(within(header).getByRole('heading', { name: 'Submit proposal' })).toBeInTheDocument()
         expect(screen.getByTestId('proposal-header-divider')).toBeInTheDocument()
     })
 
@@ -262,6 +263,7 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
                     <ProposalForm
                         members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                         orgName="Rice University"
+                        language="R"
                         researcherName="Ada Lovelace"
                     />
                 </ProposalProvider>

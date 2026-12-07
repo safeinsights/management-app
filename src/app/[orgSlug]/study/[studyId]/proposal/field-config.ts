@@ -16,7 +16,7 @@ export const editableTextFields: EditableTextField[] = [
         label: FIELD_TITLES.researchQuestions,
         id: 'researchQuestions',
         maxCharacters: CHARACTER_LIMITS.researchQuestions,
-        contentHeight: 205,
+        contentHeight: 211,
         description:
             'Describe the primary research question(s) your study aims to answer. Be as specific as possible to support review and alignment with available data.',
         required: true,
@@ -25,7 +25,7 @@ export const editableTextFields: EditableTextField[] = [
         label: FIELD_TITLES.projectSummary,
         id: 'projectSummary',
         maxCharacters: CHARACTER_LIMITS.projectSummary,
-        contentHeight: 505,
+        contentHeight: 511,
         description:
             'Briefly explain your planned study, including the target population, research design, methods, and any interventions or comparisons.',
         required: true,
@@ -34,7 +34,7 @@ export const editableTextFields: EditableTextField[] = [
         label: FIELD_TITLES.impact,
         id: 'impact',
         maxCharacters: CHARACTER_LIMITS.impact,
-        contentHeight: 205,
+        contentHeight: 211,
         description:
             'What are the potential outcomes of this study? Describe how your findings could improve learning experiences, teaching practices, educational policy, etc.',
         required: true,
@@ -43,7 +43,7 @@ export const editableTextFields: EditableTextField[] = [
         label: FIELD_TITLES.additionalNotes,
         id: 'additionalNotes',
         maxCharacters: CHARACTER_LIMITS.additionalNotes,
-        contentHeight: 105,
+        contentHeight: 111,
         description:
             'Add any other information, constraints, or questions for the Data Partner. This might include timing, special requirements, references, or related work.',
         required: false,
