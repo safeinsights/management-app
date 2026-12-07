@@ -1,5 +1,6 @@
 import { type UserSession, isLabOrg, isEnclaveOrg, isOrgAdmin } from './types'
 import type { StudyStatus } from '@/database/types'
+import { ENCLAVE_VIEWABLE_STUDY_STATUS } from '@/lib/job-status-rules'
 import { AbilityBuilder, createMongoAbility, subject } from '@casl/ability'
 import {
     AppAbility,
@@ -10,17 +11,6 @@ import {
 } from './permission-types'
 
 export { subject, type AppAbility, type PermissionsActionSubjectMap, type PermissionsSubjectToObjectMap, toRecord }
-
-// A Record<StudyStatus, …> so a new StudyStatus is a TypeScript error until someone makes an
-// explicit visible/hidden decision (OTTER-596).
-const ENCLAVE_VIEWABLE_STUDY_STATUS: Record<StudyStatus, boolean> = {
-    DRAFT: false,
-    'PENDING-REVIEW': true,
-    'CHANGE-REQUESTED': true,
-    APPROVED: true,
-    REJECTED: true,
-    ARCHIVED: true,
-}
 
 // Positive `$in` on purpose: it fails CLOSED when `status` is absent from the subject, whereas
 // `$ne: 'DRAFT'` would fail OPEN.

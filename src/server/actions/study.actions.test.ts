@@ -5,6 +5,7 @@ import {
     BLANK_UUID,
     actionResult,
     buildFeedback,
+    captureStudyEvents,
     createTestProposalDraft,
     db,
     getAuditEntries,
@@ -1033,6 +1034,7 @@ describe('submitProposalReviewAction', () => {
             jobStatus: 'CODE-SUBMITTED',
         })
 
+        const events = captureStudyEvents()
         const result = await submitProposalReviewAction({
             studyId: study.id,
             orgSlug: org.slug,
@@ -1040,9 +1042,7 @@ describe('submitProposalReviewAction', () => {
             feedback: validFeedback,
             reviewVersion: 1,
         })
-        const value = actionResult(result)
-        expect(typeof value.submitterFullName).toBe('string')
-        expect(value.submitterFullName.length).toBeGreaterThan(0)
+        actionResult(result)
 
         const rows = await loadCommentRows(study.id)
         expect(rows).toHaveLength(1)
@@ -1063,6 +1063,15 @@ describe('submitProposalReviewAction', () => {
 
         const job = await latestJobForStudy(study.id)
         expect(job.statusChanges.find((sc) => sc.status === 'JOB-READY')).toBeTruthy()
+        // One event, naming the job the approval moved, so other tabs refresh its data too.
+        expect(events.events).toEqual([
+            expect.objectContaining({
+                studyId: study.id,
+                change: 'proposal-review-submitted',
+                jobId: job.id,
+                submittedBy: { name: user.fullName },
+            }),
+        ])
 
         await waitFor(async () => {
             const audit = await getAuditEntries(study.id, 'STUDY')
@@ -2047,6 +2056,7 @@ describe('submitCodeReviewDecisionAction', () => {
     it('approve writes a code-review row, advances the job, and approves the study', async () => {
         const { user, org, study, job } = await setApprovedStudyAndCodeSubmitted()
 
+        const events = captureStudyEvents()
         const result = await submitCodeReviewDecisionAction({
             studyId: study.id,
             orgSlug: org.slug,
@@ -2054,8 +2064,16 @@ describe('submitCodeReviewDecisionAction', () => {
             feedback: validFeedback,
             criteria: validCriteria,
         })
-        const value = actionResult(result)
-        expect(typeof value.submitterFullName).toBe('string')
+        actionResult(result)
+        // approveJobCode transitions with publish: false, so the decision is the only event.
+        expect(events.events).toEqual([
+            expect.objectContaining({
+                studyId: study.id,
+                jobId: job.id,
+                change: 'code-review-submitted',
+                submittedBy: { name: user.fullName },
+            }),
+        ])
 
         const rows = await loadCodeReviewRows(study.id)
         expect(rows).toHaveLength(1)
@@ -2117,8 +2135,7 @@ describe('submitCodeReviewDecisionAction', () => {
             feedback: validFeedback,
             criteria: validCriteria,
         })
-        const value = actionResult(result)
-        expect(typeof value.submitterFullName).toBe('string')
+        actionResult(result)
 
         const rows = await loadCodeReviewRows(study.id)
         expect(rows).toHaveLength(1)
@@ -2250,8 +2267,7 @@ describe('submitCodeReviewDecisionAction', () => {
             },
         })
 
-        const value = actionResult(result)
-        expect(typeof value.submitterFullName).toBe('string')
+        actionResult(result)
 
         const rows = await loadCodeReviewRows(study.id)
         expect(rows).toHaveLength(1)

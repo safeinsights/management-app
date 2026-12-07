@@ -7,7 +7,7 @@ import type { Language } from '@/database/types'
 import { useProposal } from '@/contexts/proposal'
 import { useSubmissionRedirectListener } from '@/hooks/use-submission-redirect-listener'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
-import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { DraftProposalFooter } from './footer'
 import { ProposalFieldsSection, type MemberOption } from './proposal-fields-section'
 import { type ProposalTab } from './proposal-tabs'
@@ -64,16 +64,11 @@ export const ProposalForm: FC<ProposalFormProps> = ({
     videoDurationMinutes = null,
     isExploreBannerFirstVisit = false,
 }) => {
-    const { studyId, form, websocketProvider, yjsForm, tabSessionId } = useProposal()
+    const { studyId, form, websocketProvider, yjsForm } = useProposal()
     const tabs = useProposalTabs()
     const { orgSlug } = useParams<{ orgSlug: string }>()
 
-    useSubmissionRedirectListener({
-        provider: yjsForm.provider,
-        orgSlug,
-        studyId,
-        currentTabId: tabSessionId,
-    })
+    useSubmissionRedirectListener({ orgSlug, studyId, types: ['proposal-submitted'] })
 
     return (
         <StudyKickOutProvider
@@ -88,7 +83,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
                     form={form}
                     yjsForm={yjsForm}
                     websocketProvider={websocketProvider}
-                    step={STUDY_PROPOSAL_STEP}
+                    step={SUBMIT_PROPOSAL_STEP}
                     orgName={orgName}
                     language={language}
                     members={members}

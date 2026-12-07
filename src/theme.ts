@@ -17,6 +17,7 @@ import {
     type InputProps,
     MantineColorsTuple,
     Modal,
+    type ModalProps,
     Notification,
     PinInput,
     Radio,
@@ -230,16 +231,18 @@ export const buttonVars = (_theme: unknown, props: ButtonProps): { root: Record<
     },
 })
 
+// Figma puts the error row Spacing/xs below the input (OTTER-952); Mantine's offset is half that.
+export const INPUT_ERROR_OFFSET = 'var(--mantine-spacing-xs)'
+
 // Only the default variant takes the focus border: unstyled inputs, which Mantine also uses inside
 // its own components, are meant to show none.
-// Figma puts the error row Spacing/xs below the input (OTTER-952); Mantine's offset is half that.
 export const inputVars = (
     _theme: unknown,
     props: InputProps,
     ctx?: { offsetBottom?: boolean },
 ): { wrapper: Record<string, string> } => ({
     wrapper: {
-        ...(ctx?.offsetBottom ? { '--input-margin-bottom': 'var(--mantine-spacing-xs)' } : {}),
+        ...(ctx?.offsetBottom ? { '--input-margin-bottom': INPUT_ERROR_OFFSET } : {}),
         '--input-disabled-bg': semanticColor('surface.disabled.medium'),
         '--input-disabled-color': semanticColor('text.disabled'),
         ...(!props.variant || props.variant === 'default'
@@ -247,6 +250,42 @@ export const inputVars = (
             : {}),
     },
 })
+
+// Header keeps its own inline padding so `padding={0}` can flush just the body, e.g. a file preview.
+// Legal gates lead with the document name, so `legal` centers a large title with no tinted bar.
+export const modalStyles = (_theme: unknown, props: ModalProps) => {
+    const legal = props.variant === 'legal'
+    return {
+        header: {
+            paddingInline: 'var(--mantine-spacing-xxl)',
+            gap: 'var(--mantine-spacing-md)',
+            ...(legal
+                ? {
+                      justifyContent: 'center',
+                      paddingTop: 'var(--mantine-spacing-xxl)',
+                      paddingBottom: 'var(--mantine-spacing-lg)',
+                  }
+                : { paddingBlock: 'var(--mantine-spacing-md)', backgroundColor: semanticColor('surface.sunken') }),
+        },
+        body: { padding: 'var(--mb-padding)', ...(legal ? { paddingTop: 0 } : {}) },
+        close: {
+            backgroundColor: semanticColor('icon.light'),
+            color: semanticColor('text.white'),
+            borderRadius: '100%',
+            height: rem(16),
+            width: rem(16),
+            minHeight: rem(16),
+            minWidth: rem(16),
+        },
+        // Mantine's line-height 1 crams a title that wraps in a narrow modal.
+        title: {
+            fontSize: legal ? 'var(--mantine-h3-font-size)' : 'var(--mantine-font-size-md)',
+            fontWeight: fontWeight.bold,
+            lineHeight: 'var(--si-line-height-heading)',
+            ...(legal ? { textAlign: 'center' as const } : {}),
+        },
+    }
+}
 
 export const theme = createTheme({
     fontFamily: fontFamilySans,
@@ -381,33 +420,10 @@ export const theme = createTheme({
             },
             vars: buttonVars,
         },
-        // Header keeps its own inline padding so `padding={0}` can flush just the body, e.g. a file preview.
         Modal: Modal.extend({
-            defaultProps: { padding: 'xxl' },
-            styles: {
-                header: {
-                    paddingBlock: 'var(--mantine-spacing-md)',
-                    paddingInline: 'var(--mantine-spacing-xxl)',
-                    gap: 'var(--mantine-spacing-md)',
-                    backgroundColor: semanticColor('surface.sunken'),
-                },
-                body: { padding: 'var(--mb-padding)' },
-                close: {
-                    backgroundColor: semanticColor('icon.light'),
-                    color: semanticColor('text.white'),
-                    borderRadius: '100%',
-                    height: rem(16),
-                    width: rem(16),
-                    minHeight: rem(16),
-                    minWidth: rem(16),
-                },
-                // Mantine's line-height 1 crams a title that wraps in a narrow modal.
-                title: {
-                    fontSize: 'var(--mantine-font-size-md)',
-                    fontWeight: fontWeight.bold,
-                    lineHeight: 'var(--si-line-height-heading)',
-                },
-            },
+            // Mantine's CloseButton ships with no accessible name.
+            defaultProps: { padding: 'xxl', closeButtonProps: { 'aria-label': 'Close' } },
+            styles: modalStyles,
         }),
         // Figma pads accordion content 24/16; Mantine's content box is only reachable through styles.
         Accordion: Accordion.extend({
@@ -436,8 +452,7 @@ export const theme = createTheme({
         }),
         Notification: Notification.extend({
             // Mantine's CloseButton ships no accessible name and its icon has no <title>, so every
-            // toast would otherwise present an unlabelled dismiss control. Matches how the modals in
-            // this repo already label theirs.
+            // toast would otherwise present an unlabelled dismiss control. Matches the Modal default.
             defaultProps: { closeButtonProps: { 'aria-label': 'Close' } },
             styles: {
                 root: {

@@ -19,6 +19,7 @@ interface SecurityKeyFieldsProps {
     withLostKeyHelp?: boolean
     value?: string
     onValueChange?: (value: string) => void
+    validateOnBlur?: boolean
 }
 
 // The key entry shared by every key card; each card renders its own header above it.
@@ -33,15 +34,18 @@ export const SecurityKeyFields: FC<SecurityKeyFieldsProps> = ({
     withLostKeyHelp = true,
     value: heldValue,
     onValueChange,
+    validateOnBlur,
 }) => {
-    const { value, setValue, error, isDecrypting, isLoadingFiles, inputRef, handleSubmit } = useSecurityKeyForm({
-        job,
-        type,
-        onDecrypted,
-        onKeyAccepted,
-        value: heldValue,
-        onValueChange,
-    })
+    const { value, handleChange, handleBlur, error, isDecrypting, isLoadingFiles, inputRef, handleSubmit } =
+        useSecurityKeyForm({
+            job,
+            type,
+            onDecrypted,
+            onKeyAccepted,
+            value: heldValue,
+            onValueChange,
+            validateOnBlur,
+        })
 
     return (
         <>
@@ -51,7 +55,9 @@ export const SecurityKeyFields: FC<SecurityKeyFieldsProps> = ({
                 autoFocus={autoFocus}
                 placeholder="Enter your security key"
                 value={value}
-                onChange={(event) => setValue(event.currentTarget.value)}
+                onChange={(event) => handleChange(event.currentTarget.value)}
+                onBlur={handleBlur}
+                reservesErrorRow={validateOnBlur}
                 error={error}
                 disabled={isDecrypting}
             />
