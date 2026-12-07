@@ -12,7 +12,7 @@ import { countCharacters } from '@/lib/field-limits'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import { PageLayout } from '@/components/page-layout'
 
-export const metadata: Metadata = { title: 'Study proposal' }
+export const metadata: Metadata = { title: STUDY_PROPOSAL_STEP.heading }
 
 export default async function StudyProposalRoute(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
