@@ -54,6 +54,15 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         router.refresh()
     }
 
+    const refreshFor = (event: StudyEvent) => {
+        if (event.change !== 'job-file-activity') return refresh(event.jobId ? queryKeys.job(event.jobId) : null)
+        if (!event.jobId) return
+        // File activity changes nothing a server component renders, so no page refresh. The cancel makes
+        // a first load that is still in flight read again instead of keeping a read from before the write.
+        const queryKey = queryKeys.jobFileActivityAll(event.jobId)
+        void queryClient.cancelQueries({ queryKey }).then(() => queryClient.invalidateQueries({ queryKey }))
+    }
+
     // Events can be missed while the room is not synced, and nothing says which job they named.
     const recover = useEffectEvent(() => refresh(queryKeys.jobAll()))
 
@@ -61,7 +70,7 @@ function useStudyEventsChannel(studyId: string): StudyEvents {
         if (event.studyId !== studyId) return
         if (event.change === 'resync') recover()
         // This tab's own mutation already refreshed it, through its action response or navigation.
-        else if (event.originTabId !== tabId) refresh(event.jobId ? queryKeys.job(event.jobId) : null)
+        else if (event.originTabId !== tabId) refreshFor(event)
         listeners.current.forEach((listener) => listener(event))
     })
 

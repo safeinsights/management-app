@@ -1,5 +1,7 @@
 import { type Mock } from 'vitest'
 import {
+    act,
+    captureStudyEvents,
     createTestQueryClient,
     db,
     describe,
@@ -17,6 +19,7 @@ import { useParams } from 'next/navigation'
 import type { JobFileActivity } from '@/server/db/queries'
 import type { JobFileInfo } from '@/lib/types'
 import { useOutputsFiles } from './use-outputs-files'
+import { useStudyEvents } from './use-study-events'
 import { queryKeys } from '@/lib/query-keys'
 
 const ORG_SLUG = 'memorial'
@@ -98,6 +101,19 @@ describe('useOutputsFiles activity display', () => {
 
         await waitFor(() => expect(result.current.rows[0].activityState).toBe('known'))
         expect(result.current.rows[0].activity?.action).toBe('VIEWED')
+    })
+
+    it('names its tab when it records a view, so the study event skips this tab', async () => {
+        const { jobId, file } = await insertTwoSidedOutput()
+        const { result } = renderFiles(jobId, [file])
+        await waitFor(() => expect(result.current.rows[0].activityState).toBe('known'))
+        const capture = captureStudyEvents()
+        const tabId = renderHook(() => useStudyEvents().tabId).result.current
+
+        act(() => result.current.onView(result.current.rows[0]))
+
+        await waitFor(() => expect(capture.events).toHaveLength(1))
+        expect(capture.events[0]).toMatchObject({ change: 'job-file-activity', jobId, originTabId: tabId })
     })
 
     it('asserts nothing about activity while the first request is in flight', async () => {
