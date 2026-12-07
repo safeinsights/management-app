@@ -21,6 +21,8 @@ function useStarterCodePreload(studyId: string) {
         queryKey: queryKeys.starterCodePreload(studyId),
         queryFn: () => ensureStarterCodePreloadAction({ studyId }),
         staleTime: Infinity,
+        // A write, so not on the global poll: it would bring back a template emptied out in the IDE.
+        refetchInterval: false,
         // Best-effort like /code: a failed copy still shows the files, straight away.
         retry: false,
     })
