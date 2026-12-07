@@ -1,12 +1,11 @@
 'use client'
 
-import { FC, type ReactNode } from 'react'
+import { FC } from 'react'
 import { Anchor, Box, Group, Select, Stack, Text } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
-import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
 import { DatasetMultiSelect } from '@/components/dataset-multi-select'
@@ -177,16 +176,6 @@ const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form,
     )
 }
 
-// Figma measures each gap from the input box, so the row a field renders under it (FormField's
-// reserved error line, the editor's counter) comes out of the gap.
-const ERROR_ROW_HEIGHT = `calc(var(--mantine-spacing-xs) + ${ERROR_LINE_MIN_HEIGHT})`
-const COUNTER_ROW_HEIGHT =
-    'calc(var(--mantine-spacing-xxs) + var(--mantine-font-size-xs) * var(--mantine-line-height-xs))'
-
-const GapBelow: FC<{ gap: 'xl' | 'xxl'; rowHeight: string; children: ReactNode }> = ({ gap, rowHeight, children }) => (
-    <Box mb={`calc(var(--mantine-spacing-${gap}) - ${rowHeight})`}>{children}</Box>
-)
-
 const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) => (
     <Group gap="xs" wrap="nowrap">
         <Text component="dt" w={200} fz="sm" fw={fontWeight.bold} lh="var(--si-line-height-tight)">
@@ -244,46 +233,41 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                 <Stack gap="lg">
                     <Text>{intro}</Text>
 
-                    <Stack gap="xl">
-                        <SetupChoices orgName={orgName} language={language} />
+                    <Stack gap="xxl">
+                        <Stack gap="xl">
+                            <SetupChoices orgName={orgName} language={language} />
 
-                        <Stack gap={0}>
-                            <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
-                                <DatasetsOfInterestField
-                                    form={form}
-                                    yjsForm={yjsForm}
-                                    orgName={orgName}
-                                    enclaveOrgSlug={enclaveOrgSlug}
-                                    saveStatus={datasetsSaveStatus}
-                                />
-                            </GapBelow>
+                            <DatasetsOfInterestField
+                                form={form}
+                                yjsForm={yjsForm}
+                                orgName={orgName}
+                                enclaveOrgSlug={enclaveOrgSlug}
+                                saveStatus={datasetsSaveStatus}
+                            />
 
                             {editableTextFields.map((field) => (
-                                <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
-                                    <ProposalTextFieldEntry
-                                        field={field}
-                                        form={form}
-                                        studyId={studyId}
-                                        websocketProvider={websocketProvider}
-                                    />
-                                </GapBelow>
+                                <ProposalTextFieldEntry
+                                    key={field.id}
+                                    field={field}
+                                    form={form}
+                                    studyId={studyId}
+                                    websocketProvider={websocketProvider}
+                                />
                             ))}
 
-                            <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
-                                <PrincipalInvestigatorField
-                                    form={form}
-                                    yjsForm={yjsForm}
-                                    members={members}
-                                    saveStatus={piSaveStatus}
-                                />
-                            </GapBelow>
-
-                            <ResearcherField
-                                researcherName={researcherName}
-                                orgName={orgName}
-                                isDraftCreator={isDraftCreator}
+                            <PrincipalInvestigatorField
+                                form={form}
+                                yjsForm={yjsForm}
+                                members={members}
+                                saveStatus={piSaveStatus}
                             />
                         </Stack>
+
+                        <ResearcherField
+                            researcherName={researcherName}
+                            orgName={orgName}
+                            isDraftCreator={isDraftCreator}
+                        />
                     </Stack>
                 </Stack>
             </ProposalStepHeader>
