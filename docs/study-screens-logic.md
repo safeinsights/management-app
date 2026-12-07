@@ -412,7 +412,7 @@ faithful to the old `useStudyHref`.
 | 2   | `isDraft`                                                                          | `studyEdit` (+ `delete-draft`)     |
 | 3   | `nextCodeRoundInDraft`                                                             | `studyResubmit`                    |
 | 4   | `APPROVED && hasAnyJob && !hasSubmittedCode`                                       | `studyCode`                        |
-| 5   | `hasAnyJob && (APPROVED \|\| hasSubmittedCode)`                                    | `studyView`                        |
+| 5   | `hasSubmittedCode`                                                                 | `studyView`                        |
 | 6   | `APPROVED && researcherAgreementsAcked`                                            | `studyCode`                        |
 | 7   | post-submission status (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
 | 8   | fallback                                                                           | `studyView`                        |
@@ -426,7 +426,7 @@ reopened after an outputs decision is still a **Code draft**, but `/code` serves
 view-only and its Submit is the first submission, not a resubmission with a note. The row opens Edit
 code instead (OTTER-1073).
 
-Rule 5 needs approval or submitted code, not just a job, because a draft that launched the IDE from
+Rule 5 needs submitted code, not just a job, because a draft that launched the IDE from
 Explore example data keeps that round job through review: a proposal under review, needing revision
 or declined still opens `/submitted` (rule 7). A study a code rejection ended is `REJECTED` with
 submitted code, and keeps opening `/view`.
