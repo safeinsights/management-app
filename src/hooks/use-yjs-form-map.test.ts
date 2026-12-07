@@ -96,7 +96,7 @@ describe('useYjsFormMap', () => {
         })
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
@@ -132,7 +132,7 @@ describe('useYjsFormMap', () => {
         )
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
@@ -165,7 +165,7 @@ describe('useYjsFormMap', () => {
         )
 
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const remoteOrigin = Symbol('remote')
@@ -206,7 +206,7 @@ describe('useYjsFormMap', () => {
         seedDoc.getMap('fields').set('title', 'FromCRDT')
         Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
 
-        handle.triggerSync()
+        await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
         await waitFor(() => expect(form.getValues().title).toBe('FromCRDT'))
@@ -237,7 +237,7 @@ describe('useYjsFormMap', () => {
         seedDoc.getMap('fields').set('piName', 'Remote PI')
         Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
 
-        handle.triggerSync()
+        await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
         await waitFor(() => expect(form.getValues().piName).toBe('Remote PI'))
@@ -282,7 +282,7 @@ describe('useYjsFormMap', () => {
 
         expect(constructed).toHaveLength(1)
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         // A non-LOCAL_ORIGIN origin so the hook's observer treats it as a remote update.
@@ -311,7 +311,7 @@ describe('useYjsFormMap', () => {
 
         expect(constructed).toHaveLength(1)
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const peerB = new Y.Doc()
@@ -350,7 +350,7 @@ describe('useYjsFormMap', () => {
         })
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const fieldsMap = hookResult.result.current.fieldsMap!
@@ -377,7 +377,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         expect(hookResult.result.current.fieldsMap!.get('title')).toBe('Original')
@@ -392,7 +392,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         // A no-op push (value already in the map) must not flag the field.
@@ -412,7 +412,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         hookResult.result.current.pushPI(faker.string.uuid(), 'Dr. New')
@@ -431,7 +431,7 @@ describe('useYjsFormMap', () => {
         })
 
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const remoteOrigin = Symbol('remote')

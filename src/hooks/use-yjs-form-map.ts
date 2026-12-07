@@ -8,6 +8,7 @@ import * as Y from 'yjs'
 
 import { captureError } from '@/components/errors'
 import { isActionError } from '@/lib/errors'
+import { attachNextTick } from '@/lib/realtime/attach-next-tick'
 import { PROPOSAL_FIELDS_MAP_NAME, proposalFieldsDocName } from '@/lib/collaboration-documents'
 import { getYjsDocumentUpdatedAtAction } from '@/server/actions/editor.actions'
 import {
@@ -94,7 +95,7 @@ export function useYjsFormMap({ studyId, form, websocketProvider, collabKeys = C
 
         // With a shared websocketProvider the constructor leaves manageSocket=false and does not
         // register the provider, so without attach() no SYNC_STEP1 ever leaves the client.
-        next.attach()
+        const cancelAttach = attachNextTick(next)
 
         // eslint-disable-next-line react-hooks/set-state-in-effect -- exposing an effect-created external resource
         setProvider(next)
@@ -133,6 +134,7 @@ export function useYjsFormMap({ studyId, form, websocketProvider, collabKeys = C
         }
 
         return () => {
+            cancelAttach()
             next.off('synced', onSynced)
             next.destroy()
             doc.destroy()

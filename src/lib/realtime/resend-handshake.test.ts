@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Server } from '@hocuspocus/server'
 import type * as HocuspocusClient from '@hocuspocus/provider'
 import { Doc } from 'yjs'
-import { resendHandshake } from './collaborative-editor'
+import { resendHandshake } from './resend-handshake'
 
 const { HocuspocusProvider, HocuspocusProviderWebsocket } =
     await vi.importActual<typeof HocuspocusClient>('@hocuspocus/provider')
