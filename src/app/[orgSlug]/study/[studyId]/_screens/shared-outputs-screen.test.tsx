@@ -431,7 +431,7 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const keyArea = within(card()).getByTestId('security-key-form')
         expect(await within(keyArea).findByRole('button', { name: 'View files' })).toBeInTheDocument()
         expect(within(keyArea).getByText('Output files')).toBeInTheDocument()
-        expect(within(keyArea).getByText(/^Security key/)).toContainElement(within(keyArea).getByLabelText('required'))
+        expect(within(keyArea).getByText(/^Security key/)).toContainElement(within(keyArea).getByText('required'))
         expect(within(keyArea).getByText('Lost your key?')).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: 'View' })).toBeNull()
         expect(screen.queryByText(/issued to you during sign-up/)).toBeNull()
