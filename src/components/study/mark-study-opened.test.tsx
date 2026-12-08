@@ -7,8 +7,10 @@ import {
     faker,
     insertTestOrg,
     insertTestStudyJobData,
+    insertTestStudyOnly,
     it,
     type Mock,
+    mockDualRoleSessionWithTestData,
     mockSessionWithTestData,
     render,
     renderWithProviders,
@@ -79,6 +81,45 @@ describe('MarkStudyOpened', () => {
         await waitFor(async () => {
             expect((await openedAt(first.id, user.id))!.getTime()).toBeGreaterThan(entered.getTime())
             expect(await openedAt(second.id, user.id)).toBeInstanceOf(Date)
+        })
+        unmount()
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    })
+
+    // OTTER-1078: the route's org is the side the visit is for, so moving to the study's other side
+    // leaves one side and enters the other.
+    it('stamps each side of the study under its own org when the route switches sides', async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyOnly({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            status: 'PENDING-REVIEW',
+        })
+        const sideOpenedAt = async (orgId: string) =>
+            (
+                await db
+                    .selectFrom('studyLastOpened')
+                    .select('openedAt')
+                    .where('studyId', '=', study.id)
+                    .where('userId', '=', user.id)
+                    .where('orgId', '=', orgId)
+                    .executeTakeFirst()
+            )?.openedAt
+        const queryClient = createTestQueryClient()
+        onRoute({ orgSlug: enclaveOrg.slug, studyId: study.id })
+
+        const { rerender, unmount } = render(<MarkStudyOpened />, { wrapper: createTestQueryWrapper({ queryClient }) })
+        await waitFor(async () => expect(await sideOpenedAt(enclaveOrg.id)).toBeInstanceOf(Date))
+        const entered = (await sideOpenedAt(enclaveOrg.id))!
+        expect(await sideOpenedAt(labOrg.id)).toBeUndefined()
+
+        onRoute({ orgSlug: labOrg.slug, studyId: study.id })
+        rerender(<MarkStudyOpened />)
+
+        await waitFor(async () => {
+            expect((await sideOpenedAt(enclaveOrg.id))!.getTime()).toBeGreaterThan(entered.getTime())
+            expect(await sideOpenedAt(labOrg.id)).toBeInstanceOf(Date)
         })
         unmount()
         await waitFor(() => expect(queryClient.isMutating()).toBe(0))

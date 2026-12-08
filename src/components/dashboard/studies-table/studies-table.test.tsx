@@ -395,7 +395,7 @@ describe('Studies Table', () => {
             if (openedAt) {
                 await db
                     .insertInto('studyLastOpened')
-                    .values({ studyId: study.id, userId: orgs.user.id, openedAt })
+                    .values({ studyId: study.id, userId: orgs.user.id, orgId: orgs.enclave.id, openedAt })
                     .execute()
             }
             const navKey = queryKeys.navUnread(orgs.user.id)
