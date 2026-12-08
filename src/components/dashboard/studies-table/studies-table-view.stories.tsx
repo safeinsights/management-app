@@ -88,6 +88,18 @@ export const ResearchLabEmpty: Story = () => (
     </div>
 )
 
+export const ResearchLabEmptyNewStudyPending: Story = () => (
+    <div style={{ padding: 24 }}>
+        <StudiesTableView
+            {...table([], 'researcher', 'org')}
+            title="All studies"
+            newStudyHref={Routes.studyRequest({ orgSlug: 'kinetic-lab' })}
+            isNewStudyPending
+            paperWrapper
+        />
+    </div>
+)
+
 export const DataPartnerWithStudies: Story = () => (
     <div style={{ padding: 24 }}>
         <StudiesTableView

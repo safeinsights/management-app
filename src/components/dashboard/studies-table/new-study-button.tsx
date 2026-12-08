@@ -8,7 +8,7 @@ import { Button, Loader } from '@mantine/core'
 import { PlusIcon } from '@phosphor-icons/react/dist/ssr'
 import { semanticColor } from '@/theme/tokens'
 
-type NavigateEvent = { preventDefault: () => void }
+export type NavigateEvent = { preventDefault: () => void }
 
 export function useNewStudyNavigation(href: Route | undefined) {
     const router = useRouter()

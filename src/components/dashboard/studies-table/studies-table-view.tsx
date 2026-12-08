@@ -3,12 +3,11 @@
 import type { ReactNode } from 'react'
 import type { Route } from 'next'
 import { Divider, Group, Paper, Stack, Table, TableTbody, Text, Title } from '@mantine/core'
-import { PlusIcon } from '@phosphor-icons/react/dist/ssr'
-import { ButtonLink } from '@/components/links'
 import { ErrorAlert } from '@/components/errors'
 import { RefresherSlot } from '@/components/refresher'
 import { TableHeader, tableMinWidth, type ColumnDef } from './columns'
 import { EmptyState } from './empty-state'
+import { NewStudyButton, type NavigateEvent } from './new-study-button'
 import type { RowModel } from './row-model'
 import type { ColumnId, SortState } from './sort'
 import { StudyRowView, type DeleteDraftComponent } from './study-row-view'
@@ -25,6 +24,8 @@ export type StudiesTableViewProps = {
     description?: string
     showDescription?: boolean
     newStudyHref?: Route
+    isNewStudyPending?: boolean
+    onNewStudyNavigate?: (event: NavigateEvent) => void
     refresher?: ReactNode
     isError?: boolean
     errorMessage?: string
@@ -35,7 +36,7 @@ export type StudiesTableViewProps = {
 type StudiesTableBodyProps = Pick<
     StudiesTableViewProps,
     'rows' | 'columns' | 'sort' | 'onSort' | 'audience' | 'isError' | 'errorMessage' | 'DeleteDraft'
->
+> & { isEmptyStateLinkDisabled: boolean }
 
 function StudiesTableBody({
     rows,
@@ -46,6 +47,7 @@ function StudiesTableBody({
     isError,
     errorMessage,
     DeleteDraft,
+    isEmptyStateLinkDisabled,
 }: StudiesTableBodyProps) {
     if (isError) {
         return <ErrorAlert error={`Failed to load studies: ${errorMessage}`} />
@@ -69,7 +71,7 @@ function StudiesTableBody({
                     ))}
                 </TableTbody>
             </Table>
-            <EmptyState audience={audience} isVisible={rows.length === 0} />
+            <EmptyState audience={audience} isVisible={rows.length === 0} isLinkDisabled={isEmptyStateLinkDisabled} />
         </>
     )
 }
@@ -79,6 +81,8 @@ export function StudiesTableView({
     description,
     showDescription = false,
     newStudyHref,
+    isNewStudyPending = false,
+    onNewStudyNavigate,
     refresher,
     isError = false,
     errorMessage = '',
@@ -89,16 +93,22 @@ export function StudiesTableView({
         <Stack>
             <Group justify="space-between" align="center">
                 {title && <Title order={3}>{title}</Title>}
-                {newStudyHref && (
-                    <ButtonLink leftSection={<PlusIcon />} data-testid="new-study" href={newStudyHref}>
-                        New study
-                    </ButtonLink>
-                )}
+                <NewStudyButton
+                    href={newStudyHref}
+                    isPending={isNewStudyPending}
+                    onNavigate={onNewStudyNavigate}
+                    isVisible={!!newStudyHref}
+                />
             </Group>
             <Divider />
             {description && showDescription && <Text>{description}</Text>}
             <RefresherSlot>{refresher}</RefresherSlot>
-            <StudiesTableBody {...table} isError={isError} errorMessage={errorMessage} />
+            <StudiesTableBody
+                {...table}
+                isError={isError}
+                errorMessage={errorMessage}
+                isEmptyStateLinkDisabled={isNewStudyPending}
+            />
         </Stack>
     )
 
