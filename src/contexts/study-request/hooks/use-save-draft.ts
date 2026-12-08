@@ -70,7 +70,7 @@ export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: Use
         onError: reportMutationError('Failed to save draft'),
     })
 
-    const saveOnce = useSubmitOnce(mutation.mutate)
+    const { submit: saveOnce } = useSubmitOnce(mutation)
 
     const saveDraft = useCallback(
         (formValues: StudyProposalFormValues, options?: MutationOptions) => {
@@ -84,6 +84,7 @@ export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: Use
 
     return {
         saveDraft,
+        // Not isSubmitting: the Step 1 page keeps its own busy state until it navigates.
         isSaving: mutation.isPending,
     }
 }

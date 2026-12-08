@@ -164,7 +164,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             }),
     })
 
-    const submitOnce = useSubmitOnce(submitMutation.mutate)
+    const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
         (args: { mainFileName: string; fileNames: string[] }) => {
@@ -174,9 +174,6 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
         },
         [noteForm, submitOnce],
     )
-
-    // isPending clears when the action resolves, before the study page replaces this one.
-    const isSubmitting = submitMutation.isPending || submitMutation.isSuccess
 
     const value = useMemo<EditCodeResubmitContextValue>(
         () => ({

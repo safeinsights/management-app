@@ -53,7 +53,7 @@ export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseR
         onError: (error) => reportSubmissionFailure(error, [saveDraft(), flushNote()]),
     })
 
-    const submitOnce = useSubmitOnce(mutation.mutate)
+    const { submit: submitOnce, isSubmitting } = useSubmitOnce(mutation)
 
     const resubmit = useCallback(() => {
         const proposalValidation = form.validate()
@@ -63,6 +63,5 @@ export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseR
         submitOnce()
     }, [form, noteForm, submitOnce])
 
-    // isPending clears when the action resolves, before the submitted page replaces this one.
-    return { resubmit, isSubmitting: mutation.isPending || mutation.isSuccess }
+    return { resubmit, isSubmitting }
 }

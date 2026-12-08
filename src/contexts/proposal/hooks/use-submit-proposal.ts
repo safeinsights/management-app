@@ -50,7 +50,7 @@ export function useSubmitProposal({ studyId, form }: UseSubmitProposalOptions) {
         onError: (error) => reportSubmissionFailure(error, [saveDraft()]),
     })
 
-    const submitOnce = useSubmitOnce(mutation.mutate)
+    const { submit: submitOnce, isSubmitting } = useSubmitOnce(mutation)
 
     const submitProposal = useCallback(() => {
         const validation = form.validate()
@@ -59,6 +59,5 @@ export function useSubmitProposal({ studyId, form }: UseSubmitProposalOptions) {
         submitOnce()
     }, [form, submitOnce])
 
-    // isPending clears when the action resolves, before the submitted page replaces this one.
-    return { submitProposal, isSubmitting: mutation.isPending || mutation.isSuccess }
+    return { submitProposal, isSubmitting }
 }

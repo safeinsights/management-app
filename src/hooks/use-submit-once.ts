@@ -1,24 +1,38 @@
 'use client'
 
-import { useRef } from 'react'
+import { useCallback, useRef } from 'react'
 
 import { type UseMutateFunction } from '@/common'
 
-// isPending flips only on the next render, so both clicks of a double-click would get past it.
-export function useSubmitOnce<TData, TVariables>(mutate: UseMutateFunction<TData, Error, TVariables>) {
+type SubmittableMutation<TData, TVariables> = {
+    mutate: UseMutateFunction<TData, Error, TVariables>
+    isPending: boolean
+    isSuccess: boolean
+}
+
+// For a submit that leaves the page on success. isPending flips only on the next render, so both
+// clicks of a double-click would get past it, and it clears before the next page replaces this one.
+export function useSubmitOnce<TData, TVariables>({
+    mutate,
+    isPending,
+    isSuccess,
+}: SubmittableMutation<TData, TVariables>) {
     const isLocked = useRef(false)
 
-    const submit: typeof mutate = (variables, options) => {
-        if (isLocked.current) return
-        isLocked.current = true
-        mutate(variables, {
-            ...options,
-            onError: (...args) => {
-                isLocked.current = false
-                options?.onError?.(...args)
-            },
-        })
-    }
+    const submit = useCallback<typeof mutate>(
+        (variables, options) => {
+            if (isLocked.current) return
+            isLocked.current = true
+            mutate(variables, {
+                ...options,
+                onError: (...args) => {
+                    isLocked.current = false
+                    options?.onError?.(...args)
+                },
+            })
+        },
+        [mutate],
+    )
 
-    return submit
+    return { submit, isSubmitting: isPending || isSuccess }
 }

@@ -320,16 +320,13 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
         },
     })
 
-    const submitOnce = useSubmitOnce(submitMutation.mutate)
+    const { submit: submitOnce, isSubmitting: isDirectSubmitting } = useSubmitOnce(submitMutation)
 
     // No file check here: the confirmation only opens when submitDisabledReason is null, and
     // submitStudyCodeAction rejects an empty list or a main file that is not in it.
     const submitDirectly = useCallback(() => {
         submitOnce()
     }, [submitOnce])
-
-    // isPending clears when the action resolves, before the next page replaces this one.
-    const isDirectSubmitting = submitMutation.isPending || submitMutation.isSuccess
 
     return {
         launchWorkspace,

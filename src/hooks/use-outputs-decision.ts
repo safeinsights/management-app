@@ -72,7 +72,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
     const feedbackError = resolveFeedbackError()
     const decisionError = hasAttemptedSubmit && selected === null ? OUTPUTS_DECISION_ERRORS.decisionMissing : undefined
 
-    const { mutate, isPending, isSuccess } = useMutation({
+    const mutation = useMutation({
         mutationFn: async (decision: OutputsDecision) => {
             // Only the sharing branch re-wraps; buildSharedFiles would throw on a missing AES key.
             const sharedFiles = decision === 'share-outputs' ? await buildSharedFiles(studyId, decryptedFiles) : []
@@ -112,7 +112,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         },
     })
 
-    const submit = useSubmitOnce(mutate)
+    const { submit, isSubmitting } = useSubmitOnce(mutation)
 
     const attemptSubmit = useCallback(() => {
         setHasAttemptedSubmit(true)
@@ -151,8 +151,8 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         closeModal: () => setConfirming(null),
         attemptSubmit,
         confirmSubmit,
-        // isPending clears when the action resolves, before the review page replaces this one, and the
-        // guard would silently drop a confirm from a reopened modal.
-        isSubmitting: isPending || isSuccess,
+        // onSuccess closes the modal, so this keeps Submit decision from reopening it before the page
+        // leaves, where the guard would silently drop the confirm.
+        isSubmitting,
     }
 }
