@@ -76,7 +76,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
                     showLaunchIde={studyHasCodeEnv}
                     description={FILES_DESCRIPTION}
                     submitError={submitError}
-                    isNested
+                    layout="nested"
                 />
             </ProposalStepHeader>
 

@@ -36,7 +36,7 @@ type ExploreFilesProps = { studyId: string; dataPartnerName: string }
 const ExploreFilesSection: FC<ExploreFilesProps> = ({ studyId, dataPartnerName }) => {
     const ide = useIDEFiles({ studyId })
 
-    return <YourFilesSection ide={ide} dataPartnerName={dataPartnerName} isExploreMode />
+    return <YourFilesSection ide={ide} dataPartnerName={dataPartnerName} layout="explore" />
 }
 
 const ExploreFiles: FC<ExploreFilesProps> = ({ studyId, dataPartnerName }) => {

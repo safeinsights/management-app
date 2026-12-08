@@ -89,7 +89,9 @@ describe('YourFilesSection', () => {
     // Launch IDE — a second one here would put two on screen.
     describe('nested in another panel (Edit code)', () => {
         it('renders no Launch IDE of its own', () => {
-            renderWithProviders(<YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isNested />)
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" layout="nested" />,
+            )
 
             expect(launchIde()).not.toBeInTheDocument()
         })
@@ -100,7 +102,7 @@ describe('YourFilesSection', () => {
                     ide={createMockIde()}
                     dataPartnerName="Test Data Partner"
                     description="View and manage your code files."
-                    isNested
+                    layout="nested"
                 />,
             )
 
@@ -111,7 +113,9 @@ describe('YourFilesSection', () => {
         })
 
         it('still renders the files table and the upload affordance', () => {
-            renderWithProviders(<YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isNested />)
+            renderWithProviders(
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" layout="nested" />,
+            )
 
             expect(screen.getByText('main.R')).toBeInTheDocument()
             expect(screen.getByTestId('already-have-code')).toBeInTheDocument()
@@ -121,7 +125,7 @@ describe('YourFilesSection', () => {
     describe('on Explore example data', () => {
         it('titles the section "Files" and keeps Launch IDE in its header', () => {
             renderWithProviders(
-                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" layout="explore" />,
             )
 
             const section = screen.getByTestId('your-files-section')
@@ -131,7 +135,7 @@ describe('YourFilesSection', () => {
 
         it('lists the files with no upload and no main file to choose', () => {
             renderWithProviders(
-                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" isExploreMode />,
+                <YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" layout="explore" />,
             )
 
             expect(screen.getByText('main.R')).toBeInTheDocument()
@@ -148,7 +152,7 @@ describe('YourFilesSection', () => {
                 <YourFilesSection
                     ide={createMockIde({ mainFile: 'main.R', templateFileNames: ['main.R'], removeFile })}
                     dataPartnerName="Test Data Partner"
-                    isExploreMode
+                    layout="explore"
                 />,
             )
 
@@ -170,7 +174,7 @@ describe('YourFilesSection', () => {
                 <YourFilesSection
                     ide={createMockIde({ files: [], fileDetails: [], showEmptyState: true })}
                     dataPartnerName="Test Data Partner"
-                    isExploreMode
+                    layout="explore"
                 />,
             )
 
@@ -223,7 +227,7 @@ describe('submit error', () => {
                 ide={createMockIde()}
                 dataPartnerName="Test Data Partner"
                 submitError={SELECT_MAIN_FILE_MESSAGE}
-                isNested
+                layout="nested"
             />,
         )
 

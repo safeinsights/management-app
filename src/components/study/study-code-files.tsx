@@ -2,11 +2,17 @@ import type { StudyCodeIDE } from '@/hooks/use-ide-files'
 
 const isFilesReviewState = (ide: StudyCodeIDE) => !ide.isLoadingFiles && !ide.showEmptyState
 
+/**
+ * `card`: the standalone Code files card. `nested`: inside a caller's panel, which owns the card and
+ * Launch IDE. `explore`: Explore example data before approval, with no upload and no main file to pick.
+ */
+export type YourFilesLayout = 'card' | 'nested' | 'explore'
+
 type LaunchIdeVisibility = {
     ide: StudyCodeIDE
     isEditable?: boolean
     showLaunchIde?: boolean
-    isExploreMode?: boolean
+    layout?: YourFilesLayout
 }
 
 /**
@@ -18,5 +24,5 @@ export const showsLaunchIdeControl = ({
     ide,
     isEditable = true,
     showLaunchIde = true,
-    isExploreMode = false,
-}: LaunchIdeVisibility) => isEditable && showLaunchIde && (isExploreMode || isFilesReviewState(ide))
+    layout = 'card',
+}: LaunchIdeVisibility) => isEditable && showLaunchIde && (layout === 'explore' || isFilesReviewState(ide))
