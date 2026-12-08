@@ -158,6 +158,12 @@ describe('ProposalForm field hints (OTTER-769)', () => {
         expect(screen.queryByText(/from your lab/)).not.toBeInTheDocument()
     })
 
+    it('tells screen readers the researcher is required', () => {
+        renderForm()
+
+        expect(within(screen.getByText('Researcher')).getByText('required')).toBeInTheDocument()
+    })
+
     // The one hand-rolled description on the page, so the only one that can drift from the size
     // Mantine gives the rest.
     it('renders the researcher hint at the size every other description uses', () => {
