@@ -2,12 +2,13 @@
 
 import type { ReactNode } from 'react'
 import type { Route } from 'next'
+import type { LinkProps as NextLinkProps } from 'next/link'
 import { Divider, Group, Paper, Stack, Table, TableTbody, Text, Title } from '@mantine/core'
 import { ErrorAlert } from '@/components/errors'
 import { RefresherSlot } from '@/components/refresher'
 import { TableHeader, tableMinWidth, type ColumnDef } from './columns'
 import { EmptyState } from './empty-state'
-import { NewStudyButton, type NavigateEvent } from './new-study-button'
+import { NewStudyButton } from './new-study-button'
 import type { RowModel } from './row-model'
 import type { ColumnId, SortState } from './sort'
 import { StudyRowView, type DeleteDraftComponent } from './study-row-view'
@@ -25,7 +26,7 @@ export type StudiesTableViewProps = {
     showDescription?: boolean
     newStudyHref?: Route
     isNewStudyPending?: boolean
-    onNewStudyNavigate?: (event: NavigateEvent) => void
+    onNewStudyNavigate?: NextLinkProps<Route>['onNavigate']
     refresher?: ReactNode
     isError?: boolean
     errorMessage?: string

@@ -2,20 +2,18 @@
 
 import { useCallback, useTransition, type MouseEvent } from 'react'
 import type { Route } from 'next'
-import NextLink from 'next/link'
+import NextLink, { type LinkProps as NextLinkProps } from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Button, Loader } from '@mantine/core'
 import { PlusIcon } from '@phosphor-icons/react/dist/ssr'
 import { semanticColor } from '@/theme/tokens'
 
-export type NavigateEvent = { preventDefault: () => void }
-
 export function useNewStudyNavigation(href: Route | undefined) {
     const router = useRouter()
     const [isPending, startTransition] = useTransition()
 
-    const onNavigate = useCallback(
-        (event: NavigateEvent) => {
+    const onNavigate = useCallback<NonNullable<NextLinkProps<Route>['onNavigate']>>(
+        (event) => {
             if (!href) return
             // Cancels the Link's own navigation so the push runs inside our transition and isPending covers it.
             event.preventDefault()
@@ -35,7 +33,7 @@ const preventWhilePending = (isPending: boolean) => (event: MouseEvent<HTMLAncho
 type NewStudyButtonProps = {
     href: Route | undefined
     isPending: boolean
-    onNavigate?: (event: NavigateEvent) => void
+    onNavigate?: NextLinkProps<Route>['onNavigate']
     isVisible: boolean
 }
 
