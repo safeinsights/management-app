@@ -17,7 +17,7 @@ import { RDS_SSL } from '../../src/lib/db-connection.ts'
 import { pgPoolFactory, ResilientPool } from '../../src/lib/resilient-pool.ts'
 import { SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed.ts'
 import { mirrorProposalTitleToStudy } from './title-mirror.ts'
-import { editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
+import { audienceForDocument, editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
 import { databaseURL, env } from '../../src/server/config.ts'
 
 // Decode (without verifying) the JWT's `sub` claim, purely for diagnostic
@@ -126,8 +126,9 @@ const server = new Server({
 
                 // Best-effort like the title mirror below: the edit is already persisted.
                 try {
+                    const audience = audienceForDocument(parsed)
                     const editors = editorUserIds([lastContext, ...document.getConnections().map((c) => c.context)])
-                    await markStudyOpenedByEditors(studyId, editors, pool)
+                    if (audience) await markStudyOpenedByEditors(studyId, editors, audience, pool)
                 } catch (err) {
                     log('db.store.studyVisit.fail', {
                         documentName,
