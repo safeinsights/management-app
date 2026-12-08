@@ -4,6 +4,7 @@ import {
     createTestQueryClient,
     db,
     faker,
+    holdRouterPush,
     insertTestOrg,
     insertTestStudyJobData,
     insertTestStudyOnly,
@@ -11,12 +12,10 @@ import {
     mockStudyRow,
     renderWithProviders,
     userEvent,
-    vi,
     waitFor,
 } from '@/tests/unit.helpers'
 import { ExternalLinks, Routes } from '@/lib/routes'
 import { screen, within } from '@testing-library/react'
-import { memoryRouter } from 'next-router-mock'
 import { MemoryRouterProvider } from 'next-router-mock/MemoryRouterProvider'
 import { describe, expect, it } from 'vitest'
 import { StudiesTable } from './index'
@@ -437,8 +436,7 @@ describe('Studies Table', () => {
     describe('while a New study navigation is pending', () => {
         it('turns New study and the empty-state docs link pending on click', async () => {
             const { orgSlug } = await signInAs('researcher')
-            // A push that never settles holds the transition open, like a slow setup page.
-            const push = vi.spyOn(memoryRouter, 'push').mockReturnValue(new Promise<boolean>(() => undefined))
+            const push = holdRouterPush()
             renderWithProviders(
                 <MemoryRouterProvider>
                     <StudiesTable
