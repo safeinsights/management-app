@@ -8,6 +8,7 @@ import {
     captureStudyEvents,
     createTestProposalDraft,
     db,
+    faker,
     getAuditEntries,
     insertTestJob,
     insertTestJobStatus,
@@ -803,20 +804,24 @@ describe('dashboard rows (OTTER-617)', () => {
                     researcherId: user.id,
                     status: 'PENDING-REVIEW',
                 })
+                // Reviewer My studies lists only studies the user reviewed, so this puts it on both tabs.
+                await db.updateTable('study').set({ reviewerId: user.id }).where('id', '=', study.id).execute()
+                expect(actionResult(await fetchNavUnreadAction())).toEqual({
+                    myStudies: { researcher: true, reviewer: true },
+                    orgSlugs: expect.arrayContaining([labOrg.slug, enclaveOrg.slug]),
+                })
                 return { user, labOrg, enclaveOrg, studyId: study.id }
             }
 
             it('clears only the Data Partner side when opened there', async () => {
                 const { labOrg, enclaveOrg, studyId } = await dualRoleStudy()
-                expect(actionResult(await fetchNavUnreadAction()).orgSlugs.sort()).toEqual(
-                    [labOrg.slug, enclaveOrg.slug].sort(),
-                )
 
                 actionResult(await markStudyOpenedAction({ studyId, orgSlug: enclaveOrg.slug }))
 
                 expect(await isUnreadOnOrgDashboard(enclaveOrg.slug, studyId, 'reviewer')).toBe(false)
+                expect(await isUnreadOnMyStudies(studyId, 'reviewer')).toBe(false)
                 expect(await isUnreadOnOrgDashboard(labOrg.slug, studyId, 'researcher')).toBe(true)
-                expect(await isUnreadOnMyStudies(studyId)).toBe(true)
+                expect(await isUnreadOnMyStudies(studyId, 'researcher')).toBe(true)
                 expect(actionResult(await fetchNavUnreadAction())).toEqual({
                     myStudies: { researcher: true, reviewer: false },
                     orgSlugs: [labOrg.slug],
@@ -833,9 +838,13 @@ describe('dashboard rows (OTTER-617)', () => {
                 actionResult(await markStudyOpenedAction({ studyId, orgSlug: labOrg.slug }))
 
                 expect(await isUnreadOnOrgDashboard(labOrg.slug, studyId, 'researcher')).toBe(false)
-                expect(await isUnreadOnMyStudies(studyId)).toBe(false)
+                expect(await isUnreadOnMyStudies(studyId, 'researcher')).toBe(false)
                 expect(await isUnreadOnOrgDashboard(enclaveOrg.slug, studyId, 'reviewer')).toBe(true)
-                expect(actionResult(await fetchNavUnreadAction()).orgSlugs).toEqual([enclaveOrg.slug])
+                expect(await isUnreadOnMyStudies(studyId, 'reviewer')).toBe(true)
+                expect(actionResult(await fetchNavUnreadAction())).toEqual({
+                    myStudies: { researcher: false, reviewer: true },
+                    orgSlugs: [enclaveOrg.slug],
+                })
             })
 
             it('keeps one row per side, adding the second side on its first visit', async () => {
@@ -1078,9 +1087,11 @@ describe('submitProposalReviewAction', () => {
         async (decision) => {
             const { user, org } = await mockSessionWithTestData({ orgType: 'enclave' })
             const { user: otherReviewer } = await insertTestUser({ org })
+            // A lab of its own, so the reviewer's stamp and the lab's stamp are different rows (OTTER-1078).
+            const lab = await insertTestOrg({ slug: faker.string.alpha(10), type: 'lab' })
             const { study } = await insertTestStudyJobData({
                 org,
-                researcherId: user.id,
+                submittedByOrg: lab,
                 studyStatus: 'PENDING-REVIEW',
                 jobStatus: 'CODE-SUBMITTED',
             })
@@ -1098,6 +1109,7 @@ describe('submitProposalReviewAction', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'reviewer')).toBe(false)
+            expect(await studyOpenedAt(study.id, user.id, 'researcher')).toEqual(earlier)
             expect(await studyOpenedAt(study.id, otherReviewer.id, 'reviewer')).toEqual(earlier)
         },
     )
@@ -2110,8 +2122,17 @@ describe('submitCodeReviewDecisionAction', () => {
     it.each(['approve', 'needs-clarification'] as const)(
         '%s leaves the study read for the deciding reviewer, not for another reviewer',
         async (decision) => {
-            const { user, org, study } = await setApprovedStudyAndCodeSubmitted()
+            const { user, org } = await mockSessionWithTestData({ orgType: 'enclave' })
             const { user: otherReviewer } = await insertTestUser({ org })
+            // A lab of its own, so the reviewer's stamp and the lab's stamp are different rows (OTTER-1078).
+            const lab = await insertTestOrg({ slug: faker.string.alpha(10), type: 'lab' })
+            const { study } = await insertTestStudyJobData({
+                org,
+                submittedByOrg: lab,
+                studyStatus: 'APPROVED',
+                jobStatus: 'CODE-SUBMITTED',
+            })
+            await db.updateTable('study').set({ approvedAt: new Date() }).where('id', '=', study.id).execute()
             const earlier = new Date(Date.now() - 60 * 60 * 1000)
             await stampStudyOpened(study.id, [user.id, otherReviewer.id], earlier)
 
@@ -2126,6 +2147,7 @@ describe('submitCodeReviewDecisionAction', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'reviewer')).toBe(false)
+            expect(await studyOpenedAt(study.id, user.id, 'researcher')).toEqual(earlier)
             expect(await studyOpenedAt(study.id, otherReviewer.id, 'reviewer')).toEqual(earlier)
         },
     )
