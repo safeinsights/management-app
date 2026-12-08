@@ -8,6 +8,7 @@ import {
     describe,
     expect,
     expectStudyJobRecords,
+    fireEvent,
     insertTestBaselineJob,
     insertTestCodeEnv,
     it,
@@ -313,6 +314,30 @@ describe('StudyCode component', () => {
                 }),
             ),
         )
+    })
+
+    it.skipIf(!s3Available)('a double-clicked Submit code submits once and stays locked', async () => {
+        const user = userEvent.setup()
+        const { study } = await renderIDE('openstax-lab', { 'main.R': 'print("main")' })
+
+        await openSubmitConfirmation(user)
+        const dialog = screen.getByRole('dialog')
+        const confirmButton = within(dialog).getByRole('button', { name: 'Submit code' })
+        // Two synchronous clicks: userEvent awaits between clicks, which would let isPending land first.
+        fireEvent.click(confirmButton)
+        fireEvent.click(confirmButton)
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({ title: 'Code submitted.' })),
+        )
+        await waitForPendingMutations()
+
+        expect(await codeSubmittedCount(study.id)).toBe(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Code could not be submitted.' }),
+        )
+        expect(confirmButton).toBeDisabled()
+        expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
     })
 
     it.skipIf(!s3Available)('auto-selects the main file when it is the only file, and submits', async () => {
