@@ -1,4 +1,3 @@
-import type { MouseEvent } from 'react'
 import { Stack, Text } from '@mantine/core'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/ssr'
 import { LinkWithIcon } from '@/components/links'
@@ -29,16 +28,19 @@ const EMPTY_COPY: Record<Audience, { paragraphs: string[]; linkLabel: string; hr
     },
 }
 
-// Disabled while a New study navigation is pending: the link opens a new tab from a page that is
-// already leaving (Figma 3832-9357). Href stays so the link returns to normal by state alone.
+// Disabled while a New study navigation is pending (Figma 3832-9357). The href is dropped, not just
+// the click blocked, so a middle click or the context menu cannot open it either.
 const disabledLinkProps = (isDisabled: boolean) =>
     isDisabled
         ? {
+              href: undefined,
+              target: undefined,
+              rel: undefined,
+              role: 'link',
               'aria-disabled': true,
               c: semanticColor('text.disabled'),
               underline: 'never' as const,
               style: { cursor: 'not-allowed' },
-              onClick: (event: MouseEvent<HTMLAnchorElement>) => event.preventDefault(),
           }
         : {}
 

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useTransition, type MouseEvent } from 'react'
+import { useCallback, useTransition } from 'react'
 import type { Route } from 'next'
 import NextLink, { type LinkProps as NextLinkProps } from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -25,11 +25,6 @@ export function useNewStudyNavigation(href: Route | undefined) {
     return { isPending, onNavigate }
 }
 
-// An anchor cannot be `disabled`, so a pending click is swallowed here instead.
-const preventWhilePending = (isPending: boolean) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (isPending) event.preventDefault()
-}
-
 type NewStudyButtonProps = {
     href: Route | undefined
     isPending: boolean
@@ -39,6 +34,7 @@ type NewStudyButtonProps = {
 
 export function NewStudyButton({ href, isPending, onNavigate, isVisible }: NewStudyButtonProps) {
     if (!isVisible || !href) return null
+    if (isPending) return <PendingNewStudyButton />
 
     return (
         <Button
@@ -46,13 +42,22 @@ export function NewStudyButton({ href, isPending, onNavigate, isVisible }: NewSt
             href={href}
             data-testid="new-study"
             onNavigate={onNavigate}
-            onClick={preventWhilePending(isPending)}
-            data-disabled={isPending || undefined}
-            aria-disabled={isPending || undefined}
-            aria-busy={isPending || undefined}
-            leftSection={
-                isPending ? <Loader size={14} color={semanticColor('text.disabled')} aria-hidden /> : <PlusIcon />
-            }
+            leftSection={<PlusIcon />}
+        >
+            New study
+        </Button>
+    )
+}
+
+// A real disabled button rather than a link with its click blocked: a middle click or the context
+// menu would still open the href in a new tab.
+function PendingNewStudyButton() {
+    return (
+        <Button
+            disabled
+            aria-busy
+            data-testid="new-study"
+            leftSection={<Loader size={14} color={semanticColor('text.disabled')} aria-hidden />}
         >
             New study
         </Button>

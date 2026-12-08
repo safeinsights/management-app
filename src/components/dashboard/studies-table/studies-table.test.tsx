@@ -4,7 +4,6 @@ import {
     createTestQueryClient,
     db,
     faker,
-    fireEvent,
     insertTestOrg,
     insertTestStudyJobData,
     insertTestStudyOnly,
@@ -12,10 +11,13 @@ import {
     mockStudyRow,
     renderWithProviders,
     userEvent,
+    vi,
     waitFor,
 } from '@/tests/unit.helpers'
 import { ExternalLinks, Routes } from '@/lib/routes'
 import { screen, within } from '@testing-library/react'
+import { memoryRouter } from 'next-router-mock'
+import { MemoryRouterProvider } from 'next-router-mock/MemoryRouterProvider'
 import { describe, expect, it } from 'vitest'
 import { StudiesTable } from './index'
 import { getColumns } from './columns'
@@ -432,8 +434,33 @@ describe('Studies Table', () => {
         })
     })
 
-    // The click itself needs the App Router, so these render the view in its pending state.
     describe('while a New study navigation is pending', () => {
+        it('turns New study and the empty-state docs link pending on click', async () => {
+            const { orgSlug } = await signInAs('researcher')
+            // A push that never settles holds the transition open, like a slow setup page.
+            const push = vi.spyOn(memoryRouter, 'push').mockReturnValue(new Promise<boolean>(() => undefined))
+            renderWithProviders(
+                <MemoryRouterProvider>
+                    <StudiesTable
+                        audience="researcher"
+                        scope="org"
+                        orgSlug={orgSlug}
+                        title="All studies"
+                        showNewStudyButton
+                        paperWrapper
+                    />
+                </MemoryRouterProvider>,
+            )
+
+            await screen.findByText(/Every study follows four steps/)
+            await userEvent.click(screen.getByTestId('new-study'))
+
+            expect(push).toHaveBeenCalledWith(Routes.studyRequest({ orgSlug }))
+            await waitFor(() => expect(screen.getByTestId('new-study')).toBeDisabled())
+            expect(screen.getByTestId('new-study')).toHaveAttribute('aria-busy', 'true')
+            expect(screen.getByRole('link', { name: /Learn how to set up a study/ })).not.toHaveAttribute('href')
+        })
+
         const newStudyHref = Routes.studyRequest({ orgSlug: 'lab' })
         const renderView = (studies: ReturnType<typeof mockStudyRow>[], isNewStudyPending: boolean) =>
             renderWithProviders(
@@ -450,14 +477,13 @@ describe('Studies Table', () => {
                 />,
             )
 
-        it('disables the empty-state docs link without dropping its href', () => {
+        it('disables the empty-state docs link by dropping its href', () => {
             renderView([], true)
 
             const link = screen.getByRole('link', { name: /Learn how to set up a study/ })
             expect(link).toHaveAttribute('aria-disabled', 'true')
-            expect(link).toHaveAttribute('href', ExternalLinks.studyLifecycle)
-            expect(fireEvent.click(link)).toBe(false)
-            expect(screen.getByTestId('new-study')).toHaveAttribute('aria-disabled', 'true')
+            expect(link).not.toHaveAttribute('href')
+            expect(link).not.toHaveAttribute('target')
         })
 
         it('leaves the empty-state docs link enabled when nothing is pending', () => {
@@ -465,7 +491,8 @@ describe('Studies Table', () => {
 
             const link = screen.getByRole('link', { name: /Learn how to set up a study/ })
             expect(link).not.toHaveAttribute('aria-disabled')
-            expect(fireEvent.click(link)).toBe(true)
+            expect(link).toHaveAttribute('href', ExternalLinks.studyLifecycle)
+            expect(link).toHaveAttribute('target', '_blank')
         })
 
         it('keeps study title links usable', () => {
