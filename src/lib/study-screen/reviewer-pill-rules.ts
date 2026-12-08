@@ -23,7 +23,7 @@ export const REVIEWER_PILL_RULES = [
     ['code-revision-requested', { when: (s) => s.codeDecision === 'CODE-CHANGES-REQUESTED' }],
     ['code-needs-review', { when: (s) => s.codeAwaitingDecision }],
     // The proposal is approved and a job exists, but no code has arrived yet.
-    ['code-awaiting', { when: (s) => s.status === 'APPROVED' && s.hasAnyJob && !s.hasSubmittedCode }],
+    ['code-awaiting', { when: (s) => s.hasCodeRound && !s.hasSubmittedCode }],
 
     ['proposal-approved', { when: (s) => s.status === 'APPROVED' }],
     ['proposal-declined', { when: (s) => s.status === 'REJECTED' }],

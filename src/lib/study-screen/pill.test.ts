@@ -8,6 +8,7 @@ const state = (overrides: Partial<StudyState>): StudyState =>
         status: 'APPROVED',
         isDraft: false,
         hasAnyJob: true,
+        hasCodeRound: true,
         hasSubmittedCode: true,
         ...overrides,
     })
@@ -135,7 +136,12 @@ describe('resolvePillId', () => {
     })
 
     it('a status no rule claims falls back to the neutral draft pill for both roles', () => {
-        const archived: Partial<StudyState> = { status: 'ARCHIVED', hasAnyJob: false, hasSubmittedCode: false }
+        const archived: Partial<StudyState> = {
+            status: 'ARCHIVED',
+            hasAnyJob: false,
+            hasCodeRound: false,
+            hasSubmittedCode: false,
+        }
         expect(resolvePillId('researcher', state(archived))).toBe('proposal-draft')
         expect(resolvePillId('reviewer', state(archived))).toBe('proposal-draft')
     })
@@ -168,11 +174,21 @@ describe('resolvePillId', () => {
     })
 
     it('proposal statuses read differently to each role', () => {
-        const proposal: Partial<StudyState> = { status: 'PENDING-REVIEW', hasAnyJob: false, hasSubmittedCode: false }
+        const proposal: Partial<StudyState> = {
+            status: 'PENDING-REVIEW',
+            hasAnyJob: false,
+            hasCodeRound: false,
+            hasSubmittedCode: false,
+        }
         expect(resolvePillId('researcher', state(proposal))).toBe('proposal-submitted')
         expect(resolvePillId('reviewer', state(proposal))).toBe('proposal-needs-review')
 
-        const revision: Partial<StudyState> = { status: 'CHANGE-REQUESTED', hasAnyJob: false, hasSubmittedCode: false }
+        const revision: Partial<StudyState> = {
+            status: 'CHANGE-REQUESTED',
+            hasAnyJob: false,
+            hasCodeRound: false,
+            hasSubmittedCode: false,
+        }
         expect(resolvePillId('researcher', state(revision))).toBe('proposal-needs-revision')
         expect(resolvePillId('reviewer', state(revision))).toBe('proposal-revision-requested')
     })
@@ -186,7 +202,7 @@ describe('resolvePillStatus', () => {
     it('interpolates the organization names into the tooltip', () => {
         const label = resolvePillStatus(
             'researcher',
-            state({ status: 'PENDING-REVIEW', hasAnyJob: false, hasSubmittedCode: false }),
+            state({ status: 'PENDING-REVIEW', hasAnyJob: false, hasCodeRound: false, hasSubmittedCode: false }),
             NAMES,
         )
         expect(label.label).toBe('Proposal submitted')

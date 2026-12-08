@@ -28,7 +28,7 @@ export const RESEARCHER_PILL_RULES = [
     ['code-needs-revision', { when: (s) => s.codeDecision === 'CODE-CHANGES-REQUESTED' }],
     ['code-submitted', { when: (s) => s.codeAwaitingDecision }],
     // A job exists but nothing was submitted from it, so the code round is still a draft.
-    ['code-draft', { when: (s) => s.status === 'APPROVED' && s.hasAnyJob && !s.hasSubmittedCode }],
+    ['code-draft', { when: (s) => s.hasCodeRound && !s.hasSubmittedCode }],
 
     ['proposal-approved', { when: (s) => s.status === 'APPROVED' }],
     ['proposal-declined', { when: (s) => s.status === 'REJECTED' }],

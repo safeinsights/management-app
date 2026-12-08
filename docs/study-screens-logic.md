@@ -113,6 +113,11 @@ correctly reads "under review again." Counting handles both shapes and is permut
 
 **Other key facts:**
 
+- `hasAnyJob` = a job row exists. A draft that launched the IDE from Explore example data has one
+  and keeps it through review, so this alone does not mean the study has code.
+- `hasCodeRound` = `hasAnyJob && (status === 'APPROVED' || hasSubmittedCode)`: the job carries a
+  code round. The dashboard and pill rules read this, never `hasAnyJob` alone. The one reader of
+  `hasAnyJob` is the `requireOpenedCodeRound` gate, which asks only whether a job row exists.
 - `hasSubmittedCode` = latest job has `CODE-SUBMITTED`.
 - `codeAwaitingDecision` = `hasSubmittedCode && codeDecision === null`.
 - `isExecuting` = latest job has a running status (`JOB-PROVISIONING/PACKAGING/READY/RUNNING`).
@@ -411,8 +416,8 @@ faithful to the old `useStudyHref`.
 | 1   | `isDraft && hasStep2Progress`                                                      | `studyProposal` (+ `delete-draft`) |
 | 2   | `isDraft`                                                                          | `studyEdit` (+ `delete-draft`)     |
 | 3   | `nextCodeRoundInDraft`                                                             | `studyResubmit`                    |
-| 4   | `APPROVED && hasAnyJob && !hasSubmittedCode`                                       | `studyCode`                        |
-| 5   | `hasSubmittedCode`                                                                 | `studyView`                        |
+| 4   | `hasCodeRound && !hasSubmittedCode`                                                | `studyCode`                        |
+| 5   | `hasCodeRound`                                                                     | `studyView`                        |
 | 6   | `APPROVED && researcherAgreementsAcked`                                            | `studyCode`                        |
 | 7   | post-submission status (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
 | 8   | fallback                                                                           | `studyView`                        |
@@ -426,10 +431,11 @@ reopened after an outputs decision is still a **Code draft**, but `/code` serves
 view-only and its Submit is the first submission, not a resubmission with a note. The row opens Edit
 code instead (OTTER-1073).
 
-Rule 5 needs submitted code, not just a job, because a draft that launched the IDE from
+Rules 4 and 5 read `hasCodeRound`, not just a job, because a draft that launched the IDE from
 Explore example data keeps that round job through review: a proposal under review, needing revision
-or declined still opens `/submitted` (rule 7). A study a code rejection ended is `REJECTED` with
-submitted code, and keeps opening `/view`.
+or declined still opens `/submitted` (rule 7). Rule 4 takes the approved round with no submission,
+so rule 5 is left with submitted code. A study a code rejection ended is `REJECTED` with submitted
+code, and keeps opening `/view`.
 
 ---
 
@@ -511,7 +517,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 7   | `codeDecision === 'CODE-REJECTED'`                                 | `code-declined`           |
 | 8   | `codeDecision === 'CODE-CHANGES-REQUESTED'`                        | `code-needs-revision`     |
 | 9   | `codeAwaitingDecision`                                             | `code-submitted`          |
-| 10  | `APPROVED` with a job but no submitted code                        | `code-draft`              |
+| 10  | `hasCodeRound && !hasSubmittedCode`                                | `code-draft`              |
 | 11  | `status === 'APPROVED'`                                            | `proposal-approved`       |
 | 12  | `status === 'REJECTED'`                                            | `proposal-declined`       |
 | 13  | `status === 'CHANGE-REQUESTED'`                                    | `proposal-needs-revision` |
@@ -532,7 +538,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 8   | `codeDecision === 'CODE-REJECTED'`                    | `code-declined`               |
 | 9   | `codeDecision === 'CODE-CHANGES-REQUESTED'`           | `code-revision-requested`     |
 | 10  | `codeAwaitingDecision`                                | `code-needs-review`           |
-| 11  | `APPROVED` with a job but no submitted code           | `code-awaiting`               |
+| 11  | `hasCodeRound && !hasSubmittedCode`                   | `code-awaiting`               |
 | 12  | `status === 'APPROVED'`                               | `proposal-approved`           |
 | 13  | `status === 'REJECTED'`                               | `proposal-declined`           |
 | 14  | `status === 'CHANGE-REQUESTED'`                       | `proposal-revision-requested` |

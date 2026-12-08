@@ -29,10 +29,10 @@ export const DASHBOARD_RULES: DashboardRule[] = [
     // Must precede the code-draft rule: /code renders a decided round view-only (OTTER-1073).
     { when: (s) => s.nextCodeRoundInDraft, action: (ctx) => ({ href: Routes.studyResubmit(ctx) }) },
     {
-        when: (s) => s.status === 'APPROVED' && s.hasAnyJob && !s.hasSubmittedCode,
+        when: (s) => s.hasCodeRound && !s.hasSubmittedCode,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),
     },
-    { when: (s) => s.hasSubmittedCode, action: (ctx) => ({ href: Routes.studyView(ctx) }) },
+    { when: (s) => s.hasCodeRound, action: (ctx) => ({ href: Routes.studyView(ctx) }) },
     {
         when: (s) => s.status === 'APPROVED' && s.researcherAgreementsAcked,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),

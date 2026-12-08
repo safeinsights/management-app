@@ -22,6 +22,7 @@ const state = (overrides: Partial<StudyState>): StudyState => ({
     researcherAgreementsAcked: false,
     reviewerAgreementsAcked: false,
     hasAnyJob: false,
+    hasCodeRound: false,
     hasSubmittedCode: false,
     codeDecision: null,
     codeAwaitingDecision: false,
