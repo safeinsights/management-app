@@ -83,12 +83,14 @@ describe('StudyProposalRoute status routing', () => {
         expect(mockRedirect).not.toHaveBeenCalled()
     })
 
-    it('sends a submitted study to the review screen', async () => {
-        const { lab, studyId } = await createTestProposalDraft({ enclaveSlug: 'proposal-route-approved' })
+    // A stale lab link keeping the lab slug would clear a dual-role user's lab dot on the Data
+    // Partner's screen (OTTER-1078).
+    it("sends a submitted study to the review screen under the Data Partner's slug", async () => {
+        const { enclave, lab, studyId } = await createTestProposalDraft({ enclaveSlug: 'proposal-route-approved' })
         await setTestStudyStatus(studyId, 'APPROVED')
 
         await expect(renderRoute(lab.slug, studyId)).rejects.toThrow('NEXT_REDIRECT')
 
-        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: lab.slug, studyId }))
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclave.slug, studyId }))
     })
 })

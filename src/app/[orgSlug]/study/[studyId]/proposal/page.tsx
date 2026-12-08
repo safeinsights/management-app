@@ -23,8 +23,10 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
         return notFound()
     }
 
+    // The review screen is the Data Partner's, and the visit clears the unread dot of the org in the
+    // URL, so a stale lab link must not carry the lab slug onto it (OTTER-1078).
     if (result.status !== 'DRAFT' && result.status !== 'CHANGE-REQUESTED') {
-        redirect(Routes.studyReview({ orgSlug, studyId }))
+        redirect(Routes.studyReview({ orgSlug: result.orgSlug, studyId }))
     }
 
     // A CHANGE-REQUESTED study belongs on /edit-and-resubmit; redirecting here lets
