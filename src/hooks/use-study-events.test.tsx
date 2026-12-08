@@ -196,18 +196,25 @@ describe('StudyEventsProvider', () => {
         await waitFor(() => expect(activity()).toBe('fresh'))
     })
 
-    it('does not reject a download in flight when a status event arrives', async () => {
-        const { client } = await mountConnected()
-        let releaseDownload: (value: string) => void = () => {}
-        const download = client.fetchQuery({
-            queryKey: queryKeys.jobEncryptedFiles(jobId, 'researcher', 'fp'),
-            queryFn: () => new Promise<string>((resolve) => (releaseDownload = resolve)),
-        })
+    it('does not reject a download that joined a refetch when a status event arrives', async () => {
+        let releaseRefetch: (value: string) => void = () => {}
+        const activityFn = vi
+            .fn<() => Promise<string>>()
+            .mockResolvedValueOnce('first')
+            .mockImplementationOnce(() => new Promise((resolve) => (releaseRefetch = resolve)))
+            .mockResolvedValue('fresh')
+        const { client } = mount({ activityFn })
+        const queryKey = queryKeys.jobFileActivity(jobId, 'org')
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        await waitFor(() => expect(client.getQueryData(queryKey)).toBe('first'))
+        act(() => void client.refetchQueries({ queryKey }))
+        await waitFor(() => expect(activityFn).toHaveBeenCalledTimes(2))
+        const download = client.fetchQuery({ queryKey, queryFn: activityFn, staleTime: 0 })
 
         act(() => emitStudyEvent({ studyId, jobId, change: 'job-status' }))
-        releaseDownload('archives')
+        act(() => releaseRefetch('second'))
 
-        await expect(download).resolves.toBe('archives')
+        await expect(download).resolves.toBe('second')
     })
 
     it('keeps one tab id across renders', async () => {

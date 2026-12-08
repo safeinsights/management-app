@@ -324,7 +324,7 @@ describe('Query Wrappers', () => {
             expect(client.getQueryData(key)).toBe('fresh')
         })
 
-        it('reads again after a failed refetch, which still shows data from before the write', async () => {
+        it('does not read again after a failed refetch, and leaves the query stale', async () => {
             const { reads, queryFn } = holdReads()
             const client = observe(queryFn)
             await loadFirst(reads)
@@ -334,12 +334,10 @@ describe('Query Wrappers', () => {
 
             const done = invalidateAfterReads(client, key)
             act(() => reads[1].reject(new Error('network')))
-            await waitFor(() => expect(reads).toHaveLength(3))
-            act(() => reads[2].resolve('fresh'))
             await act(() => done)
 
-            expect(client.getQueryState(key)).toMatchObject({ status: 'success', data: 'fresh' })
-            expect(reads).toHaveLength(3)
+            expect(reads).toHaveLength(2)
+            expect(client.getQueryState(key)).toMatchObject({ status: 'error', data: 'first', isInvalidated: true })
         })
 
         it('joins a follow-up read in flight instead of starting a second one beside it', async () => {
@@ -387,7 +385,7 @@ describe('Query Wrappers', () => {
     describe('useMutation invalidates during a read', () => {
         const key = queryKeys.study('mutated-in-flight')
 
-        it('runs the caller onSuccess after the read that follows a read in flight', async () => {
+        it('runs the caller onSuccess after a read in flight lands, without a second read', async () => {
             const { reads, queryFn } = holdReads()
             const client = createTestQueryClient()
             let seen: unknown = 'not run'
@@ -406,13 +404,43 @@ describe('Query Wrappers', () => {
 
             act(() => result.current.mutation.mutate())
             await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true))
-            act(() => reads[0].resolve('stale'))
-            await waitFor(() => expect(reads).toHaveLength(2))
             expect(seen).toBe('not run')
 
-            act(() => reads[1].resolve('fresh'))
+            act(() => reads[0].resolve('fresh'))
             await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
             expect(seen).toBe('fresh')
+            expect(reads).toHaveLength(1)
+        })
+
+        it('does not hold the caller onSuccess behind a read that is retrying a failure', async () => {
+            const { reads, queryFn } = holdReads()
+            const client = createTestQueryClient()
+            const onSuccess = vi.fn()
+            const { result } = renderHook(
+                () => ({
+                    query: useQuery({ queryKey: key, queryFn, retry: 1, retryDelay: 60_000 }),
+                    mutation: useMutation<string, void>({
+                        mutationFn: () => Promise.resolve('saved'),
+                        invalidates: () => [key],
+                        onSuccess,
+                    }),
+                }),
+                { wrapper: createTestQueryWrapper({ queryClient: client }) },
+            )
+            await waitFor(() => expect(reads).toHaveLength(1))
+            act(() => reads[0].resolve('first'))
+            await waitFor(() => expect(client.getQueryData(key)).toBe('first'))
+            act(() => void client.refetchQueries({ queryKey: key }))
+            await waitFor(() => expect(reads).toHaveLength(2))
+            act(() => reads[1].reject(new Error('network')))
+            await waitFor(() => expect(client.getQueryState(key)?.fetchFailureCount).toBe(1))
+
+            act(() => result.current.mutation.mutate())
+            await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
+
+            expect(onSuccess).toHaveBeenCalledOnce()
+            expect(reads).toHaveLength(2)
+            expect(client.getQueryState(key)).toMatchObject({ fetchStatus: 'fetching', isInvalidated: true })
         })
 
         it('does not hold the caller onSuccess behind a download with no observer', async () => {
@@ -438,7 +466,7 @@ describe('Query Wrappers', () => {
 
             reads[0].resolve('archive')
             await expect(download).resolves.toBe('archive')
-            await waitFor(() => expect(client.getQueryState(archives)?.isInvalidated).toBe(true))
+            expect(reads).toHaveLength(1)
         })
     })
 })
