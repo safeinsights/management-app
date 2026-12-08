@@ -530,6 +530,8 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 Rows carry no status-based highlight. A row's only emphasis is the per-person unread dot
 (OTTER-838): `isStudyUnread` in `lib/study-screen/dashboard-raw-state.ts` compares
 the row's Last updated value with the viewer's last visit, and the badge already says who must act.
+The visit is stored per person and per org (OTTER-1078), so a person in both the lab and the Data
+Partner of a study clears the dot only on the side they opened it from.
 
 > `code-declined` has no row in the product spec, because the reject action is hidden from reviewers
 > (OTTER-650). Studies decided before it was hidden still carry `CODE-REJECTED`, so the badge stays
