@@ -338,6 +338,7 @@ export interface StudyJobFileRecipientKey {
 export interface StudyLastOpened {
     id: Generated<string>
     openedAt: Generated<Timestamp>
+    orgId: string
     studyId: string
     userId: string
 }
