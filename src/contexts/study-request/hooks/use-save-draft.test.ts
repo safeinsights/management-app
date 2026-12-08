@@ -1,5 +1,16 @@
 import { notifications } from '@mantine/notifications'
-import { act, createTestQueryWrapper, describe, expect, it, renderHook, waitFor } from '@/tests/unit.helpers'
+import {
+    act,
+    createTestProposalDraft,
+    createTestQueryWrapper,
+    db,
+    describe,
+    expect,
+    it,
+    renderHook,
+    waitFor,
+    waitForPendingMutations,
+} from '@/tests/unit.helpers'
 import type { StudyProposalFormValues } from '../study-request-types'
 import { useSaveDraft } from './use-save-draft'
 
@@ -35,5 +46,29 @@ describe('useSaveDraft', () => {
                 }),
             )
         })
+    })
+
+    it('a double Continue creates one draft study', async () => {
+        const { enclave, lab } = await createTestProposalDraft({ enclaveSlug: 'save-draft-double' })
+
+        const { result } = renderHook(() => useSaveDraft({ studyId: null, submittingOrgSlug: lab.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
+        const values = formValues({ title: 'Double continue', orgSlug: enclave.slug, language: 'R' })
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.saveDraft(values)
+            result.current.saveDraft(values)
+        })
+        await waitForPendingMutations()
+
+        const drafts = await db
+            .selectFrom('study')
+            .select('id')
+            .where('orgId', '=', enclave.id)
+            .where('title', '=', 'Double continue')
+            .execute()
+        expect(drafts).toHaveLength(1)
     })
 })

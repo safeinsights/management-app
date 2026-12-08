@@ -7,6 +7,7 @@ import { resubmitProposalAction } from '@/server/actions/proposal-resubmission.a
 import { actionResult } from '@/lib/utils'
 import { Routes } from '@/lib/routes'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
 import { type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { type ResubmitNoteValue } from '@/schema/resubmission-note'
 import { buildStudyInfo } from '@/contexts/proposal/hooks/build-study-info'
@@ -52,13 +53,16 @@ export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseR
         onError: (error) => reportSubmissionFailure(error, [saveDraft(), flushNote()]),
     })
 
+    const submitOnce = useSubmitOnce(mutation.mutate)
+
     const resubmit = useCallback(() => {
         const proposalValidation = form.validate()
         const noteValidation = noteForm.validate()
         if (proposalValidation.hasErrors || noteValidation.hasErrors) return
 
-        mutation.mutate()
-    }, [form, noteForm, mutation])
+        submitOnce()
+    }, [form, noteForm, submitOnce])
 
-    return { resubmit, isSubmitting: mutation.isPending }
+    // isPending clears when the action resolves, before the submitted page replaces this one.
+    return { resubmit, isSubmitting: mutation.isPending || mutation.isSuccess }
 }

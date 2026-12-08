@@ -12,6 +12,7 @@ import {
     renderHook,
     setTestStudyStatus,
     waitFor,
+    waitForPendingMutations,
     type Mock,
 } from '@/tests/unit.helpers'
 import { memoryRouter } from 'next-router-mock'
@@ -130,6 +131,29 @@ describe('useResubmitProposal', () => {
         })
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+    })
+
+    it('a double resubmit sends the proposal once and stays locked until the page leaves', async () => {
+        const { lab, studyId, user } = await createTestProposalDraft({ enclaveSlug: 'resubmit-double' })
+        await setTestStudyStatus(studyId, 'CHANGE-REQUESTED')
+        const events = captureStudyEvents()
+
+        const { result } = renderResubmit({
+            studyId,
+            values: buildValidProposalValues(user.id),
+        })
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.resubmit()
+            result.current.resubmit()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+        expect(events.events).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: SUBMIT_FAILURE_TITLE }))
+        expect(result.current.isSubmitting).toBe(true)
     })
 
     // The title field left this page (OTTER-762), so the form's copy is only a seed and must not

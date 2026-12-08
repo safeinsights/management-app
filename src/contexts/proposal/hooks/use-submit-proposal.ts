@@ -7,6 +7,7 @@ import { finalizeStudySubmissionAction } from '@/server/actions/study-proposal.a
 import { actionResult } from '@/lib/utils'
 import { Routes } from '@/lib/routes'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 import { type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { buildStudyInfo } from './build-study-info'
@@ -49,12 +50,15 @@ export function useSubmitProposal({ studyId, form }: UseSubmitProposalOptions) {
         onError: (error) => reportSubmissionFailure(error, [saveDraft()]),
     })
 
+    const submitOnce = useSubmitOnce(mutation.mutate)
+
     const submitProposal = useCallback(() => {
         const validation = form.validate()
         if (validation.hasErrors) return
 
-        mutation.mutate()
-    }, [form, mutation])
+        submitOnce()
+    }, [form, submitOnce])
 
-    return { submitProposal, isSubmitting: mutation.isPending }
+    // isPending clears when the action resolves, before the submitted page replaces this one.
+    return { submitProposal, isSubmitting: mutation.isPending || mutation.isSuccess }
 }
