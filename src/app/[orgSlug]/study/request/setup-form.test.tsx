@@ -883,7 +883,6 @@ describe('Next step confirmation modal', () => {
         fireEvent.click(confirmButton)
         fireEvent.click(confirmButton)
 
-        await waitFor(() => expect(memoryRouter.asPath).toMatch(/\/proposal$/))
         await waitForPendingMutations()
 
         const drafts = await db
@@ -893,6 +892,11 @@ describe('Next step confirmation modal', () => {
             .where('title', '=', 'Double continue')
             .execute()
         expect(drafts).toHaveLength(1)
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: drafts[0].id }),
+            ),
+        )
     })
 })
 
