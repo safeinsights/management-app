@@ -14,6 +14,7 @@ import {
     mockSessionWithTestData,
     render,
     renderWithProviders,
+    studyOpenedAt,
     waitFor,
 } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
@@ -96,30 +97,20 @@ describe('MarkStudyOpened', () => {
             researcherId: user.id,
             status: 'PENDING-REVIEW',
         })
-        const sideOpenedAt = async (orgId: string) =>
-            (
-                await db
-                    .selectFrom('studyLastOpened')
-                    .select('openedAt')
-                    .where('studyId', '=', study.id)
-                    .where('userId', '=', user.id)
-                    .where('orgId', '=', orgId)
-                    .executeTakeFirst()
-            )?.openedAt
         const queryClient = createTestQueryClient()
         onRoute({ orgSlug: enclaveOrg.slug, studyId: study.id })
 
         const { rerender, unmount } = render(<MarkStudyOpened />, { wrapper: createTestQueryWrapper({ queryClient }) })
-        await waitFor(async () => expect(await sideOpenedAt(enclaveOrg.id)).toBeInstanceOf(Date))
-        const entered = (await sideOpenedAt(enclaveOrg.id))!
-        expect(await sideOpenedAt(labOrg.id)).toBeUndefined()
+        await waitFor(async () => expect(await studyOpenedAt(study.id, user.id, 'reviewer')).toBeInstanceOf(Date))
+        const entered = (await studyOpenedAt(study.id, user.id, 'reviewer'))!
+        expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeNull()
 
         onRoute({ orgSlug: labOrg.slug, studyId: study.id })
         rerender(<MarkStudyOpened />)
 
         await waitFor(async () => {
-            expect((await sideOpenedAt(enclaveOrg.id))!.getTime()).toBeGreaterThan(entered.getTime())
-            expect(await sideOpenedAt(labOrg.id)).toBeInstanceOf(Date)
+            expect((await studyOpenedAt(study.id, user.id, 'reviewer'))!.getTime()).toBeGreaterThan(entered.getTime())
+            expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeInstanceOf(Date)
         })
         unmount()
         await waitFor(() => expect(queryClient.isMutating()).toBe(0))
