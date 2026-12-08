@@ -17,13 +17,15 @@ export const queryKeys = {
     workspaceFiles: (studyId: string) => ['study', studyId, 'workspace-files'] as const,
     lastJob: (studyId: string) => ['study', studyId, 'last-job'] as const,
     starterCodeInfo: (studyId: string) => ['study', studyId, 'starter-code-info'] as const,
-    starterCodePreload: (studyId: string) => ['study', studyId, 'starter-code-preload'] as const,
     workspaceBuildStatus: (studyId: string) => ['study', studyId, 'workspace-build-status'] as const,
     ideOwner: (studyId: string) => ['study', studyId, 'ide-owner'] as const,
     studyResearcherProfile: (studyId: string, userId: string) =>
         ['study', studyId, 'researcher-profile', userId] as const,
     // Shared by the layout's gate and the proposal step's notice, so one request answers both.
     studyAgreement: (studyId: string) => ['study', studyId, 'agreement'] as const,
+
+    // A write, so outside the study prefix: an invalidation of study(studyId) must not run it again.
+    starterCodePreload: (studyId: string) => ['starter-code-preload', studyId] as const,
 
     jobAll: () => ['job'] as const,
     job: (jobId: string) => ['job', jobId] as const,
