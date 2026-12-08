@@ -25,6 +25,11 @@ const noDirectInvalidation = {
                     context.report({ node, messageId: 'directInvalidation' })
                 }
             },
+            // Catches a renamed import, which the call check above cannot see.
+            ImportSpecifier(node) {
+                const imported = node.imported.name ?? node.imported.value
+                if (imported === 'invalidateAfterReads') context.report({ node, messageId: 'directInvalidation' })
+            },
         }
     },
 }
