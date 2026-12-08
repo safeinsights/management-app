@@ -18,8 +18,10 @@ import {
     insertTestStudyOnly,
     seedAcknowledgedStudyAgreement,
     insertTestUser,
+    isUnreadOnMyStudies,
     isUnreadOnOrgDashboard,
     mockClerkSession,
+    mockDualRoleSessionWithTestData,
     mockSessionWithTestData,
     flushDeferred,
     postHogCaptures,
@@ -745,7 +747,7 @@ describe('dashboard rows (OTTER-617)', () => {
             expect(reviewed.find((row) => row.id === studyId)!.lastOpenedAt).toBeNull()
         })
 
-        it('records one row per person and study, moving it forward on each visit', async () => {
+        it('records one row per person, study and org, moving it forward on each visit', async () => {
             const { lab, studyId, creator } = await submittedStudy()
             const { studyId: otherStudyId } = await submittedStudy()
             asUser(creator, lab)
@@ -753,13 +755,14 @@ describe('dashboard rows (OTTER-617)', () => {
                 await db.selectFrom('study').select('lastUpdatedAt').where('id', '=', studyId).executeTakeFirstOrThrow()
             ).lastUpdatedAt
 
-            actionResult(await markStudyOpenedAction({ studyId }))
-            const first = await studyOpenedAt(studyId, creator.id)
-            actionResult(await markStudyOpenedAction({ studyId }))
-            const second = await studyOpenedAt(studyId, creator.id)
+            actionResult(await markStudyOpenedAction({ studyId, orgSlug: lab.slug }))
+            const first = await studyOpenedAt(studyId, creator.id, 'researcher')
+            actionResult(await markStudyOpenedAction({ studyId, orgSlug: lab.slug }))
+            const second = await studyOpenedAt(studyId, creator.id, 'researcher')
 
             expect(second!.getTime()).toBeGreaterThanOrEqual(first!.getTime())
-            expect(await studyOpenedAt(otherStudyId, creator.id)).toBeNull()
+            expect(await studyOpenedAt(otherStudyId, creator.id, 'researcher')).toBeNull()
+            expect(await studyOpenedAt(studyId, creator.id, 'reviewer')).toBeNull()
             const lastUpdatedAfter = (
                 await db.selectFrom('study').select('lastUpdatedAt').where('id', '=', studyId).executeTakeFirstOrThrow()
             ).lastUpdatedAt
@@ -774,9 +777,9 @@ describe('dashboard rows (OTTER-617)', () => {
             await stampStudyOpened(studyId, [creator.id], later)
             asUser(creator, lab)
 
-            actionResult(await markStudyOpenedAction({ studyId }))
+            actionResult(await markStudyOpenedAction({ studyId, orgSlug: lab.slug }))
 
-            expect(await studyOpenedAt(studyId, creator.id)).toEqual(later)
+            expect(await studyOpenedAt(studyId, creator.id, 'researcher')).toEqual(later)
         })
 
         it('refuses someone who cannot view the study', async () => {
@@ -785,10 +788,84 @@ describe('dashboard rows (OTTER-617)', () => {
             const { user: outsider } = await insertTestUser({ org: outsiderLab })
             asUser(outsider, outsiderLab)
 
-            const result = await markStudyOpenedAction({ studyId })
+            const result = await markStudyOpenedAction({ studyId, orgSlug: outsiderLab.slug })
 
             expect(result).toEqual({ error: expect.objectContaining({ permission_denied: expect.any(String) }) })
-            expect(await studyOpenedAt(studyId, outsider.id)).toBeNull()
+            expect(await studyOpenedAt(studyId, outsider.id, 'researcher')).toBeNull()
+        })
+
+        describe('per org (OTTER-1078)', () => {
+            const dualRoleStudy = async () => {
+                const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+                const { study } = await insertTestStudyOnly({
+                    org: enclaveOrg,
+                    submittedByOrg: labOrg,
+                    researcherId: user.id,
+                    status: 'PENDING-REVIEW',
+                })
+                return { user, labOrg, enclaveOrg, studyId: study.id }
+            }
+
+            it('clears only the Data Partner side when opened there', async () => {
+                const { labOrg, enclaveOrg, studyId } = await dualRoleStudy()
+                expect(actionResult(await fetchNavUnreadAction()).orgSlugs.sort()).toEqual(
+                    [labOrg.slug, enclaveOrg.slug].sort(),
+                )
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: enclaveOrg.slug }))
+
+                expect(await isUnreadOnOrgDashboard(enclaveOrg.slug, studyId, 'reviewer')).toBe(false)
+                expect(await isUnreadOnOrgDashboard(labOrg.slug, studyId, 'researcher')).toBe(true)
+                expect(await isUnreadOnMyStudies(studyId)).toBe(true)
+                expect(actionResult(await fetchNavUnreadAction())).toEqual({
+                    myStudies: { researcher: true, reviewer: false },
+                    orgSlugs: [labOrg.slug],
+                })
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: labOrg.slug }))
+
+                expect(actionResult(await fetchNavUnreadAction())).toEqual(NOTHING_UNREAD)
+            })
+
+            it('clears only the lab side when opened there', async () => {
+                const { labOrg, enclaveOrg, studyId } = await dualRoleStudy()
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: labOrg.slug }))
+
+                expect(await isUnreadOnOrgDashboard(labOrg.slug, studyId, 'researcher')).toBe(false)
+                expect(await isUnreadOnMyStudies(studyId)).toBe(false)
+                expect(await isUnreadOnOrgDashboard(enclaveOrg.slug, studyId, 'reviewer')).toBe(true)
+                expect(actionResult(await fetchNavUnreadAction()).orgSlugs).toEqual([enclaveOrg.slug])
+            })
+
+            it('keeps one row per side, adding the second side on its first visit', async () => {
+                const { user, labOrg, enclaveOrg, studyId } = await dualRoleStudy()
+                const rows = () =>
+                    db.selectFrom('studyLastOpened').select('orgId').where('studyId', '=', studyId).execute()
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: labOrg.slug }))
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: labOrg.slug }))
+                expect(await rows()).toEqual([{ orgId: labOrg.id }])
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: enclaveOrg.slug }))
+                expect((await rows()).map((row) => row.orgId).sort()).toEqual([labOrg.id, enclaveOrg.id].sort())
+                expect(await studyOpenedAt(studyId, user.id, 'reviewer')).not.toBeNull()
+            })
+
+            it('stamps nothing for a slug that is neither org of the study', async () => {
+                const { studyId } = await dualRoleStudy()
+                const unrelated = await insertTestOrg({ slug: `otter-1078-other-${Date.now()}`, type: 'lab' })
+
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: unrelated.slug }))
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: 'no-such-org' }))
+
+                const rows = await db
+                    .selectFrom('studyLastOpened')
+                    .select('id')
+                    .where('studyId', '=', studyId)
+                    .execute()
+                expect(rows).toEqual([])
+            })
         })
 
         describe('side nav dots', () => {
@@ -801,7 +878,7 @@ describe('dashboard rows (OTTER-617)', () => {
                     orgSlugs: [lab.slug],
                 })
 
-                actionResult(await markStudyOpenedAction({ studyId }))
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: lab.slug }))
 
                 expect(actionResult(await fetchNavUnreadAction())).toEqual(NOTHING_UNREAD)
             })
@@ -818,7 +895,7 @@ describe('dashboard rows (OTTER-617)', () => {
 
                 expect(actionResult(await fetchNavUnreadAction()).orgSlugs).toEqual([enclave.slug])
 
-                actionResult(await markStudyOpenedAction({ studyId: submittedId }))
+                actionResult(await markStudyOpenedAction({ studyId: submittedId, orgSlug: enclave.slug }))
 
                 // The draft is still unopened, but the data partner never sees drafts.
                 expect(draft.status).toBe('DRAFT')
@@ -837,7 +914,7 @@ describe('dashboard rows (OTTER-617)', () => {
                     reviewer: true,
                 })
 
-                actionResult(await markStudyOpenedAction({ studyId }))
+                actionResult(await markStudyOpenedAction({ studyId, orgSlug: enclave.slug }))
 
                 expect(actionResult(await fetchNavUnreadAction()).myStudies).toEqual({
                     researcher: false,
@@ -1021,7 +1098,7 @@ describe('submitProposalReviewAction', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'reviewer')).toBe(false)
-            expect(await studyOpenedAt(study.id, otherReviewer.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, otherReviewer.id, 'reviewer')).toEqual(earlier)
         },
     )
 
@@ -2049,7 +2126,7 @@ describe('submitCodeReviewDecisionAction', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'reviewer')).toBe(false)
-            expect(await studyOpenedAt(study.id, otherReviewer.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, otherReviewer.id, 'reviewer')).toEqual(earlier)
         },
     )
 
