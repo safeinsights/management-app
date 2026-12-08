@@ -10,8 +10,9 @@ type SubmittableMutation<TData, TVariables> = {
     isSuccess: boolean
 }
 
-// For a submit that leaves the page on success. isPending flips only on the next render, so both
-// clicks of a double-click would get past it, and it clears before the next page replaces this one.
+// The lock never releases after a success, so the host must unmount on success: one in a layout or a
+// provider that outlives the page drops every later submit. isPending flips only on the next render,
+// so both clicks of a double-click would get past it, and it clears before the next page replaces this one.
 export function useSubmitOnce<TData, TVariables>({
     mutate,
     isPending,

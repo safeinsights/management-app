@@ -5,7 +5,6 @@ import { actionResult } from '@/lib/utils'
 import { onSaveDraftStudyAction, onUpdateDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import type { StudyProposalFormValues, MutationOptions } from '../study-request-types'
 import { queryKeys } from '@/lib/query-keys'
-import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 export interface UseSaveDraftOptions {
     studyId: string | null
@@ -70,21 +69,18 @@ export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: Use
         onError: reportMutationError('Failed to save draft'),
     })
 
-    const { submit: saveOnce } = useSubmitOnce(mutation)
-
     const saveDraft = useCallback(
         (formValues: StudyProposalFormValues, options?: MutationOptions) => {
-            saveOnce(formValues, {
+            mutation.mutate(formValues, {
                 onSuccess: options?.onSuccess,
                 onError: options?.onError,
             })
         },
-        [saveOnce],
+        [mutation],
     )
 
     return {
         saveDraft,
-        // Not isSubmitting: the Step 1 page keeps its own busy state until it navigates.
         isSaving: mutation.isPending,
     }
 }
