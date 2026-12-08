@@ -40,7 +40,15 @@ const PROPOSAL_AUDIT_SKEW = sql`interval '5 seconds'`
 function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: string) {
     return fetchStudyQuery(db)
         .leftJoin('studyLastOpened', (join) =>
-            join.onRef('studyLastOpened.studyId', '=', 'study.id').on('studyLastOpened.userId', '=', userId),
+            join
+                .onRef('studyLastOpened.studyId', '=', 'study.id')
+                .on('studyLastOpened.userId', '=', userId)
+                // Each view reads the stamp made for its own org (OTTER-1078).
+                .onRef(
+                    'studyLastOpened.orgId',
+                    '=',
+                    audience === 'reviewer' ? 'study.orgId' : 'study.submittedByOrgId',
+                ),
         )
         .leftJoinLateral(
             (eb) =>

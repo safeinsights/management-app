@@ -375,7 +375,7 @@ describe('Workspace Actions', () => {
 
             await stampStudyOpened(study.id, [user.id], earlier)
             actionResult(await ensureWorkspaceAction({ studyId: study.id }))
-            expect(await studyOpenedAt(study.id, user.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, user.id, 'researcher')).toEqual(earlier)
         })
 
         test('uploading a code file opens the round', async () => {

@@ -98,7 +98,7 @@ export const onSaveDraftStudyAction = new Action('onSaveDraftStudyAction', { per
             .executeTakeFirstOrThrow()
 
         await snapshotCodeEnv(db, studyId)
-        await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+        await markStudyOpened(db, { studyId, userId, audience: 'researcher', seenAt: new Date() })
         onStudyDraftCreated({ studyId, userId })
 
         return { studyId }
@@ -176,7 +176,7 @@ export const onUpdateDraftStudyAction = new Action('onUpdateDraftStudyAction', {
             throw new ActionFailure({ submission: 'Study is not editable or you do not have access' })
         }
         // A person's own save must not mark the study unread for them (OTTER-838).
-        await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher', seenAt: editedAt })
 
         // Autosave resends the language every time, so only an actual change may replace the snapshot.
         if (studyInfo.language !== undefined && studyInfo.language !== before?.language) {
@@ -296,7 +296,7 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
             afterCommit(() => onStudyReviewRequested({ studyJobId: latestJob.id, round }))
         }
 
-        await markStudyOpened(db, { studyId, userId, seenAt: submittedAt })
+        await markStudyOpened(db, { studyId, userId, audience: 'researcher', seenAt: submittedAt })
 
         await notifyStudyChanged(db, {
             studyId,
