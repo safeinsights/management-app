@@ -116,7 +116,7 @@ export const submitCodeReviewDecisionAction = new Action('submitCodeReviewDecisi
 
         if (decision === 'approve') {
             await approveJobCode({ db, job: claimedJob, study, userId, studyId, orgSlug })
-            await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+            await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
             onStudyCodeApproved({ studyId, userId, studyJobId: claimedJob.id })
         } else {
             await transitionJob(db, claimedJob.id, 'CODE-CHANGES-REQUESTED', {
@@ -124,7 +124,7 @@ export const submitCodeReviewDecisionAction = new Action('submitCodeReviewDecisi
                 userId,
                 publish: false,
             })
-            await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+            await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
             onStudyCodeChangesRequested({ studyId, userId, studyJobId: claimedJob.id })
         }
 
