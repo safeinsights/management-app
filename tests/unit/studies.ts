@@ -9,6 +9,7 @@ import { isStudyUnread } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRole } from '@/lib/study-screen/state.types'
 import {
     fetchStudiesForCurrentResearcherUserAction,
+    fetchStudiesForCurrentReviewerAction,
     fetchStudiesForOrgAction,
 } from '@/server/actions/study-dashboard.actions'
 import type { StudyRow } from '@/components/dashboard/studies-table/types'
@@ -470,13 +471,16 @@ export const isUnreadOnOrgDashboard = async (orgSlug: string, studyId: string, a
     return isStudyUnread(row, audience)
 }
 
-// The same dot on the researcher's My studies (/dashboard), where QA reproduced OTTER-937.
-export const isUnreadOnMyStudies = async (studyId: string) => {
-    const row = actionResult(await fetchStudiesForCurrentResearcherUserAction()).find(
-        (candidate) => candidate.id === studyId,
+// The same dot on a My studies tab (/dashboard), where QA reproduced OTTER-937.
+export const isUnreadOnMyStudies = async (studyId: string, audience: StudyRole = 'researcher') => {
+    const rows = actionResult(
+        audience === 'reviewer'
+            ? await fetchStudiesForCurrentReviewerAction()
+            : await fetchStudiesForCurrentResearcherUserAction(),
     )
-    if (!row) throw new Error(`study ${studyId} is not on My studies`)
-    return isStudyUnread(row, 'researcher')
+    const row = rows.find((candidate) => candidate.id === studyId)
+    if (!row) throw new Error(`study ${studyId} is not on the ${audience} My studies tab`)
+    return isStudyUnread(row, audience)
 }
 
 export type PriorCodeRunOptions = {

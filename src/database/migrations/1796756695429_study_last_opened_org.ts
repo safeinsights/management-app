@@ -4,17 +4,12 @@ import { type Kysely, sql } from 'kysely'
 // unread dot by opening the study on the other side, so each stamp records the org it was made for.
 
 // One old stamp cleared both sides, so it now counts for the lab and, outside drafts, for the Data
-// Partner: nothing reads as unread at deploy. `studyId` scopes the unit test to its own study.
-export async function backfillStudyLastOpenedOrg(db: Kysely<unknown>, studyId?: string): Promise<void> {
-    const scope = studyId ? sql`AND study.id = ${studyId}::uuid` : sql``
-
+// Partner: nothing reads as unread at deploy.
+export async function backfillStudyLastOpenedOrg(db: Kysely<unknown>): Promise<void> {
     await sql`
         UPDATE study_last_opened SET org_id = study.submitted_by_org_id
         FROM study
-        WHERE study.id = study_last_opened.study_id
-          AND (study_last_opened.org_id IS NULL
-               OR study_last_opened.org_id NOT IN (study.org_id, study.submitted_by_org_id))
-          ${scope}
+        WHERE study.id = study_last_opened.study_id AND study_last_opened.org_id IS NULL
     `.execute(db)
 
     await sql`
@@ -23,7 +18,6 @@ export async function backfillStudyLastOpenedOrg(db: Kysely<unknown>, studyId?: 
         FROM study_last_opened slo
         JOIN study ON study.id = slo.study_id
         WHERE slo.org_id = study.submitted_by_org_id AND study.status <> 'DRAFT'
-          ${scope}
         ON CONFLICT (user_id, study_id, org_id) DO NOTHING
     `.execute(db)
 }

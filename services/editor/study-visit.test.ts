@@ -10,6 +10,7 @@ import {
     insertTestUser,
     it,
     mockSessionWithTestData,
+    studyOpenedAt,
 } from '../../tests/unit.helpers'
 // Relative: this folder's own tsconfig has no @/ alias.
 import { audienceForDocument, editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
@@ -22,16 +23,6 @@ const pgQuery = {
         return { rows: result.rows, rowCount: Number(result.numAffectedRows ?? 0) }
     },
 }
-
-const openedAt = async (studyId: string, userId: string) =>
-    (
-        await db
-            .selectFrom('studyLastOpened')
-            .select('openedAt')
-            .where('studyId', '=', studyId)
-            .where('userId', '=', userId)
-            .executeTakeFirst()
-    )?.openedAt
 
 describe('editorUserIds', () => {
     it('collects each connected user once and skips contexts without a user', () => {
@@ -50,8 +41,8 @@ describe('markStudyOpenedByEditors', () => {
 
         await markStudyOpenedByEditors(study.id, [author.id], 'researcher', pgQuery)
 
-        expect(await openedAt(study.id, author.id)).toBeInstanceOf(Date)
-        expect(await openedAt(study.id, coAuthor.id)).toBeUndefined()
+        expect(await studyOpenedAt(study.id, author.id, 'researcher')).toBeInstanceOf(Date)
+        expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toBeNull()
     })
 
     it('never moves an existing stamp back', async () => {
@@ -65,7 +56,7 @@ describe('markStudyOpenedByEditors', () => {
 
         await markStudyOpenedByEditors(study.id, [user.id], 'researcher', pgQuery)
 
-        expect(await openedAt(study.id, user.id)).toEqual(later)
+        expect(await studyOpenedAt(study.id, user.id, 'researcher')).toEqual(later)
     })
 
     it("stamps the Data Partner's org for a reviewer document and leaves the lab side alone", async () => {
