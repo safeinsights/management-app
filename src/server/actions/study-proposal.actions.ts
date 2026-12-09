@@ -201,7 +201,7 @@ const finalizeStudySubmissionInfoSchema = z
     })
     .partial()
 
-const hasUploadedMainCode = async (db: DBExecutor, studyJobId: string) =>
+const hasLegacyProposalCode = async (db: DBExecutor, studyJobId: string) =>
     (await db
         .selectFrom('studyJobFile')
         .select('id')
@@ -297,7 +297,7 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
 
         // Only code uploaded with the proposal, the old way, goes to review with it. Launching the IDE
         // from Explore example data opens a job with no code files, which stays a draft round until /code.
-        if (latestJob && (await hasUploadedMainCode(db, latestJob.id))) {
+        if (latestJob && (await hasLegacyProposalCode(db, latestJob.id))) {
             await markCodeSubmitted(db, { studyJobId: latestJob.id, userId })
             // Read after the CODE-SUBMITTED row and inside its transaction, so it names the round
             // this code belongs to. A result that arrives after the next round opens is discarded
