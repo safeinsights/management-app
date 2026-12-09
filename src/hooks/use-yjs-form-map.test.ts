@@ -2,7 +2,6 @@ import { vi } from 'vitest'
 import {
     beforeEach,
     createTestProposalDraft,
-    db,
     describe,
     expect,
     faker,
@@ -13,13 +12,11 @@ import {
 import { useForm } from '@mantine/form'
 import * as Y from 'yjs'
 import { type HocuspocusProviderHandle } from '@/tests/hocuspocus.mock'
-import { proposalFieldsDocName } from '@/lib/collaboration-documents'
 import {
     initialProposalValues,
     PROPOSAL_PAGE_COLLAB_KEYS,
     type ProposalFormValues,
 } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
-import { getYjsDocumentUpdatedAtAction } from '@/server/actions/editor.actions'
 import { useYjsFormMap } from './use-yjs-form-map'
 
 // Dynamic import inside the factory: a top-level import leaves the binding in TDZ once vitest
@@ -27,12 +24,6 @@ import { useYjsFormMap } from './use-yjs-form-map'
 vi.mock('@hocuspocus/provider', async () => {
     const { createHocuspocusMock } = await import('@/tests/hocuspocus.mock')
     return createHocuspocusMock({ withYDoc: true })
-})
-
-// Real by default. A test overrides it only for a transport failure, which a real action never throws.
-vi.mock('@/server/actions/editor.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/editor.actions')>()
-    return { ...actual, getYjsDocumentUpdatedAtAction: vi.fn(actual.getYjsDocumentUpdatedAtAction) }
 })
 
 import * as HocuspocusModule from '@hocuspocus/provider'
@@ -81,7 +72,7 @@ describe('useYjsFormMap', () => {
         constructed.length = 0
     })
 
-    it('cold load: seeds the Y.Map from form initial values when no yjsDocument row exists', async () => {
+    it('cold load: seeds the Y.Map from form initial values when the doc is empty', async () => {
         const { studyId } = await createDraftStudy('cold')
         const piUserId = faker.string.uuid()
 
@@ -179,23 +170,12 @@ describe('useYjsFormMap', () => {
         expect(form.getValues().title).toBe('Owned by Step 1')
     })
 
-    it('warm load: applies CRDT state pushed before sync to the form when a yjsDocument row exists', async () => {
+    it("warm load: applies the doc's values to the form and seeds only the keys the doc lacks", async () => {
         const { studyId } = await createDraftStudy('warm', 'OriginalForm')
-
-        // The row only gates the warm-load branch; the mock cannot read it back as CRDT bytes, so
-        // the Y.applyUpdate below supplies the content the form actually sees.
-        await db
-            .insertInto('yjsDocument')
-            .values({
-                name: proposalFieldsDocName(studyId),
-                studyId,
-                data: Buffer.from([0]),
-            })
-            .execute()
 
         const { form, hookResult } = setupCollabHook({
             studyId,
-            formInitial: { title: 'OriginalForm', datasets: [], piName: 'PI', piUserId: faker.string.uuid() },
+            formInitial: { title: 'OriginalForm', datasets: ['ds-row'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
         expect(constructed).toHaveLength(1)
@@ -209,21 +189,16 @@ describe('useYjsFormMap', () => {
         await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
-        await waitFor(() => expect(form.getValues().title).toBe('FromCRDT'))
+        expect(form.getValues().title).toBe('FromCRDT')
         expect(form.isDirty()).toBe(false)
+        const fields = handle.document!.getMap('fields')
+        expect(fields.get('title')).toBe('FromCRDT')
+        expect(fields.get('datasets')).toEqual(['ds-row'])
     })
 
     // Drafts saved on Step 1 while it owned the datasets have them only in the row (OTTER-803).
     it('warm load: keeps row-seeded datasets when the collaborative doc has no datasets key', async () => {
         const { studyId } = await createDraftStudy('warm-no-datasets')
-        await db
-            .insertInto('yjsDocument')
-            .values({
-                name: proposalFieldsDocName(studyId),
-                studyId,
-                data: Buffer.from([0]),
-            })
-            .execute()
 
         const { result: formResult } = buildProposalForm({ datasets: ['ds-step-1'], piName: 'PI' })
         const form = formResult.current
@@ -240,31 +215,8 @@ describe('useYjsFormMap', () => {
         await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
-        await waitFor(() => expect(form.getValues().piName).toBe('Remote PI'))
+        expect(form.getValues().piName).toBe('Remote PI')
         expect(form.getValues().datasets).toEqual(['ds-step-1'])
-    })
-
-    // A session that never reports synced holds the datasets field disabled for good (OTTER-1066).
-    it('syncs with the remote values when the document lookup never answers', async () => {
-        const { studyId } = await createDraftStudy('lookup-fails')
-        vi.mocked(getYjsDocumentUpdatedAtAction).mockRejectedValueOnce(new TypeError('Failed to fetch'))
-
-        const { form, hookResult } = setupCollabHook({
-            studyId,
-            formInitial: { title: 'Original', datasets: ['ds-row'], piName: 'PI' },
-        })
-
-        const handle = constructed[0]
-        const seedDoc = new Y.Doc()
-        seedDoc.getMap('fields').set('datasets', ['ds-remote'])
-        Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
-
-        await handle.syncWhenAttached()
-
-        await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
-        expect(form.getValues().datasets).toEqual(['ds-remote'])
-        // Nothing seeded: the doc may exist with values this client has not read.
-        expect(handle.document!.getMap('fields').has('title')).toBe(false)
     })
 
     it('remote update applies to local form mid-session', async () => {

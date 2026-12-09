@@ -16,8 +16,7 @@ import {
     type SaveStatusValue,
 } from '@/components/save-status'
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
-import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
-import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
+import { useIsAwaitingSavedValues, type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
@@ -58,14 +57,9 @@ function useDatasetsField(
     }
     const onBlur = () => form.validateField('datasets')
 
-    // The saved selection lives in the live draft, which syncs after the page's own data; until
-    // then the form holds an older value (OTTER-1066). Single-user editing has no live draft.
-    const singleUserEditing = useSingleUserEditing()
-    const isAwaitingSavedValue = !singleUserEditing && !yjsForm.isSynced
-
     const loadError = useDatasetsLoadError(enclaveOrgSlug)
 
-    return { onChange, onBlur, isAwaitingSavedValue, error: loadError ?? form.errors.datasets }
+    return { onChange, onBlur, error: loadError ?? form.errors.datasets }
 }
 
 interface DatasetsOfInterestFieldProps {
@@ -74,6 +68,7 @@ interface DatasetsOfInterestFieldProps {
     orgName: string
     enclaveOrgSlug?: string
     saveStatus: SaveStatusValue
+    isAwaitingSavedValues: boolean
 }
 
 const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
@@ -82,8 +77,9 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     orgName,
     enclaveOrgSlug,
     saveStatus,
+    isAwaitingSavedValues,
 }) => {
-    const { onChange, onBlur, isAwaitingSavedValue, error } = useDatasetsField(form, yjsForm, enclaveOrgSlug)
+    const { onChange, onBlur, error } = useDatasetsField(form, yjsForm, enclaveOrgSlug)
 
     return (
         <FormField
@@ -105,7 +101,7 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
                         error={error}
                         suppressOwnError
                         required
-                        isAwaitingValue={isAwaitingSavedValue}
+                        isAwaitingValue={isAwaitingSavedValues}
                         orgSlug={enclaveOrgSlug}
                         // The card removes placeholder text from every input.
                         placeholder=""
@@ -156,6 +152,9 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     // once (OTTER-675); the editors keep their own regions.
     const fieldsAnnouncedStatus = announcedSaveStatus([datasetsSaveStatus, piSaveStatus])
 
+    // Datasets and PI share the one doc, so they unlock together.
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
+
     const intro = proposalIntroText(orgName)
 
     // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
@@ -183,6 +182,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                         orgName={orgName}
                         enclaveOrgSlug={enclaveOrgSlug}
                         saveStatus={datasetsSaveStatus}
+                        isAwaitingSavedValues={isAwaitingSavedValues}
                     />
                 </Stack>
             </ProposalStepHeader>
@@ -215,6 +215,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                                 searchable
                                 data={members}
                                 value={form.values.piUserId || null}
+                                disabled={isAwaitingSavedValues}
                                 onChange={handlePIChange}
                                 onBlur={() => form.validateField('piName')}
                                 {...nativeFieldProps(form.errors.piName, { required: true, description: true })}

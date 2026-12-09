@@ -6,11 +6,9 @@ import { type UseFormReturnType } from '@mantine/form'
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import * as Y from 'yjs'
 
-import { captureError } from '@/components/errors'
-import { isActionError } from '@/lib/errors'
 import { attachNextTick } from '@/lib/realtime/attach-next-tick'
+import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
 import { PROPOSAL_FIELDS_MAP_NAME, proposalFieldsDocName } from '@/lib/collaboration-documents'
-import { getYjsDocumentUpdatedAtAction } from '@/server/actions/editor.actions'
 import {
     COLLAB_FIELD_KEYS,
     type CollabFieldKey,
@@ -100,29 +98,17 @@ export function useYjsFormMap({ studyId, form, websocketProvider, collabKeys = C
         // eslint-disable-next-line react-hooks/set-state-in-effect -- exposing an effect-created external resource
         setProvider(next)
 
-        const onSynced = async () => {
+        const onSynced = () => {
             const map = doc.getMap<unknown>(FIELDS_MAP_NAME)
             setFieldsMap(map)
 
-            // A lookup that never answered (network drop, stale action id) counts as an existing doc:
-            // the remote values apply and nothing is seeded over them.
-            const updatedAt = await getYjsDocumentUpdatedAtAction({ documentName: docName, studyId }).catch(
-                (error: unknown) => {
-                    captureError(error)
-                    return undefined
-                },
-            )
-            const docExists = updatedAt === undefined || (!isActionError(updatedAt) && updatedAt !== null)
-
-            if (!docExists) {
-                doc.transact(() => {
-                    for (const key of collabKeys) {
-                        if (map.get(key) === undefined) map.set(key, DEFAULT_SEEDS[key](form.getValues()))
-                    }
-                }, LOCAL_ORIGIN)
-            } else {
-                applyRemoteToForm(map, form, isApplyingRemoteRef, collabKeys)
-            }
+            // After the sync the client holds the whole doc, so a key it lacks was never saved.
+            doc.transact(() => {
+                for (const key of collabKeys) {
+                    if (map.get(key) === undefined) map.set(key, DEFAULT_SEEDS[key](form.getValues()))
+                }
+            }, LOCAL_ORIGIN)
+            applyRemoteToForm(map, form, isApplyingRemoteRef, collabKeys)
 
             setIsSynced(true)
         }
@@ -187,6 +173,13 @@ export function useYjsFormMap({ studyId, form, websocketProvider, collabKeys = C
         }),
         [provider, fieldsMap, isSynced, editedKeys, markEdited],
     )
+}
+
+// The saved values live in the live draft, which syncs after the page's own data; until then the
+// form holds older ones (OTTER-1066). Single-user editing has no live draft.
+export function useIsAwaitingSavedValues(yjsForm: Pick<Return, 'isSynced'>): boolean {
+    const singleUserEditing = useSingleUserEditing()
+    return !singleUserEditing && !yjsForm.isSynced
 }
 
 function applyRemoteToForm(
