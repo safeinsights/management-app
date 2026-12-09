@@ -90,8 +90,7 @@ describe('OutputsDecisionSection header', () => {
     it('renders the Decision title with a required marker', () => {
         renderSection()
 
-        expect(screen.getByText('Decision')).toBeInTheDocument()
-        expect(screen.getByText('required')).toBeInTheDocument()
+        expect(screen.getByText('Decision').parentElement).toContainElement(screen.getByText('required'))
     })
 
     it('renders the guidance copy with the lab name interpolated', () => {
