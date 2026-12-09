@@ -1,35 +1,27 @@
-import { vi } from 'vitest'
 import {
     act,
     beforeEach,
     buildFeedback,
+    captureStudyEvents,
     createTestQueryWrapper,
     db,
     describe,
     expect,
-    faker,
+    insertTestJobStatus,
     insertTestStudyJobData,
     it,
     mockSessionWithTestData,
     renderHook,
     waitFor,
+    waitForPendingMutations,
     type Mock,
 } from '@/tests/unit.helpers'
 import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
-import { type HocuspocusProviderHandle } from '@/tests/hocuspocus.mock'
-import { useCodeReviewMutation } from './use-code-review-mutation'
+import { useCodeReviewMutation, type SubmitCodeReviewArgs } from './use-code-review-mutation'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import type { CodeReviewCriteria } from './use-code-review-evaluation-map'
-
-vi.mock('@hocuspocus/provider', async () => {
-    const { createHocuspocusMock } = await import('@/tests/hocuspocus.mock')
-    return createHocuspocusMock()
-})
-
-import * as HocuspocusModule from '@hocuspocus/provider'
-
-const constructed = (HocuspocusModule as unknown as { __constructed: HocuspocusProviderHandle[] }).__constructed
 
 const validFeedback = buildFeedback(60)
 const validCriteria: CodeReviewCriteria = {
@@ -38,12 +30,14 @@ const validCriteria: CodeReviewCriteria = {
     privacyProtection: 'yes',
 }
 
+const approval: SubmitCodeReviewArgs = { decision: 'approve', feedback: validFeedback, criteria: validCriteria }
+
 const setApprovedStudyAndCodeSubmitted = async () => {
     const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
     const { study, job } = await insertTestStudyJobData({
         org,
         researcherId: user.id,
-        studyStatus: 'PENDING-REVIEW',
+        studyStatus: 'APPROVED',
         jobStatus: 'CODE-SUBMITTED',
     })
     await db.updateTable('study').set({ approvedAt: new Date() }).where('id', '=', study.id).execute()
@@ -51,49 +45,47 @@ const setApprovedStudyAndCodeSubmitted = async () => {
 }
 
 describe('useCodeReviewMutation', () => {
-    let tabSessionId: string
+    let tabId: string
 
     beforeEach(() => {
-        tabSessionId = faker.string.uuid()
-        constructed.length = 0
+        // Rendered without the study layout, so every hook reads the context's default tab id.
+        tabId = renderHook(() => useStudyEvents()).result.current.tabId
         memoryRouter.setCurrentUrl('/start')
         ;(notifications.show as Mock).mockClear()
     })
 
-    it('approve broadcasts code-review-submitted and redirects to the code step', async () => {
+    it('approve publishes code-review-submitted and redirects to the code step', async () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
+        const events = captureStudyEvents()
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, jobId: job.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
-
-        await waitFor(() => expect(constructed).toHaveLength(1))
-        const handle = constructed[0]
-        // Keyed by study_job.id so future code-resubmits get a fresh room (OTTER-558).
-        expect(handle.name).toBe(`code-review-feedback-${job.id}`)
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback, criteria: validCriteria })
+            result.current.submitReview(approval)
         })
-        // Status lands only once the action has resolved. isSubmitting is also true while the
-        // request is in flight, so the lock has to still be on after that write.
-        await waitFor(async () => {
-            const updated = await db
-                .selectFrom('study')
-                .select('status')
-                .where('id', '=', study.id)
-                .executeTakeFirstOrThrow()
-            expect(updated.status).toBe('APPROVED')
+        // The lock has to still be on once the action has resolved.
+        await waitFor(() => {
+            expect(events.events).toHaveLength(1)
             expect(result.current.isSubmitting).toBe(true)
         })
+        const approved = await db
+            .selectFrom('jobStatusChange')
+            .select('id')
+            .where('studyJobId', '=', job.id)
+            .where('status', '=', 'CODE-APPROVED')
+            .executeTakeFirst()
+        expect(approved).toBeDefined()
 
-        expect(handle.sendStateless).toHaveBeenCalledTimes(1)
-        const payload = JSON.parse(handle.sendStateless.mock.calls[0][0] as string)
-        expect(payload.type).toBe('code-review-submitted')
-        expect(payload.studyId).toBe(study.id)
-        expect(payload.submittedByTabId).toBe(tabSessionId)
-        expect(typeof payload.submittedByName).toBe('string')
+        // One event, the decision, from the action's transaction; its own transitions stay quiet.
+        expect(events.events[0]).toMatchObject({
+            studyId: study.id,
+            jobId: job.id,
+            change: 'code-review-submitted',
+            submittedBy: { name: expect.stringMatching(/.+/) },
+            originTabId: tabId,
+        })
 
         // Bare /review resolves an approved study forward to the outputs step.
         await waitFor(() =>
@@ -101,16 +93,13 @@ describe('useCodeReviewMutation', () => {
         )
     })
 
-    it('needs-clarification broadcasts and requests code changes, leaving the proposal approved', async () => {
+    it('needs-clarification publishes one event and requests code changes, leaving the proposal approved', async () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
+        const events = captureStudyEvents()
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, jobId: job.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
-
-        await waitFor(() => expect(constructed).toHaveLength(1))
-        const handle = constructed[0]
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
             result.current.submitReview({
@@ -119,13 +108,8 @@ describe('useCodeReviewMutation', () => {
                 criteria: validCriteria,
             })
         })
-        await waitFor(async () => {
-            const updated = await db
-                .selectFrom('study')
-                .select('status')
-                .where('id', '=', study.id)
-                .executeTakeFirstOrThrow()
-            expect(updated.status).toBe('APPROVED')
+        await waitFor(() => {
+            expect(events.events).toHaveLength(1)
             expect(result.current.isSubmitting).toBe(true)
         })
 
@@ -136,28 +120,27 @@ describe('useCodeReviewMutation', () => {
             .where('status', '=', 'CODE-CHANGES-REQUESTED')
             .executeTakeFirst()
         expect(jobChangesRequested).toBeTruthy()
-        expect(handle.sendStateless).toHaveBeenCalledTimes(1)
+        const updated = await db
+            .selectFrom('study')
+            .select('status')
+            .where('id', '=', study.id)
+            .executeTakeFirstOrThrow()
+        expect(updated.status).toBe('APPROVED')
     })
 
-    it('action error: no navigation, no broadcast', async () => {
+    it('action error: no navigation, no event', async () => {
         const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
+        const events = captureStudyEvents()
         // Eligibility keys on job status alone (OTTER-552), so recording a decision makes the
         // latest code change a decision rather than a submission, which the claim rejects.
-        await db
-            .insertInto('jobStatusChange')
-            .values({ studyJobId: job.id, status: 'CODE-APPROVED', userId: study.researcherId })
-            .execute()
+        await insertTestJobStatus(job.id, 'CODE-APPROVED', { userId: study.researcherId })
 
-        const { result } = renderHook(
-            () => useCodeReviewMutation({ studyId: study.id, jobId: job.id, orgSlug: org.slug, tabSessionId }),
-            { wrapper: createTestQueryWrapper() },
-        )
-
-        await waitFor(() => expect(constructed).toHaveLength(1))
-        const handle = constructed[0]
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback, criteria: validCriteria })
+            result.current.submitReview(approval)
         })
         await waitFor(() => expect(notifications.show).toHaveBeenCalled())
 
@@ -167,7 +150,61 @@ describe('useCodeReviewMutation', () => {
         expect(errorCall).toBeDefined()
         // A refusal reaches the reviewer verbatim, so it must not arrive wearing an "Error:" prefix.
         expect((errorCall?.[0] as { message?: string }).message).not.toMatch(/^Error:/)
-        expect(handle.sendStateless).not.toHaveBeenCalled()
+        expect(events.events).toEqual([])
         expect(memoryRouter.asPath).toBe('/start')
+    })
+
+    it('a double submit records one decision and shows no failure toast', async () => {
+        const { org, study } = await setApprovedStudyAndCodeSubmitted()
+        const events = captureStudyEvents()
+
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.submitReview(approval)
+            result.current.submitReview(approval)
+        })
+        await waitForPendingMutations()
+
+        const decisions = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('entryType', '=', 'DECISION')
+            .execute()
+        expect(decisions).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
+        expect(events.events).toHaveLength(1)
+    })
+
+    it('a failed submit lets the reviewer try again', async () => {
+        const { org, study, job } = await setApprovedStudyAndCodeSubmitted()
+        await insertTestJobStatus(job.id, 'CODE-APPROVED', { userId: study.researcherId })
+
+        const { result } = renderHook(() => useCodeReviewMutation({ studyId: study.id, orgSlug: org.slug }), {
+            wrapper: createTestQueryWrapper(),
+        })
+
+        await act(async () => {
+            result.current.submitReview(approval)
+        })
+        await waitForPendingMutations()
+        expect(notifications.show).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
+        // Reopens the code for review, so the same decision now goes through.
+        await insertTestJobStatus(job.id, 'CODE-SUBMITTED')
+
+        await act(async () => {
+            result.current.submitReview(approval)
+        })
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' })),
+        )
     })
 })

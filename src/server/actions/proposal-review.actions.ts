@@ -8,14 +8,15 @@ import { assertDecisionFeedback } from './decision-feedback'
 import { toReviewDecision, type Decision } from '@/lib/review-decision'
 import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { sleep } from '@/lib/utils'
-import { currentReviewVersion, latestJobForStudy, fetchUserFullName } from '@/server/db/queries'
-import { nextVersionForStudyComment } from '@/server/db/mutations'
+import { currentReviewVersion, latestJobForStudy, latestJobQuery, fetchUserFullName } from '@/server/db/queries'
+import { markStudyOpened, markStudyUpdated, nextVersionForStudyComment } from '@/server/db/mutations'
 import { purgeReviewFeedbackYjsDocBeforeAt } from '@/server/db/yjs-cleanup'
 import { deferred, onStudyApproved, onStudyNeedsClarification, onStudyRejected } from '@/server/events'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 import { currentDb } from '@/server/request-context'
 import { approveJobCode } from '@/server/job-code-approval'
+import { notifyStudyChanged } from '@/server/study-events'
 
 type StudyForApproval = { status: StudyStatus; approvedAt: Date | null; orgId: string; containerLocation: string }
 
@@ -55,18 +56,16 @@ async function performStudyProposalApproval({
 
     onStudyApproved({ studyId, userId })
 
-    const latestJob = await db
-        .selectFrom('studyJob')
-        .select('id')
-        .where('studyId', '=', studyId)
-        .orderBy('createdAt', 'desc')
-        .executeTakeFirst()
+    const latestJob = await latestJobQuery(db, studyId).select('studyJob.id').executeTakeFirst()
 
-    if (!latestJob) return
+    if (!latestJob) return undefined
 
     const job = await latestJobForStudy(studyId)
+    // A job opened by an IDE launch or upload but never submitted has no code to approve.
+    if (!job.statusChanges.some((change) => change.status === 'CODE-SUBMITTED')) return undefined
 
     await approveJobCode({ db, job, study, userId, studyId, orgSlug })
+    return job.id
 }
 
 async function markStudyRejected({ db, studyId, userId }: { db: DBExecutor; studyId: string; userId: string }) {
@@ -179,11 +178,12 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
             decision: z.enum(['approve', 'needs-clarification', 'reject']),
             // Revalidated server-side so a stale tab cannot write into the wrong round.
             reviewVersion: z.number().int().positive(),
+            originTabId: z.string().max(64).optional(),
         }),
     )
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('review', 'Study')
-    .handler(async ({ params: { studyId, orgSlug, feedback, decision, reviewVersion }, session, db }) => {
+    .handler(async ({ params: { studyId, orgSlug, feedback, decision, reviewVersion, originTabId }, session, db }) => {
         const userId = session.user.id
         const json = assertDecisionFeedback(feedback, {
             fieldTitle: REVIEW_FEEDBACK_FIELD_TITLE,
@@ -209,31 +209,30 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
             .where('name', '=', reviewFeedbackDocNameForVersion(studyId, reviewVersion))
             .execute()
 
+        // The approval moves the job too, so other tabs refresh its data along with the study's.
+        let approvedJobId: string | undefined
         if (decision === 'approve') {
-            await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
-            purgeReviewFeedbackYjsDocAfterSubmit({ studyId, version: reviewVersion, beforeAt: submittedAt })
-            return { submitterFullName }
-        }
-
-        if (decision === 'reject') {
+            approvedJobId = await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
+            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+        } else if (decision === 'reject') {
             await performStudyProposalRejection({ db, studyId, userId })
-            purgeReviewFeedbackYjsDocAfterSubmit({ studyId, version: reviewVersion, beforeAt: submittedAt })
-            return { submitterFullName }
+            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+        } else {
+            await markStudyUpdated(db, {
+                studyId,
+                userId,
+                set: { status: 'CHANGE-REQUESTED', reviewerId: userId, approvedAt: null, rejectedAt: null },
+            })
+            onStudyNeedsClarification({ studyId, userId })
         }
 
-        await db
-            .updateTable('study')
-            .set({
-                status: 'CHANGE-REQUESTED',
-                reviewerId: userId,
-                approvedAt: null,
-                rejectedAt: null,
-                lastUpdatedAt: new Date(),
-            })
-            .where('id', '=', studyId)
-            .execute()
+        await notifyStudyChanged(db, {
+            studyId,
+            change: 'proposal-review-submitted',
+            jobId: approvedJobId,
+            submittedBy: { name: submitterFullName },
+            originTabId,
+        })
 
-        onStudyNeedsClarification({ studyId, userId })
         purgeReviewFeedbackYjsDocAfterSubmit({ studyId, version: reviewVersion, beforeAt: submittedAt })
-        return { submitterFullName }
     })

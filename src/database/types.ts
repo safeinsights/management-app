@@ -300,7 +300,10 @@ export interface Study {
 
 export interface StudyJob {
     createdAt: Generated<Timestamp>
+    currentStatus: Generated<StudyJobStatus>
     id: Generated<string>
+    round: Generated<number>
+    statusChangedAt: Generated<Timestamp>
     studyId: string
 }
 
@@ -310,6 +313,7 @@ export interface StudyJobFile {
     id: Generated<string>
     name: string
     path: string
+    semgrepRulesetVersion: string | null
     sourceId: string | null
     studyJobId: string
 }

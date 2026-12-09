@@ -3,17 +3,22 @@ import { beforeAll, beforeEach, afterEach, afterAll, vi, Mock, expect } from 'vi
 import { testTransaction } from 'pg-transactional-tests'
 import { localStorageContext } from '@/server/request-context'
 import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/nextjs'
-import { cleanup } from '@testing-library/react'
+import { installFakeClerkOrgs } from './unit/clerk-orgs'
+import { cleanup, configure } from '@testing-library/react'
 
 import type { TestingLibraryMatchers } from '@testing-library/jest-dom/matchers'
 import * as matchers from '@testing-library/jest-dom/matchers'
 
 declare module 'vitest' {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    interface Assertion<T = any> extends jest.Matchers<void, T>, TestingLibraryMatchers<T, void> {}
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    interface Matchers<R, T> extends TestingLibraryMatchers<T, R> {}
 }
 
 expect.extend(matchers)
+
+// Many waits sit on a real server action and DB write, which can pass 1 s on a busy CI shard. Kept
+// under Vitest's 5 s test timeout so a stuck wait still fails with Testing Library's DOM output.
+configure({ asyncUtilTimeout: 3000 })
 
 // `after()` callbacks must be awaited before the test transaction rolls back, or they outlive
 // it and cause speed-dependent FK violations (passing locally, failing on slow CI).
@@ -151,13 +156,45 @@ vi.mock('@clerk/nextjs')
 vi.mock('@clerk/nextjs/legacy')
 vi.mock('@clerk/nextjs/server')
 
+// A session read an action started but the test never awaited (a reconnect status check, say).
+const inFlightSessionReads = vi.hoisted(() => new Set<Promise<unknown>>())
+
 // Mutations only; read functions stay real.
-vi.mock('@/server/clerk', async (importOriginal) => ({
-    ...(await importOriginal()),
-    updateClerkUserName: vi.fn(),
-    updateClerkUserMetadata: vi.fn(),
-    findOrCreateClerkOrganization: vi.fn(),
-}))
+vi.mock('@/server/clerk', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/server/clerk')>()
+    return {
+        ...actual,
+        updateClerkUserName: vi.fn(),
+        updateClerkUserMetadata: vi.fn(),
+        sessionFromClerk: (...args: Parameters<typeof actual.sessionFromClerk>) => {
+            const read = actual.sessionFromClerk(...args)
+            inFlightSessionReads.add(read)
+            read.finally(() => inFlightSessionReads.delete(read)).catch(() => undefined)
+            return read
+        },
+    }
+})
+
+// Coder's network calls, real until stubCoder() stubs them for a test.
+vi.mock('@/server/coder', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/server/coder')>()
+    return {
+        ...actual,
+        createUserAndWorkspace: vi.fn(actual.createUserAndWorkspace),
+        getCoderWorkspaceLaunchStatus: vi.fn(actual.getCoderWorkspaceLaunchStatus),
+    }
+})
+
+// Coder is off in every unit test, wherever it runs, until stubCoder() turns it on for one test through this env var.
+vi.mock('@/server/config', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/server/config')>()
+    return {
+        ...actual,
+        get CODER_DISABLED() {
+            return process.env.UNIT_CODER_STUBBED !== 't'
+        },
+    }
+})
 
 vi.mock('@mantine/notifications', () => ({
     notifications: {
@@ -241,6 +278,7 @@ vi.mock('@hocuspocus/provider', async () => {
         document: InstanceType<typeof Y.Doc>
         awareness = new FakeAwareness()
         isSynced = false
+        isAuthenticated = false
         unsyncedChanges = 0
         configuration: { name?: string } = {}
         _observers = new Map<string, Set<(...args: unknown[]) => void>>()
@@ -250,6 +288,8 @@ vi.mock('@hocuspocus/provider', async () => {
         disconnect = vi.fn()
         connect = vi.fn()
         send = vi.fn()
+        sendToken = vi.fn()
+        startSync = vi.fn()
         sendStateless = vi.fn()
         on(event: string, fn: (...args: unknown[]) => void) {
             if (!this._observers.has(event)) this._observers.set(event, new Set())
@@ -315,6 +355,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
     testTransaction.start()
+    installFakeClerkOrgs()
     ;(useClerk as Mock).mockImplementation(() => ({
         signOut: vi.fn(),
         openUserProfile: vi.fn(),
@@ -348,7 +389,8 @@ afterEach(async () => {
         try {
             // Unmount first, so nothing can start a mutation between the check and the rollback.
             cleanup()
-            const { pendingTestMutationCount, pendingTestMutationDescriptions } = await import('@/tests/unit.helpers')
+            const { pendingTestMutationCount, pendingTestMutationDescriptions, settleTestQueries } =
+                await import('@/tests/unit.helpers')
             const pending = pendingTestMutationCount()
             if (pending) {
                 // Named here rather than left to the reporter: this throws from a hook, which the
@@ -360,6 +402,7 @@ afterEach(async () => {
                     `${pending} mutation(s) still pending at teardown in "${testName}" [${details}]; await the outcome in the test.`,
                 )
             }
+            await settleTestQueries([...inFlightSessionReads])
             await flushDeferred()
         } finally {
             // The check can throw; the transaction still has to go, or its rows outlive the test.
@@ -385,3 +428,23 @@ afterAll(async () => {
         await testTransaction.close()
     }
 })
+
+// happy-dom dispatches selectionchange synchronously inside setBaseAndExtent, before it records the
+// direction, so Lexical re-reads a backward selection as forward. Browsers queue the event, so
+// deliver it after the call instead (happy-dom 21.0.4, Selection.ts #associateRange).
+if (typeof Selection !== 'undefined') {
+    const domSetBaseAndExtent = Selection.prototype.setBaseAndExtent
+    let settingBaseAndExtent = false
+    document.addEventListener('selectionchange', (event) => settingBaseAndExtent && event.stopImmediatePropagation(), {
+        capture: true,
+    })
+    Selection.prototype.setBaseAndExtent = function (...args) {
+        settingBaseAndExtent = true
+        try {
+            domSetBaseAndExtent.apply(this, args)
+        } finally {
+            settingBaseAndExtent = false
+        }
+        queueMicrotask(() => document.dispatchEvent(new Event('selectionchange')))
+    }
+}

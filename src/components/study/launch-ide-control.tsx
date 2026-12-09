@@ -15,7 +15,7 @@ const ENABLED_HOVER_CARD =
 
 const UNAVAILABLE_TITLE = 'IDE unavailable'
 const unavailableBody = (ideOwnerName: string | null) =>
-    `${ideOwnerName ?? 'Another researcher'} is using the IDE for this study. Only the first researcher to launch it can use it. The IDE will not be available to you for this study.`
+    `${ideOwnerName ?? 'Another researcher'} is using the IDE for this study. Only the first researcher to launch it can use it, so the IDE will not be available to you for this study.`
 
 /**
  * Shown under the button only while the IDE is unclaimed, which is the one moment the warning is
@@ -26,7 +26,7 @@ const UnclaimedHelperText: FC<{ isVisible: boolean }> = ({ isVisible }) => {
 
     return (
         <Group gap="xxs" wrap="nowrap">
-            <WarningIcon size={12} weight="fill" color={semanticColor('warning.text')} aria-hidden />
+            <WarningIcon size={12} weight="fill" color={semanticColor('warning.bg.dark')} aria-hidden />
             <Text size="xs" c={semanticColor('text.secondary')}>
                 {UNCLAIMED_HELPER}
             </Text>
@@ -72,7 +72,7 @@ export const LaunchIdeControl: FC<LaunchIdeControlProps> = ({
             variant={isClaimed ? 'outline' : 'filled'}
             disabled={!canLaunch}
             loading={isLaunching}
-            rightSection={<ArrowSquareOutIcon size={16} />}
+            rightSection={<ArrowSquareOutIcon size={16} weight="bold" />}
             onClick={onLaunch}
         >
             {LABEL}

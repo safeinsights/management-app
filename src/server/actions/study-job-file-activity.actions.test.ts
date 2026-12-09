@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
     actionResult,
+    captureStudyEvents,
     db,
     faker,
     insertTestBaselineJob,
@@ -24,9 +25,9 @@ const insertArchive = async (jobId: string, name = 'encrypted-logs.zip') =>
 
 const setup = async () => {
     const session = await mockSessionWithTestData({ orgType: 'enclave' })
-    const { job } = await insertTestStudyJobData({ org: session.org, jobStatus: 'JOB-ERRORED' })
+    const { study, job } = await insertTestStudyJobData({ org: session.org, jobStatus: 'JOB-ERRORED' })
     const archive = await insertArchive(job.id)
-    return { ...session, job, archive, orgSlug: session.org.slug }
+    return { ...session, study, job, archive, orgSlug: session.org.slug }
 }
 
 type SideUser = Awaited<ReturnType<typeof insertTestUser>>['user']
@@ -172,6 +173,65 @@ describe('recordJobFileActivityAction', () => {
     })
 })
 
+describe('recordJobFileActivityAction study event', () => {
+    // The exact payload also shows that no name or org goes out: the lab hears this channel (OTTER-783).
+    test('publishes one event with the job and the tab that acted, after recording the view', async () => {
+        const { study, job, archive, orgSlug } = await setup()
+        const capture = captureStudyEvents()
+
+        actionResult(
+            await recordJobFileActivityAction({
+                jobId: job.id,
+                orgSlug,
+                files: [{ studyJobFileId: archive.id, filePath: 'run.log' }],
+                action: 'VIEWED',
+                originTabId: 'tab-1',
+            }),
+        )
+
+        expect(capture.events).toEqual([
+            { studyId: study.id, jobId: job.id, change: 'job-file-activity', originTabId: 'tab-1' },
+        ])
+        const rows = await db
+            .selectFrom('studyJobFileActivity')
+            .select('id')
+            .where('studyJobFileId', '=', archive.id)
+            .execute()
+        expect(rows).toHaveLength(1)
+    })
+
+    test('publishes one event for a download of every file', async () => {
+        const { job, archive, orgSlug } = await setup()
+        const other = await insertArchive(job.id, 'other.zip')
+        const capture = captureStudyEvents()
+
+        actionResult(
+            await recordJobFileActivityAction({
+                jobId: job.id,
+                orgSlug,
+                files: [
+                    { studyJobFileId: archive.id, filePath: 'run.log' },
+                    { studyJobFileId: other.id, filePath: 'results.csv' },
+                ],
+                action: 'DOWNLOADED',
+            }),
+        )
+
+        expect(capture.events).toHaveLength(1)
+    })
+
+    test('publishes nothing when no file of the job was recorded', async () => {
+        const { job, org, orgSlug } = await setup()
+        const { job: otherJob } = await insertTestStudyJobData({ org, jobStatus: 'JOB-ERRORED' })
+        const foreignArchive = await insertArchive(otherJob.id, 'other.zip')
+        const capture = captureStudyEvents()
+
+        await viewRunLog(job.id, orgSlug, foreignArchive.id)
+
+        expect(capture.events).toEqual([])
+    })
+})
+
 describe('fetchJobFileActivityAction', () => {
     test('returns nothing before any activity', async () => {
         const { job, orgSlug } = await setup()
@@ -260,6 +320,7 @@ describe('fetchJobFileActivityAction', () => {
 describe('a refused caller gets no job content (MA-6)', () => {
     const permissionDenied = (result: unknown) =>
         (result as { error: { permission_denied: string } }).error.permission_denied
+    const warning = () => String(vi.mocked(logger.warn).mock.calls[0][0])
 
     const setupRefused = async () => {
         const enclave = await insertTestOrg({ slug: faker.string.alpha(10), type: 'enclave' })
@@ -286,9 +347,12 @@ describe('a refused caller gets no job content (MA-6)', () => {
             }),
         )
 
-        expect(denied).toContain(job.id)
+        expect(denied).not.toContain(job.id)
         expect(denied).not.toContain(study.title)
         expect(denied).not.toContain('results/confidential-logs.zip')
+        expect(warning()).toContain(job.id)
+        expect(warning()).not.toContain(study.title)
+        expect(warning()).not.toContain('results/confidential-logs.zip')
     })
 
     test('fetchJobFileActivityAction leaves out the title and the file path', async () => {
@@ -296,8 +360,11 @@ describe('a refused caller gets no job content (MA-6)', () => {
 
         const denied = permissionDenied(await fetchJobFileActivityAction({ jobId: job.id, orgSlug }))
 
-        expect(denied).toContain(job.id)
+        expect(denied).not.toContain(job.id)
         expect(denied).not.toContain(study.title)
         expect(denied).not.toContain('results/confidential-logs.zip')
+        expect(warning()).toContain(job.id)
+        expect(warning()).not.toContain(study.title)
+        expect(warning()).not.toContain('results/confidential-logs.zip')
     })
 })

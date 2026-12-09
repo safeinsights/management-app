@@ -42,8 +42,8 @@ test('Researcher submits a Python study and the reviewer opens the file', async 
 
     await withRole(browser, 'reviewer', async (page) => {
         await goto(page, `/openstax/study/${studyId}/review`)
-        await expect(page.getByTestId('study-code-file-tab').filter({ hasText: 'analysis.py' })).toBeVisible()
-        await expect(page.locator('code').filter({ hasText: 'import pandas as pd' }).first()).toBeVisible()
+        await expect(page.getByRole('tab', { name: 'analysis.py' })).toBeVisible()
+        await expect(page.getByTestId('study-code-body')).toContainText('import pandas as pd')
     })
 })
 
@@ -101,7 +101,7 @@ test('The code record opens once code is submitted and not before', async ({ bro
     await withRole(browser, 'researcher', async (page) => {
         await goto(page, `/openstax-lab/study/${submitted.studyId}/view/code`)
         await expect(page.getByRole('heading', { name: 'Submit code', level: 2 })).toBeVisible()
-        await expect(page.getByTestId('status-alert')).toContainText('Code submitted to Openstax')
+        await expect(page.getByTestId('status-alert')).toContainText('Code submitted to OpenStax')
         await expect(page.getByRole('radio', { name: 'analysis.r is the main file', exact: true })).toBeVisible()
         await expect(page.getByRole('button', { name: 'View analysis.r', exact: true })).toBeVisible()
         await expect(page.getByRole('link', { name: /Previous step/i })).toBeVisible()

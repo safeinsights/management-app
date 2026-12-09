@@ -6,7 +6,7 @@ import { semanticColor } from '@/theme/tokens'
 // on a stale palette — and are mapped by ROLE through the semantic tokens instead.
 
 /** Button sizes — Figma 4216:2. Height/padding/font-size per size, radius xs on every variant. */
-const BUTTON_SIZES = {
+export const BUTTON_SIZES = {
     xs: { height: 30, padding: 14, fontSize: 12 },
     sm: { height: 36, padding: 18, fontSize: 14 },
     md: { height: 42, padding: 22, fontSize: 16 },
@@ -34,8 +34,8 @@ export const uiThemeComponents: MantineThemeComponents = {
         styles: () => ({
             // Figma: pad 12/16, gap 8 — uniform across all 30 variants. The gap is the icon's only
             // spacing, so Mantine's own icon margin goes.
-            root: { padding: '12px 16px' },
-            wrapper: { gap: 8 },
+            root: { padding: 'var(--mantine-spacing-sm) var(--mantine-spacing-md)' },
+            wrapper: { gap: 'var(--mantine-spacing-xs)' },
             icon: { marginInlineEnd: 0 },
             title: { color: 'inherit' },
         }),

@@ -9,7 +9,7 @@ test.use({ storageState: authFileFor('reviewer') })
 test("Org admin changes a member's permission but not their own", { tag: '@admin' }, async ({ page }) => {
     const org = await seedOrg({ type: 'enclave', adminRoles: ['reviewer'] })
     const member = await seedThrowawayUser({ emailPrefix: 'e2e-team-member', orgSlug: org.slug })
-    const roleOf = (email: string) => page.getByRole('row').filter({ hasText: email }).getByRole('textbox')
+    const roleOf = (email: string) => page.getByRole('row').filter({ hasText: email }).getByRole('combobox')
 
     await goto(page, `/${org.slug}/admin/team`)
     await expect(page.getByRole('heading', { name: 'Manage team', exact: true })).toBeVisible()

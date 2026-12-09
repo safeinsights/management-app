@@ -2,7 +2,7 @@
 
 import { fontWeight, semanticColor } from '@/theme/tokens'
 import type { ReactNode } from 'react'
-import { Group, Stack, Title } from '@mantine/core'
+import { Group, Title } from '@mantine/core'
 import { Link } from '@/components/links'
 import { Routes } from '@/lib/routes'
 import { PersonalInfoSection } from '@/components/researcher-profile/personal-info-section'
@@ -12,6 +12,7 @@ import { ResearchDetailsSection } from '@/components/researcher-profile/research
 import { ArrowLeftIcon } from '@phosphor-icons/react'
 import type { ResearcherProfileData } from '@/hooks/use-researcher-profile'
 import type { OrgType } from '@/database/types'
+import { PageLayout } from '@/components/page-layout'
 
 interface ResearcherProfileViewProps {
     header: ReactNode
@@ -21,15 +22,12 @@ interface ResearcherProfileViewProps {
     orgType: OrgType
 }
 
-const noop = async () => {}
-
 export function ResearcherProfileView({ header, orgSlug, studyId, profileData, orgType }: ResearcherProfileViewProps) {
     const studyParams = { orgSlug, studyId }
     const backHref = orgType === 'lab' ? Routes.studySubmitted(studyParams) : Routes.studyReview(studyParams)
 
     return (
-        <Stack px="xl" gap="xl">
-            {header}
+        <PageLayout header={header} gap="xl">
             <Link href={backHref} c={semanticColor('link.default')}>
                 <Group gap="xxs" display="inline-flex">
                     <ArrowLeftIcon size={16} />
@@ -41,10 +39,10 @@ export function ResearcherProfileView({ header, orgSlug, studyId, profileData, o
                 Researcher Profile
             </Title>
 
-            <PersonalInfoSection data={profileData} refetch={noop} readOnly />
-            <EducationSection data={profileData} refetch={noop} readOnly />
-            <PositionsSection data={profileData} refetch={noop} readOnly />
-            <ResearchDetailsSection data={profileData} refetch={noop} readOnly />
-        </Stack>
+            <PersonalInfoSection data={profileData} readOnly />
+            <EducationSection data={profileData} readOnly />
+            <PositionsSection data={profileData} readOnly />
+            <ResearchDetailsSection data={profileData} readOnly />
+        </PageLayout>
     )
 }

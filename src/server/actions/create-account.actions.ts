@@ -3,8 +3,10 @@
 import type { DBExecutor } from '@/database'
 import { enforcedLegalDocumentTypes } from '@/schema/legal-document'
 import { Action, ActionFailure, z } from '@/server/actions/action'
+import { env } from '@/server/config'
 import { withTransaction } from '@/server/request-context'
 import { updateClerkUserMetadata } from '@/server/clerk'
+import { syncMembershipToClerk } from '@/server/clerk-org-sync'
 import { getUserPublicKey } from '@/server/db/queries'
 import { onUserAcceptInvite, onUserLogIn } from '@/server/events'
 import { extractClerkCodeAndMessage, isClerkApiError } from '@/lib/errors'
@@ -88,7 +90,7 @@ export const getOrgInfoForInviteAction = new Action('getOrgInfoForInviteAction')
             ])
             .where('pendingUser.id', '=', inviteId)
             .where('pendingUser.claimedByUserId', 'is', null)
-            .executeTakeFirstOrThrow()
+            .executeTakeFirstOrThrow(() => new ActionFailure({ invite: 'not found' }))
     })
 
 // The counterpart to getOrgInfoForInviteAction, for after the claim: that one resolves unclaimed
@@ -199,6 +201,7 @@ export const onJoinTeamAccountAction = new Action('onJoinTeamAccountAction')
                         .set({ isAdmin: true })
                         .where('id', '=', orgUser.id)
                         .executeTakeFirstOrThrow()
+                    await syncMembershipToClerk({ userId: user.id, orgId: invite.orgId })
                 }
                 return user
             }
@@ -213,6 +216,7 @@ export const onJoinTeamAccountAction = new Action('onJoinTeamAccountAction')
                 })
                 .returning('id')
                 .executeTakeFirstOrThrow()
+            await syncMembershipToClerk({ userId: user.id, orgId: invite.orgId })
 
             return user
         })
@@ -259,7 +263,7 @@ export const onCreateAccountAction = new Action('onCreateAccountAction')
         if (users.data.length) {
             clerkId = users.data[0].id
         } else {
-            const createdByCIJobId = process.env.GITHUB_JOB
+            const createdByCIJobId = env.GITHUB_JOB
             const privateMetadata = createdByCIJobId ? { createdByCIJobId } : undefined
             let clerkUser
             try {
@@ -335,6 +339,7 @@ export const onCreateAccountAction = new Action('onCreateAccountAction')
                 })
                 .returning('id')
                 .executeTakeFirstOrThrow()
+            await syncMembershipToClerk({ userId: user.id, orgId: invite.orgId })
 
             // Claimed in the same transaction as the membership grant, so the guard is
             // self-enforcing rather than relying on a later client call.

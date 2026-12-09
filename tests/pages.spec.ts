@@ -1,6 +1,8 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, myStudiesLink, test } from './e2e.helpers'
 
-// The pages around the app: the root, the build information, and the not-found view.
+// The pages around the app: the root, the build information, the public privacy notice, the health
+// check and the not-found view.
 
 test.use({ storageState: authFileFor('reviewer') })
 
@@ -22,4 +24,21 @@ test('An unknown page under an org shows the not-found view', async ({ page }) =
     await page.goto('/openstax/does-not-exist', { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Page Not Found', level: 1 })).toBeVisible()
     await expect(page.getByText('Take me back')).toBeVisible()
+})
+
+test('The privacy notice is a public page', async ({ browser }) => {
+    const context = await browser.newContext({ storageState: undefined })
+    try {
+        const page = await context.newPage()
+        await goto(page, Routes.privacyNotice)
+        await expect(page.getByText('Version 1. Seeded for end-to-end tests.')).toBeVisible()
+    } finally {
+        await context.close()
+    }
+})
+
+test('The health check reports a working stack', async ({ request }) => {
+    const response = await request.get('/api/health')
+    expect(response.status(), await response.text()).toBe(200)
+    expect(await response.json()).toMatchObject({ status: 'ok' })
 })

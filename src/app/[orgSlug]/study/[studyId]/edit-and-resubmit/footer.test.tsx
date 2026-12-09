@@ -157,11 +157,9 @@ describe('EditResubmitFooter — confirmation modal (OTTER-762)', () => {
 
         const dialog = await screen.findByRole('dialog')
         expect(within(dialog).getByText('Resubmit your proposal?')).toBeInTheDocument()
-        expect(
-            within(dialog).getByText(
-                `Your proposal will be sent to ${ORG_NAME} for review. You will not be able to make changes once submitted.`,
-            ),
-        ).toBeInTheDocument()
+        expect(dialog).toHaveTextContent(
+            `Your proposal will be sent to ${ORG_NAME} for review. You will not be able to make changes once submitted.`,
+        )
         expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
         expect(within(dialog).getByRole('button', { name: 'Resubmit proposal' })).toBeInTheDocument()
         expect(within(dialog).queryByText(/initial request/i)).not.toBeInTheDocument()
@@ -252,12 +250,10 @@ describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
 
         await user.click(screen.getByRole('button', { name: 'Previous step' }))
 
-        await waitFor(
-            () =>
-                expect(memoryRouter.asPath).toBe(
-                    Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
-                ),
-            { timeout: 5000 },
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
+            ),
         )
 
         const after = await db
@@ -282,7 +278,7 @@ describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
 
         await user.click(screen.getByRole('button', { name: 'View as reviewer' }))
 
-        await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument(), { timeout: 5000 })
+        await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument())
 
         const after = await db
             .selectFrom('study')
@@ -303,7 +299,7 @@ describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
 
         await user.click(screen.getByRole('button', { name: 'Previous step' }))
 
-        await waitFor(() => expect(notifications.show).toHaveBeenCalled(), { timeout: 5000 })
+        await waitFor(() => expect(notifications.show).toHaveBeenCalled())
         const errorCall = (notifications.show as Mock).mock.calls.find(
             ([arg]) => (arg as { title?: string })?.title === 'Failed to save draft',
         )
@@ -323,12 +319,10 @@ describe('EditResubmitFooter — save-on-navigate (OTTER-573)', () => {
 
         await user.click(screen.getByRole('button', { name: 'Previous step' }))
 
-        await waitFor(
-            () =>
-                expect(memoryRouter.asPath).toBe(
-                    Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
-                ),
-            { timeout: 5000 },
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studyEdit({ orgSlug: org.slug, studyId: study.id, from: 'edit-proposal' }),
+            ),
         )
         expect(notifications.show).not.toHaveBeenCalled()
 

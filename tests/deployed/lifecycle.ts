@@ -114,7 +114,7 @@ export async function waitForEnclaveOutputs(page: Page, studyId: string) {
     await expect(async () => {
         await openReview(page, studyId)
         const errored = page.getByText(/The code errored/i)
-        const keyBox = page.getByRole('textbox', { name: 'Security key' })
+        const keyBox = page.getByRole('textbox', { name: 'Security key', exact: true })
         await Promise.race([keyBox.waitFor(), errored.waitFor()]).catch(() => {})
         expect(await errored.isVisible(), `the enclave run of study ${studyId} errored`).toBe(false)
         await expect(keyBox).toBeVisible()
@@ -123,13 +123,13 @@ export async function waitForEnclaveOutputs(page: Page, studyId: string) {
 
 // Decryption is client-side and does not survive a reload: the key is entered on every visit.
 export async function decryptOutputs(page: Page, privateKey: string) {
-    const keyBox = page.getByRole('textbox', { name: 'Security key' })
+    const keyBox = page.getByRole('textbox', { name: 'Security key', exact: true })
     await expect(keyBox).toBeVisible()
     await keyBox.fill(privateKey)
     // Compared by length, so a failure never prints the key.
     await expect.poll(async () => (await keyBox.inputValue()).length).toBe(privateKey.length)
-    await page.getByRole('button', { name: 'View', exact: true }).click()
-    await expect(page.getByTestId('outputs-files-section')).toBeVisible()
+    await page.getByRole('button', { name: 'View files', exact: true }).click()
+    await expect(page.getByTestId('code-run-outputs')).toBeVisible()
 }
 
 export async function downloadOutput(page: Page, fileName: string) {

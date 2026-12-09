@@ -1,6 +1,7 @@
 import { expect, goto, readTestSupportFile, test, visitAsRole, withRole } from './e2e.helpers'
 import {
     resolveUserId,
+    seedOrg,
     seedProposalPendingReview,
     seedQaOwnedStudy,
     seedThrowawayUser,
@@ -48,22 +49,29 @@ test('an invite can be minted and its link opens the invitation', { tag: '@api' 
     } finally {
         await context.close()
     }
+
+    const revoked = await qa.deleteInvite(invite.inviteId)
+    expect(revoked.status(), await revoked.text()).toBe(200)
+    expect(JSON.parse(await revoked.text())).toEqual({ deleted: [invite.inviteId] })
 })
 
 test('a QA account can be re-provisioned and deleted', { tag: '@api' }, async ({ request }) => {
     const qa = createQaClient(request)
     const user = await seedThrowawayUser({ emailPrefix: 'qa-e2e-user' })
+    // Its own orgs: other specs' seeds read the fixture orgs' members, and this member is deleted mid-run.
+    const enclave = await seedOrg({ type: 'enclave' })
+    const lab = await seedOrg({ type: 'lab' })
 
     const provisioned = await qa.patchUser(user.email, {
-        orgs: [{ slug: 'openstax-lab' }, { slug: 'openstax', isAdmin: true }],
+        orgs: [{ slug: lab.slug }, { slug: enclave.slug, isAdmin: true }],
         publicKey: await readTestSupportFile('public_key.pem'),
     })
     expect(provisioned.status(), await provisioned.text()).toBe(200)
     expect(JSON.parse(await provisioned.text())).toEqual({
         userId: user.userId,
         orgs: [
-            { slug: 'openstax', isAdmin: true },
-            { slug: 'openstax-lab', isAdmin: false },
+            { slug: enclave.slug, isAdmin: true },
+            { slug: lab.slug, isAdmin: false },
         ],
         fingerprint: await fingerprintOfTestKey(),
         passwordSet: false,
@@ -138,7 +146,8 @@ test(
 
 test('the admin route deletes a real account but never the caller', { tag: '@api' }, async ({ request }) => {
     const qa = createQaClient(request)
-    const user = await seedThrowawayUser({ emailPrefix: 'e2e-real-member', orgSlug: 'openstax-lab' })
+    const lab = await seedOrg({ type: 'lab' })
+    const user = await seedThrowawayUser({ emailPrefix: 'e2e-real-member', orgSlug: lab.slug })
 
     const deleted = await qa.adminDeleteUser(user.userId)
     expect(deleted.status(), await deleted.text()).toBe(200)

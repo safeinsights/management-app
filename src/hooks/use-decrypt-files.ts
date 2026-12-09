@@ -90,7 +90,11 @@ async function proveKey(
     }
 }
 
-async function decryptFiles(
+export async function fingerprintOfPrivateKey(pem: string): Promise<string> {
+    return fingerprintPublicKeyFromPrivateKey(await privateKeyFromBuffer(pemToArrayBuffer(pem)))
+}
+
+export async function decryptJobFiles(
     encryptedFiles: EncryptedJobFile[],
     privateKey: string,
     jobId: string,
@@ -99,8 +103,7 @@ async function decryptFiles(
     let privateKeyBuffer: ArrayBuffer
     try {
         privateKeyBuffer = pemToArrayBuffer(privateKey)
-        const key = await privateKeyFromBuffer(privateKeyBuffer)
-        fingerprint = await fingerprintPublicKeyFromPrivateKey(key)
+        fingerprint = await fingerprintOfPrivateKey(privateKey)
     } catch (err) {
         throw new KeyParseError('Invalid key data, check that key was copied successfully', { cause: err })
     }
@@ -133,10 +136,12 @@ export function useDecryptFiles(options: {
     encryptedFiles: EncryptedJobFile[] | undefined
     /** The job these archives were fetched for. Checked against what each archive claims. */
     jobId: string
-    onSuccess: (files: JobFileInfo[]) => void
+    /** Fetches the archives on submit instead, for archives that depend on the key entered. */
+    loadEncryptedFiles?: (privateKey: string) => Promise<EncryptedJobFile[]>
+    onSuccess: (files: JobFileInfo[], privateKey: string) => void
     onError?: (err: Error) => void
 }) {
-    const { encryptedFiles, jobId, onSuccess, onError } = options
+    const { encryptedFiles, jobId, loadEncryptedFiles, onSuccess, onError } = options
 
     const form = useForm({
         mode: 'uncontrolled' as const,
@@ -163,11 +168,15 @@ export function useDecryptFiles(options: {
     }
 
     const { mutate, isPending } = useMutation({
+        // The mutation's variables hold the private key; the default 5-minute gcTime would keep it
+        // in the page after the form has gone.
+        gcTime: 0,
         mutationFn: async ({ privateKey }: { privateKey: string }) => {
-            if (!encryptedFiles) return []
-            return decryptFiles(encryptedFiles, privateKey, jobId)
+            const files = loadEncryptedFiles ? await loadEncryptedFiles(privateKey) : encryptedFiles
+            if (!files) return []
+            return decryptJobFiles(files, privateKey, jobId)
         },
-        onSuccess,
+        onSuccess: (files, { privateKey }) => onSuccess(files, privateKey),
         onError: handleError,
     })
 

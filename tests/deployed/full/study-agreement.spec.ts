@@ -77,8 +77,8 @@ test('the SI admin publishes the signed agreement', async ({ roleContext }) => {
     await page.goto('/admin/safeinsights/legal', { waitUntil: 'domcontentloaded' })
     const upload = page.getByRole('dialog', { name: 'Upload a signed study agreement' })
     await expect(async () => {
-        await page.getByRole('tab', { name: 'Study Agreements' }).click()
-        await page.getByRole('button', { name: 'Upload signed study agreement' }).click()
+        await page.getByRole('tab', { name: 'Study Agreement', exact: true }).click()
+        await page.getByRole('button', { name: 'Upload a signed Study Agreement' }).click()
         await expect(upload).toBeVisible()
     }).toPass()
     // Three chained selects: each one unlocks the next.
@@ -87,7 +87,7 @@ test('the SI admin publishes the signed agreement', async ({ roleContext }) => {
         ['Research Lab', slaLabName()],
         ['Study', state.title],
     ] as const) {
-        await upload.getByRole('textbox', { name: label, exact: true }).click()
+        await upload.getByRole('combobox', { name: label, exact: true }).click()
         await page.getByRole('option', { name: option, exact: true }).click()
     }
     await upload.getByLabel('Signed on').fill(new Date().toISOString().slice(0, 10))

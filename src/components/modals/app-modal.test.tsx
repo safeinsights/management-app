@@ -73,6 +73,16 @@ describe('AppModal', () => {
         expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
     })
 
+    it('keeps the close button name when the caller passes other close button props', () => {
+        renderWithProviders(
+            <AppModal isOpen onClose={vi.fn()} title="Details" closeButtonProps={{ disabled: true }}>
+                Body
+            </AppModal>,
+        )
+
+        expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    })
+
     it('lets the caller rename the close button', () => {
         renderWithProviders(
             <AppModal isOpen onClose={vi.fn()} title="Details" closeButtonProps={{ 'aria-label': 'Dismiss' }}>
@@ -90,7 +100,7 @@ describe('AppModal with a link card (OTTER-792)', () => {
         const onClose = vi.fn()
         renderWithProviders(
             <AppModal isOpen onClose={onClose} title="Preview">
-                <ReadOnlyLexicalContent value={linkState} />
+                <ReadOnlyLexicalContent value={linkState} label="Notes" />
             </AppModal>,
         )
         const anchor = await openReadOnlyCard()
@@ -139,7 +149,7 @@ describe('AppModal with a link card (OTTER-792)', () => {
         const onClose = vi.fn()
         renderWithProviders(
             <AppModal isOpen onClose={onClose} title="Preview" closeOnEscape={false}>
-                <ReadOnlyLexicalContent value={linkState} />
+                <ReadOnlyLexicalContent value={linkState} label="Notes" />
             </AppModal>,
         )
         await openReadOnlyCard()

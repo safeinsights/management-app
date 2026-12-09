@@ -2,40 +2,31 @@ import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actio
 import type { StudyJobStatus } from '@/database/types'
 import {
     actionResult,
+    advanceTimers,
     createTestQueryClient,
     db,
-    fireEvent,
+    fakeTimeouts,
     insertTestDataSource,
+    insertTestJobStatus,
     insertTestStudyJobData,
     mockSessionWithTestData,
     renderWithProviders,
+    restoreRealTimers,
     screen,
     userEvent,
     type Mock,
     waitFor,
+    waitForPendingQueries,
     within,
 } from '@/tests/unit.helpers'
+import { rem } from '@mantine/core'
 import { useParams } from 'next/navigation'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type JobScanResult, jobAnalysisForJob, latestJobForStudy, type LatestJobForStudy } from '@/server/db/queries'
 import { SubmittedCodeSection } from './submitted-code-section'
 import { latestCodeSubmittedAt } from '@/lib/study-job-status'
-import {
-    JobAnalysisPanels,
-    splitPreviewBlocks,
-    splitVisibleFiles,
-    truncateFileName,
-} from './submitted-code-interactive'
+import { JobAnalysisPanels, splitPreviewBlocks } from './submitted-code-interactive'
 import { fetchFileContents } from '@/server/storage'
-import { getJobAnalysisAction } from '@/server/actions/study-job.actions'
-
-// Only the poll is faked; the file actions stay real so their tests still exercise the database.
-vi.mock('@/server/actions/study-job.actions', async () => {
-    const actual = await vi.importActual<typeof import('@/server/actions/study-job.actions')>(
-        '@/server/actions/study-job.actions',
-    )
-    return { ...actual, getJobAnalysisAction: vi.fn(actual.getJobAnalysisAction) }
-})
 
 vi.mock('@/server/storage', async () => {
     const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
@@ -53,9 +44,23 @@ const scanResult = (semgrep: JobScanResult['semgrep'], details: string | null = 
     semgrep,
     details,
     logFile: { id: 'scan-log-id', name: 'security-scan-log.txt', path: 'studies/x/security-scan-log.txt' },
+    rulesetVersion: 'v3',
 })
 
-const scanInProgress: JobScanResult = { semgrep: null, details: null, logFile: null }
+const scanInProgress: JobScanResult = { semgrep: null, details: null, logFile: null, rulesetVersion: null }
+
+// happy-dom's ResizeObserver never calls back, so Mantine's overflow check would never run.
+class ImmediateResizeObserver {
+    callback: ResizeObserverCallback
+    constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+    }
+    observe() {
+        this.callback([], this as unknown as ResizeObserver)
+    }
+    unobserve() {}
+    disconnect() {}
+}
 
 async function insertStudyJobFile(
     studyJobId: string,
@@ -101,6 +106,32 @@ async function insertFailedStudyReview(studyJobId: string) {
         .executeTakeFirstOrThrow()
 }
 
+// The verdict is parsed from the log's contents, which come from the storage mock.
+async function insertScanLog(studyJobId: string, verdict: 'no findings' | 'findings found') {
+    vi.mocked(fetchFileContents).mockResolvedValue(new Blob([`Semgrep scan: ${verdict}\n${SCAN_DETAILS}`]))
+    return insertStudyJobFile(studyJobId, 'security-scan-log.txt', 'SECURITY-SCAN-LOG')
+}
+
+// The poll runs the real action, so it is counted on the query cache as each poll starts.
+const watchPolls = (queryClient: ReturnType<typeof createTestQueryClient>) => {
+    const polls = { started: 0, failed: 0 }
+    queryClient.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.query.queryKey[2] !== 'analysis') return
+        if (event.action.type === 'fetch') polls.started++
+        if (event.action.type === 'error') polls.failed++
+    })
+    return polls
+}
+
+// A poll in flight absorbs the interval ticks, so it must land first. Counted across several
+// intervals: a count compared to itself inside waitFor passes against a poll that never stops.
+const expectPollingStopped = async (polls: ReturnType<typeof watchPolls>) => {
+    const settled = polls.started
+    await waitForPendingQueries()
+    await advanceTimers(200)
+    expect(polls.started).toBe(settled)
+}
+
 type Fixture = {
     orgId: string
     study: SelectedStudy
@@ -126,6 +157,8 @@ async function setupBaseFixture(overrides: { datasets?: string[]; studyTitle?: s
 async function refreshFixtureJob(fixture: Fixture): Promise<Fixture> {
     return { ...fixture, job: await latestJobForStudy(fixture.study.id) }
 }
+
+afterEach(restoreRealTimers)
 
 async function renderSection(fixture: Fixture, scanOverride?: JobScanResult) {
     const analysis = await jobAnalysisForJob(fixture.job)
@@ -264,10 +297,89 @@ describe('SubmittedCodeSection — AI summary', () => {
         expect(toggle).toHaveTextContent('View full AI summary')
     })
 
+    it('caps the expanded summary and scrolls it inside the box, with the toggle outside the scroll area', async () => {
+        await renderSection(fixture)
+        expect(screen.queryByTestId('ai-summary-scroll')).not.toBeInTheDocument()
+
+        await userEvent.setup().click(screen.getByTestId('ai-summary-toggle'))
+
+        const scroll = screen.getByTestId('ai-summary-scroll')
+        expect(scroll.style.maxHeight).toBe(rem(616))
+        expect(scroll).toContainElement(screen.getByTestId('ai-summary-body'))
+        expect(scroll).not.toContainElement(screen.getByTestId('ai-summary-toggle'))
+    })
+
+    it.each([
+        ['makes the scrolling viewport a tab stop when the summary overflows', 1000, '0'],
+        ['adds no tab stop when the summary fits', 0, null],
+    ])('%s', async (_label, scrollHeight, tabIndex) => {
+        vi.stubGlobal('ResizeObserver', ImmediateResizeObserver)
+        vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(scrollHeight)
+        try {
+            await renderSection(fixture)
+            await userEvent.setup().click(screen.getByTestId('ai-summary-toggle'))
+
+            const viewport = within(screen.getByTestId('ai-summary-scroll')).getByRole('region', {
+                name: 'Full AI summary',
+            })
+            expect(viewport).toContainElement(screen.getByTestId('ai-summary-body'))
+            await waitFor(() => expect(viewport.getAttribute('tabindex')).toBe(tabIndex))
+        } finally {
+            // mockReset does not undo a stubbed global, and the rest of the file expects happy-dom's observer.
+            vi.unstubAllGlobals()
+        }
+    })
+
+    it('renders Title Case summary headings in sentence case', async () => {
+        const headedFixture = await setupBaseFixture()
+        await insertStudyReview(
+            headedFixture.job.id,
+            [
+                '## **File Overview**\n\nThe Code Uses R.',
+                '**Data Flow Issues**\n\nText.',
+                '#### Main Data Processing (Main.R)\n\nMore.',
+                '## 1. Data Loading And Cleaning\n\nSteps.',
+                '### Reading Data from the Student File\n\nRows.',
+                '### Reading Data From Google Sheets\n\nSheets.',
+                '### *Variables Used* In The Script\n\nNames.',
+                '### Querying Mars University Data\n\nRows.',
+            ].join('\n\n'),
+        )
+        await renderSection(headedFixture)
+        await userEvent.setup().click(screen.getByTestId('ai-summary-toggle'))
+
+        expect(screen.getByRole('heading', { name: 'File overview' })).toBeInTheDocument()
+        expect(screen.getByText('Data flow issues')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Main data processing (Main.R)' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: '1. Data loading and cleaning' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Reading data from the student file' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Reading data from Google sheets' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Variables used in the script' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Querying Mars University data' })).toBeInTheDocument()
+        expect(screen.getByText('The Code Uses R.')).toBeInTheDocument()
+    })
+
+    it('leaves sentence-case headings and the skipped-files note as written', async () => {
+        const headedFixture = await setupBaseFixture()
+        await insertStudyReview(
+            headedFixture.job.id,
+            '**This summary does not cover 2 submitted files:**\n\n- `a.R`: too big\n\n## Reading data with Python\n\nText.\n\n## Run in Python\n\nMore.',
+        )
+        await renderSection(headedFixture)
+        await userEvent.setup().click(screen.getByTestId('ai-summary-toggle'))
+
+        expect(screen.getByText('This summary does not cover 2 submitted files:')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Reading data with Python' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Run in Python' })).toBeInTheDocument()
+    })
+
     it('shows the in-progress spinner while no review row exists yet (still generating)', async () => {
         const noReviewFixture = await setupBaseFixture()
         await renderSection(noReviewFixture)
-        expect(await screen.findByTestId('ai-summary-pending')).toHaveTextContent('Generating summary')
+        const pending = await screen.findByTestId('ai-summary-pending')
+        expect(pending).toHaveTextContent('Generating summary')
+        expect(within(pending).getAllByTestId('ai-summary-skeleton-line')).toHaveLength(2)
+        expect(within(pending).getByRole('status')).toHaveTextContent('Generating summary')
         expect(screen.queryByTestId('ai-summary-toggle')).not.toBeInTheDocument()
         expect(screen.queryByTestId('ai-summary-empty')).not.toBeInTheDocument()
         expect(screen.queryByTestId('ai-summary-error')).not.toBeInTheDocument()
@@ -283,17 +395,10 @@ describe('SubmittedCodeSection — AI summary', () => {
             .set({ createdAt: oldJobCreatedAt })
             .where('id', '=', resubmissionFixture.job.id)
             .execute()
-        await db
-            .insertInto('jobStatusChange')
-            .values([
-                {
-                    studyJobId: resubmissionFixture.job.id,
-                    status: 'CODE-CHANGES-REQUESTED',
-                    createdAt: new Date(resubmittedAt.getTime() - 1_000),
-                },
-                { studyJobId: resubmissionFixture.job.id, status: 'CODE-SUBMITTED', createdAt: resubmittedAt },
-            ])
-            .execute()
+        await insertTestJobStatus(resubmissionFixture.job.id, 'CODE-CHANGES-REQUESTED', {
+            at: new Date(resubmittedAt.getTime() - 1_000),
+        })
+        await insertTestJobStatus(resubmissionFixture.job.id, 'CODE-SUBMITTED', { at: resubmittedAt })
 
         await renderSection(await refreshFixtureJob(resubmissionFixture))
 
@@ -317,10 +422,9 @@ describe('SubmittedCodeSection — AI summary', () => {
             { status: 'CODE-CHANGES-REQUESTED', createdAt: new Date(Date.now() - 2 * day) },
             { status: 'CODE-SUBMITTED', createdAt: new Date() },
         ]
-        await db
-            .insertInto('jobStatusChange')
-            .values(statuses.map((change) => ({ ...change, studyJobId: resubmissionFixture.job.id })))
-            .execute()
+        for (const { status, createdAt } of statuses) {
+            await insertTestJobStatus(resubmissionFixture.job.id, status, { at: createdAt })
+        }
 
         const job = await latestJobForStudy(resubmissionFixture.study.id)
         expect(new Date(latestCodeSubmittedAt(job)).getTime()).toBe(statuses[3].createdAt.getTime())
@@ -353,6 +457,27 @@ describe('SubmittedCodeSection — AI summary', () => {
         expect(screen.queryByTestId('ai-summary-pending')).not.toBeInTheDocument()
     })
 
+    it('puts Retry below the failure banner, not inside it', async () => {
+        const failedFixture = await setupBaseFixture()
+        await insertFailedStudyReview(failedFixture.job.id)
+        const initialReview = (await jobAnalysisForJob(failedFixture.job)).review
+        renderWithProviders(
+            <JobAnalysisPanels
+                studyJobId={failedFixture.job.id}
+                initialAnalysis={{ review: initialReview, scan: scanInProgress }}
+                submittedAt={new Date()}
+            >
+                <p>Code files block</p>
+            </JobAnalysisPanels>,
+        )
+
+        const banner = within(await screen.findByTestId('ai-summary-error')).getByRole('alert')
+        const retry = screen.getByTestId('ai-summary-retry')
+        expect(banner).toHaveTextContent('The AI summary failed to generate.')
+        expect(banner).not.toContainElement(retry)
+        expect(banner.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('retrying a failed summary clears the failure row and drops back to pending', async () => {
         const failedFixture = await setupBaseFixture()
         await insertFailedStudyReview(failedFixture.job.id)
@@ -382,6 +507,7 @@ describe('SubmittedCodeSection — AI summary', () => {
         await insertPendingStudyReview(liveFixture.job.id, new Date())
         const initialReview = (await jobAnalysisForJob(liveFixture.job)).review
 
+        fakeTimeouts()
         renderWithProviders(
             <JobAnalysisPanels
                 studyJobId={liveFixture.job.id}
@@ -393,7 +519,7 @@ describe('SubmittedCodeSection — AI summary', () => {
             </JobAnalysisPanels>,
         )
 
-        await new Promise((resolve) => setTimeout(resolve, 80))
+        await advanceTimers(80)
         expect(screen.getByTestId('ai-summary-pending')).toBeInTheDocument()
         expect(screen.queryByTestId('ai-summary-error')).not.toBeInTheDocument()
     })
@@ -443,23 +569,24 @@ describe('SubmittedCodeSection — AI summary', () => {
     it('keeps polling while the row reports a run in progress and the scan has settled', async () => {
         const pollFixture = await setupBaseFixture()
         await insertPendingStudyReview(pollFixture.job.id, new Date())
-        const pendingReview = (await jobAnalysisForJob(pollFixture.job)).review
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(
-            actionResult({ review: pendingReview, scan: scanResult('PASSED') }),
-        )
+        await insertScanLog(pollFixture.job.id, 'no findings')
+        const initialAnalysis = await jobAnalysisForJob(pollFixture.job)
+        const queryClient = createTestQueryClient()
+        const polls = watchPolls(queryClient)
 
         renderWithProviders(
             <JobAnalysisPanels
                 studyJobId={pollFixture.job.id}
-                initialAnalysis={{ review: pendingReview, scan: scanResult('PASSED') }}
+                initialAnalysis={initialAnalysis}
                 submittedAt={new Date()}
                 pollIntervalMs={20}
             >
                 <p>Code files block</p>
             </JobAnalysisPanels>,
+            { queryClient },
         )
 
-        await waitFor(() => expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBeGreaterThan(1))
+        await waitFor(() => expect(polls.started).toBeGreaterThan(1))
         expect(screen.getByTestId('ai-summary-pending')).toBeInTheDocument()
     })
 
@@ -489,7 +616,6 @@ describe('SubmittedCodeSection — AI summary', () => {
     // report that was already in the database until a reload (OTTER-775 review).
     it('keeps polling past the summary backstop and replaces the error when the report lands', async () => {
         const fixture = await setupBaseFixture()
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review: null, scan: scanInProgress }))
 
         renderWithProviders(
             <JobAnalysisPanels
@@ -506,8 +632,6 @@ describe('SubmittedCodeSection — AI summary', () => {
         await screen.findByTestId('ai-summary-error')
 
         await insertStudyReview(fixture.job.id, 'Late but real summary')
-        const review = (await jobAnalysisForJob(fixture.job)).review
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review, scan: scanInProgress }))
 
         expect(await screen.findByTestId('ai-summary-body')).toHaveTextContent('Late but real summary')
         expect(screen.queryByTestId('ai-summary-error')).not.toBeInTheDocument()
@@ -520,11 +644,13 @@ describe('SubmittedCodeSection — AI summary', () => {
         const fixture = await setupBaseFixture()
         await insertStudyReview(fixture.job.id, 'Summary of the submitted code')
         const review = (await jobAnalysisForJob(fixture.job)).review
-        vi.mocked(getJobAnalysisAction).mockRejectedValue(new Error('network died'))
+        // Another enclave's session may not view this job, so the refetch is refused.
+        await mockSessionWithTestData({ orgType: 'enclave' })
 
         // The test client opts out of refetchOnMount; the app's does not (OTTER-694).
         const queryClient = createTestQueryClient()
         queryClient.setDefaultOptions({ queries: { retry: false, refetchOnMount: true } })
+        const polls = watchPolls(queryClient)
 
         renderWithProviders(
             <JobAnalysisPanels
@@ -538,7 +664,7 @@ describe('SubmittedCodeSection — AI summary', () => {
             { queryClient },
         )
 
-        await waitFor(() => expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBeGreaterThan(0))
+        await waitFor(() => expect(polls.failed).toBeGreaterThan(0))
         expect(screen.getByTestId('ai-summary-body')).toHaveTextContent('Summary of the submitted code')
         expect(screen.queryByTestId('ai-summary-error')).not.toBeInTheDocument()
     })
@@ -566,6 +692,7 @@ describe('SubmittedCodeSection — AI summary', () => {
         const blankFixture = await setupBaseFixture()
         await insertStudyReview(blankFixture.job.id, '')
         const initialReview = (await jobAnalysisForJob(blankFixture.job)).review
+        fakeTimeouts()
         renderWithProviders(
             <JobAnalysisPanels
                 studyJobId={blankFixture.job.id}
@@ -578,7 +705,7 @@ describe('SubmittedCodeSection — AI summary', () => {
         )
 
         await waitFor(() => expect(screen.getByTestId('ai-summary-empty')).toBeInTheDocument())
-        await new Promise((resolve) => setTimeout(resolve, 60))
+        await advanceTimers(60)
         expect(screen.getByTestId('ai-summary-empty')).toHaveTextContent('No AI summary available yet.')
         expect(screen.queryByTestId('ai-summary-error')).not.toBeInTheDocument()
     })
@@ -609,6 +736,12 @@ describe('SubmittedCodeSection — Security scan results', () => {
         },
     )
 
+    it('names the ruleset the scan ran with', async () => {
+        const fixture = await setupBaseFixture()
+        await renderSection(fixture, scanResult('PASSED'))
+        expect(screen.getByTestId('security-scan-results')).toHaveTextContent('Semgrep ruleset v3')
+    })
+
     it('shows the scan log clamped, and expands it on toggle', async () => {
         const fixture = await setupBaseFixture()
         await renderSection(fixture, scanResult('PASSED'))
@@ -620,6 +753,7 @@ describe('SubmittedCodeSection — Security scan results', () => {
 
         expect(body.style.getPropertyValue('--text-line-clamp')).toBe('')
         expect(screen.getByTestId('scan-details-toggle')).toHaveTextContent('Hide full scan details')
+        expect(screen.queryByTestId('scan-details-scroll')).not.toBeInTheDocument()
     })
 
     it('shows no details box when the log has nothing past its status line', async () => {
@@ -628,10 +762,12 @@ describe('SubmittedCodeSection — Security scan results', () => {
         expect(screen.queryByTestId('scan-details-body')).not.toBeInTheDocument()
     })
 
-    it('shows a spinner while the scan is pending', async () => {
+    it('announces the pending scan in a status region', async () => {
         const fixture = await setupBaseFixture()
         await renderSection(fixture, scanInProgress)
-        expect(within(screen.getByTestId('security-scan-results')).getByLabelText('Scan pending')).toBeInTheDocument()
+        expect(within(screen.getByTestId('security-scan-results')).getByRole('status')).toHaveTextContent(
+            'Security scan pending',
+        )
     })
 })
 
@@ -639,9 +775,11 @@ describe('SubmittedCodeSection — Analysis polling', () => {
     it('stops polling once both the summary and scan have arrived', async () => {
         const fixture = await setupBaseFixture()
         await insertStudyReview(fixture.job.id, 'Summary of the submitted code')
-        const review = (await jobAnalysisForJob(fixture.job)).review
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review, scan: scanResult('PASSED') }))
+        await insertScanLog(fixture.job.id, 'no findings')
+        const queryClient = createTestQueryClient()
+        const polls = watchPolls(queryClient)
 
+        fakeTimeouts()
         renderWithProviders(
             <JobAnalysisPanels
                 studyJobId={fixture.job.id}
@@ -651,21 +789,15 @@ describe('SubmittedCodeSection — Analysis polling', () => {
             >
                 <p>Code files block</p>
             </JobAnalysisPanels>,
+            { queryClient },
         )
         await waitFor(() => expect(screen.getByTestId('ai-summary-body')).toBeInTheDocument())
 
-        // Sampled after several poll intervals of real time: comparing the count to itself inside
-        // waitFor is satisfied on the first attempt, so it passes even against a poll that never
-        // stops — the regression this test is named for.
-        const settled = vi.mocked(getJobAnalysisAction).mock.calls.length
-        await new Promise((resolve) => setTimeout(resolve, 200))
-
-        expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBe(settled)
+        await expectPollingStopped(polls)
     })
 
     it('polls analysis for the current job', async () => {
         const fixture = await setupBaseFixture()
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review: null, scan: scanInProgress }))
 
         renderWithProviders(
             <JobAnalysisPanels
@@ -677,18 +809,18 @@ describe('SubmittedCodeSection — Analysis polling', () => {
                 <p>Code files block</p>
             </JobAnalysisPanels>,
         )
+        await insertStudyReview(fixture.job.id, 'Summary of the submitted code')
 
-        await waitFor(() => expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBeGreaterThan(0))
-        for (const [args] of vi.mocked(getJobAnalysisAction).mock.calls) {
-            expect(args).toEqual({ studyJobId: fixture.job.id })
-        }
+        expect(await screen.findByTestId('ai-summary-body')).toHaveTextContent('Summary of the submitted code')
     })
 
     it('keeps polling after the summary arrives until the scan settles', async () => {
         const fixture = await setupBaseFixture()
         await insertStudyReview(fixture.job.id, 'Summary of the submitted code')
         const review = (await jobAnalysisForJob(fixture.job)).review
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review, scan: scanInProgress }))
+        const queryClient = createTestQueryClient()
+        const polls = watchPolls(queryClient)
+        fakeTimeouts()
         renderWithProviders(
             <JobAnalysisPanels
                 studyJobId={fixture.job.id}
@@ -698,19 +830,19 @@ describe('SubmittedCodeSection — Analysis polling', () => {
             >
                 <p>Code files block</p>
             </JobAnalysisPanels>,
+            { queryClient },
         )
-        await waitFor(() => expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBeGreaterThan(1))
-        expect(screen.getByLabelText('Scan pending')).toBeInTheDocument()
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review, scan: scanResult('FAILED') }))
+        await waitFor(() => expect(polls.started).toBeGreaterThan(1))
+        expect(screen.getByText('Security scan pending')).toBeInTheDocument()
+        await insertScanLog(fixture.job.id, 'findings found')
         await waitFor(() => expect(screen.getByTestId('security-scan-results')).toHaveTextContent('Semgrep: Failed'))
-        const settled = vi.mocked(getJobAnalysisAction).mock.calls.length
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBe(settled)
+        await expectPollingStopped(polls)
     })
 
     it('keeps polling until the summary arrives', async () => {
         const fixture = await setupBaseFixture()
-        vi.mocked(getJobAnalysisAction).mockResolvedValue(actionResult({ review: null, scan: scanInProgress }))
+        const queryClient = createTestQueryClient()
+        const polls = watchPolls(queryClient)
 
         renderWithProviders(
             <JobAnalysisPanels
@@ -721,11 +853,12 @@ describe('SubmittedCodeSection — Analysis polling', () => {
             >
                 <p>Code files block</p>
             </JobAnalysisPanels>,
+            { queryClient },
         )
         expect(screen.getByTestId('ai-summary-pending')).toBeInTheDocument()
 
-        const afterFirst = vi.mocked(getJobAnalysisAction).mock.calls.length
-        await waitFor(() => expect(vi.mocked(getJobAnalysisAction).mock.calls.length).toBeGreaterThan(afterFirst))
+        const afterFirst = polls.started
+        await waitFor(() => expect(polls.started).toBeGreaterThan(afterFirst))
         expect(screen.getByTestId('ai-summary-pending')).toBeInTheDocument()
     })
 })
@@ -791,96 +924,44 @@ describe("SubmittedCodeSection — Displaying RL's code", () => {
         return refreshFixtureJob(fixture)
     }
 
-    it('renders a "Code files" heading above the table tabs', async () => {
+    it('renders a "Code files" heading above the file tabs, which share its name', async () => {
         const fixture = await setupFilesFixture(['main.R'])
         await renderSection(fixture)
         const heading = screen.getByText('Code files')
-        const tabs = screen.getByTestId('study-code-file-tabs')
+        const tabs = screen.getByRole('tablist', { name: 'Code files' })
         expect(heading.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
-    it('renders files in a single horizontal row with no wrapping', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'extra.R'])
+    it('renders every file as a tab in one row, main file first', async () => {
+        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'd.R', 'e.R', 'f.R'])
         await renderSection(fixture)
-        const tabs = screen.getByTestId('study-code-file-tabs')
-        expect(tabs).toHaveClass('clip')
+        const names = within(screen.getByRole('tablist'))
+            .getAllByRole('tab')
+            .map((tab) => tab.getAttribute('title'))
+        expect(names).toEqual(['main.R', 'a.R', 'b.R', 'c.R', 'd.R', 'e.R', 'f.R'])
     })
 
-    it('renders the main code file first and active by default', async () => {
+    it('selects the main code file by default', async () => {
         const fixture = await setupFilesFixture(['main.R', 'helpers.R'])
         await renderSection(fixture)
-        const tabs = screen.getAllByTestId('study-code-file-tab')
-        expect(tabs[0]).toHaveAttribute('title', 'main.R')
-        expect(tabs[0].dataset.active).toBe('true')
-        expect(tabs[1].dataset.active).toBe('false')
+        expect(screen.getByRole('tab', { name: 'main.R' })).toHaveAttribute('aria-selected', 'true')
+        expect(screen.getByRole('tab', { name: 'helpers.R' })).toHaveAttribute('aria-selected', 'false')
     })
 
     it('switches the active tab when another file is clicked', async () => {
         const fixture = await setupFilesFixture(['main.R', 'helpers.R'])
         await renderSection(fixture)
-        const user = userEvent.setup()
-        await user.click(screen.getAllByTestId('study-code-file-tab')[1])
+        await userEvent.setup().click(screen.getByRole('tab', { name: 'helpers.R' }))
 
-        const tabs = screen.getAllByTestId('study-code-file-tab')
-        expect(tabs[0].dataset.active).toBe('false')
-        expect(tabs[1].dataset.active).toBe('true')
+        expect(screen.getByRole('tab', { name: 'main.R' })).toHaveAttribute('aria-selected', 'false')
+        expect(screen.getByRole('tab', { name: 'helpers.R' })).toHaveAttribute('aria-selected', 'true')
     })
 
-    it('shows up to 4 tabs when total files ≤ 4', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R'])
-        await renderSection(fixture)
-        expect(screen.getAllByTestId('study-code-file-tab')).toHaveLength(4)
-        expect(screen.queryByTestId('study-code-files-overflow')).not.toBeInTheDocument()
-    })
-
-    it('replaces the last visible tab with "+{x} more files" when total files > 4', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'd.R'])
-        await renderSection(fixture)
-        expect(screen.getAllByTestId('study-code-file-tab')).toHaveLength(3)
-        expect(screen.getByTestId('study-code-files-overflow')).toHaveTextContent('+2 more files')
-    })
-
-    it('the overflow count reflects the number of hidden files', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'd.R', 'e.R', 'f.R'])
-        await renderSection(fixture)
-        expect(screen.getByTestId('study-code-files-overflow')).toHaveTextContent('+4 more files')
-    })
-
-    it('opens a menu listing every hidden file when the overflow is clicked (OTTER-540)', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'd.R', 'e.R'])
-        await renderSection(fixture)
-        const user = userEvent.setup()
-
-        expect(screen.queryAllByTestId('study-code-files-overflow-item')).toHaveLength(0)
-
-        await user.click(screen.getByTestId('study-code-files-overflow'))
-
-        const items = await screen.findAllByTestId('study-code-files-overflow-item')
-        expect(items.map((item) => item.getAttribute('title'))).toEqual(['c.R', 'd.R', 'e.R'])
-    })
-
-    it('selecting a hidden file from the overflow menu makes it the active file (OTTER-540)', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'hidden-target.R'])
-        await renderSection(fixture)
-        const user = userEvent.setup()
-
-        await user.click(screen.getByTestId('study-code-files-overflow'))
-        await user.click(await screen.findByTitle('hidden-target.R'))
-
-        await user.click(screen.getByTestId('study-code-files-overflow'))
-        const selected = await screen.findByTitle('hidden-target.R')
-        expect(selected.getAttribute('data-selected')).toBe('true')
-    })
-
-    it('truncates long file names with an ellipsis and capping at ~22 chars', async () => {
+    it('names a tab with the full file name even when the label is cut short', async () => {
         const longName = 'a-very-long-supplemental-code-filename.R'
         const fixture = await setupFilesFixture(['main.R', longName])
         await renderSection(fixture)
-        const tabs = screen.getAllByTestId('study-code-file-tab')
-        expect(tabs[1]).toHaveAttribute('title', longName)
-        const visibleText = tabs[1].textContent ?? ''
-        expect(visibleText.length).toBeLessThanOrEqual(22)
-        expect(visibleText).toContain('…')
+        expect(screen.getByRole('tab', { name: longName })).toHaveAttribute('title', longName)
     })
 
     it('renders the study code body expanded by default and hides it when toggled', async () => {
@@ -970,10 +1051,7 @@ describe("SubmittedCodeSection — Displaying RL's code", () => {
         )
         const fixture = await setupFilesFixture(['main.R', 'plot.png'])
         await renderSection(fixture)
-        const user = userEvent.setup()
-
-        const plotTab = screen.getAllByTestId('study-code-file-tab').find((tab) => tab.title === 'plot.png')!
-        await user.click(plotTab)
+        await userEvent.setup().click(screen.getByRole('tab', { name: 'plot.png' }))
 
         const body = await screen.findByTestId('study-code-body')
         await waitFor(() => {
@@ -981,52 +1059,33 @@ describe("SubmittedCodeSection — Displaying RL's code", () => {
         })
     })
 
-    it('renders a download link on every visible file tab (OTTER-608)', async () => {
+    it('downloads a file from the icon on its tab without switching tabs (OTTER-608)', async () => {
+        const fixture = await setupFilesFixture(['main.R', 'helpers.R'])
+        await renderSection(fixture)
+        const downloads: { href: string | null; download: string }[] = []
+        vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+            downloads.push({ href: this.getAttribute('href'), download: this.download })
+        })
+
+        const helpersTab = screen.getByRole('tab', { name: 'helpers.R' })
+        await userEvent.setup().click(within(helpersTab).getByTestId('study-code-tab-download'))
+
+        expect(downloads).toEqual([{ href: `/dl/study-code/${fixture.job.id}/helpers.R`, download: 'helpers.R' }])
+        expect(helpersTab).toHaveAttribute('aria-selected', 'false')
+    })
+
+    it('gives keyboard users a download link for the selected file (OTTER-608)', async () => {
         const fixture = await setupFilesFixture(['main.R', 'helpers.R'])
         await renderSection(fixture)
 
-        const mainDownload = await screen.findByRole('link', { name: 'Download main.R' })
+        const mainDownload = screen.getByRole('link', { name: 'Download main.R' })
         expect(mainDownload).toHaveAttribute('href', `/dl/study-code/${fixture.job.id}/main.R`)
         expect(mainDownload).toHaveAttribute('download', 'main.R')
 
+        await userEvent.setup().click(screen.getByRole('tab', { name: 'helpers.R' }))
+
         const helpersDownload = screen.getByRole('link', { name: 'Download helpers.R' })
         expect(helpersDownload).toHaveAttribute('href', `/dl/study-code/${fixture.job.id}/helpers.R`)
-        expect(helpersDownload).toHaveAttribute('download', 'helpers.R')
-    })
-
-    it('exposes a download link for a file hidden in the overflow menu (OTTER-608)', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'hidden-target.R'])
-        await renderSection(fixture)
-        const user = userEvent.setup()
-
-        await user.click(screen.getByTestId('study-code-files-overflow'))
-
-        // The portalled dropdown renders display:none in the test DOM, so the link is not in the
-        // accessibility tree.
-        const items = await screen.findAllByTestId('study-code-files-overflow-item')
-        const hiddenItem = items.find((item) => item.getAttribute('title') === 'hidden-target.R')!
-        const hiddenDownload = within(hiddenItem).getByTestId('study-code-download')
-        expect(hiddenDownload).toHaveAttribute('href', `/dl/study-code/${fixture.job.id}/hidden-target.R`)
-        expect(hiddenDownload).toHaveAttribute('download', 'hidden-target.R')
-        expect(hiddenDownload).toHaveAttribute('aria-label', 'Download hidden-target.R')
-    })
-
-    it('downloading from the overflow menu does not switch the active file (OTTER-608)', async () => {
-        const fixture = await setupFilesFixture(['main.R', 'a.R', 'b.R', 'c.R', 'hidden-target.R'])
-        await renderSection(fixture)
-        const user = userEvent.setup()
-
-        await user.click(screen.getByTestId('study-code-files-overflow'))
-        const items = await screen.findAllByTestId('study-code-files-overflow-item')
-        const hiddenItem = items.find((item) => item.getAttribute('title') === 'hidden-target.R')!
-        fireEvent.click(within(hiddenItem).getByTestId('study-code-download'))
-
-        // One Menu.Item onClick drives both file-select and Mantine's closeOnItemClick, so the
-        // file staying unselected also proves the dropdown stayed open.
-        const after = screen
-            .getAllByTestId('study-code-files-overflow-item')
-            .find((item) => item.getAttribute('title') === 'hidden-target.R')
-        expect(after).toHaveAttribute('data-selected', 'false')
     })
 })
 
@@ -1056,34 +1115,6 @@ describe('SubmittedCodeSection — pure helpers', () => {
         const { preview, rest } = splitPreviewBlocks([block('a'), block('b', false), closer], 2)
         expect(preview.map((b) => b.key)).toEqual(['a'])
         expect(rest.map((b) => b.key)).toEqual(['closer'])
-    })
-
-    it('truncateFileName leaves short names alone', () => {
-        expect(truncateFileName('short.R')).toBe('short.R')
-    })
-
-    it('truncateFileName caps long names with an ellipsis', () => {
-        const result = truncateFileName('a-very-long-supplemental-code-filename.R')
-        expect(result.endsWith('…')).toBe(true)
-        expect(result.length).toBeLessThanOrEqual(22)
-    })
-
-    it('splitVisibleFiles returns all files when count ≤ 4', () => {
-        const files = ['m', 'a', 'b', 'c'].map((name) => ({ name, fileType: 'SUPPLEMENTAL-CODE' as const }))
-        const { visible, hiddenCount } = splitVisibleFiles(files)
-        expect(visible).toHaveLength(4)
-        expect(hiddenCount).toBe(0)
-    })
-
-    it('splitVisibleFiles shows 3 tabs + overflow when count > 4', () => {
-        const files = ['m', 'a', 'b', 'c', 'd', 'e'].map((name) => ({
-            name,
-            fileType: 'SUPPLEMENTAL-CODE' as const,
-        }))
-        const { visible, hidden, hiddenCount } = splitVisibleFiles(files)
-        expect(visible.map((f) => f.name)).toEqual(['m', 'a', 'b'])
-        expect(hidden.map((f) => f.name)).toEqual(['c', 'd', 'e'])
-        expect(hiddenCount).toBe(3)
     })
 
     it('latestCodeSubmittedAt returns the CODE-SUBMITTED event timestamp when present', () => {

@@ -1,9 +1,10 @@
 import Anthropic from '@anthropic-ai/sdk'
+import { env } from '@/server/config'
 import { buildAnalysisPrompt, DEFAULT_SYSTEM_INSTRUCTION } from './prompts'
 import { analysisReportSchema } from './types'
 import type { AnalysisReport, AnalysisResult, ReviewAgentConfig, ReviewContent, ReviewMessage } from './types'
 
-const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-haiku-4-5'
+const DEFAULT_MODEL = env.ANTHROPIC_MODEL ?? 'claude-haiku-4-5'
 // A ceiling, not the length control: the schema property descriptions carry that.
 const DEFAULT_MAX_TOKENS = 16_000
 const DEFAULT_MAX_RETRIES = 3
@@ -28,7 +29,7 @@ const ANALYSIS_TOOL: Anthropic.Messages.Tool = {
             codeExplanation: {
                 type: 'string',
                 description:
-                    'Summarize what the code does for a reader with beginner programming skills. Use plain language. Title each section of the summary and use paragraph breaks between sections. Reference file paths if helpful. Use numbered steps if helpful. Include a list of variables used in the file at the end of the summary. Keep the whole explanation under about 1,500 words: summarize repeated blocks once rather than describing each of them.',
+                    'Summarize what the code does for a reader with beginner programming skills. Use plain language. Title each section of the summary in sentence case (capitalize only the first word and proper nouns, for example "Data flow issues") and use paragraph breaks between sections. Reference file paths if helpful. Use numbered steps if helpful. Include a list of variables used in the file at the end of the summary. Keep the whole explanation under about 1,500 words: summarize repeated blocks once rather than describing each of them.',
             },
             resultsSummary: {
                 type: 'string',
@@ -106,8 +107,9 @@ function extractReport(response: Anthropic.Messages.Message): AnalysisReport {
     if (response.stop_reason === 'refusal') {
         throw new Error('The model refused to generate an analysis.')
     }
-    if (response.stop_reason === 'max_tokens') {
-        throw new Error('The model response was truncated by max_tokens — raise the limit.')
+    // max_tokens: raise the limit. model_context_window_exceeded: the submission itself is too large.
+    if (response.stop_reason === 'max_tokens' || response.stop_reason === 'model_context_window_exceeded') {
+        throw new Error(`The model response was truncated (${response.stop_reason}).`)
     }
 
     const toolUse = response.content.find(

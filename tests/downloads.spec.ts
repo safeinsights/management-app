@@ -40,8 +40,8 @@ test.describe('as the reviewer', () => {
         const { studyId, jobId } = await seedCodeSubmitted(studyFeatures.uniqueTitle('code-dl'))
 
         await goto(page, `/openstax/study/${studyId}/review`)
-        await expect(page.locator('code').filter({ hasText: 'osenclave::initialize()' }).first()).toBeVisible()
-        const download = page.getByTestId('study-code-download')
+        await expect(page.getByTestId('study-code-body')).toContainText('osenclave::initialize()')
+        const download = page.getByRole('link', { name: 'Download analysis.r', exact: true })
         await expect(download).toHaveAttribute('href', `/dl/study-code/${jobId}/analysis.r`)
 
         const location = await expectPresignedRedirect(request, `/dl/study-code/${jobId}/analysis.r`)

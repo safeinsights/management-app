@@ -2,7 +2,7 @@
 
 import { useQuery, type FC } from '@/common'
 import type { ActionSuccessType } from '@/lib/types'
-import { legalDocumentCollectionLabels, legalDocumentQueryKeys } from '@/schema/legal-document'
+import { legalDocumentTypeLabels } from '@/schema/legal-document'
 import { fetchStudyAgreementsAction } from '@/server/actions/study-agreement.actions'
 import { AppModal } from '@/components/modals/app-modal'
 import { Button, Flex, Stack, Title } from '@mantine/core'
@@ -11,6 +11,7 @@ import { UploadStudyAgreementForm } from './upload-study-agreement-form'
 import { documentColumn, newVersionColumn, useAgreementPanelModals, versionHistoryColumn } from '../agreement-panel'
 import { formatDayString } from '@/lib/dates'
 import { VersionHistoryModal } from '../version-history-modal'
+import { queryKeys } from '@/lib/query-keys'
 
 type StudyAgreement = ActionSuccessType<typeof fetchStudyAgreementsAction>[number]
 
@@ -45,7 +46,7 @@ export const StudyAgreements: FC = () => {
         closeHistory,
     } = useAgreementPanelModals<StudyAgreement>()
     const { data: agreements = [], isLoading } = useQuery({
-        queryKey: legalDocumentQueryKeys.studyAgreements(),
+        queryKey: queryKeys.legal.studyAgreements(),
         queryFn: fetchStudyAgreementsAction,
     })
 
@@ -54,13 +55,13 @@ export const StudyAgreements: FC = () => {
     return (
         <Stack>
             <Flex justify="space-between" align="center">
-                <Title order={2}>{legalDocumentCollectionLabels.SLA}</Title>
-                <Button onClick={openUpload}>Upload signed study agreement</Button>
+                <Title order={2}>{legalDocumentTypeLabels.SLA}</Title>
+                <Button onClick={openUpload}>Upload a signed {legalDocumentTypeLabels.SLA}</Button>
             </Flex>
             <AppModal
                 isOpen={uploadOpened}
                 onClose={closeUpload}
-                title="Upload a signed study agreement"
+                title={`Upload a signed ${legalDocumentTypeLabels.SLA}`}
                 closeOnClickOutside={false}
             >
                 <UploadStudyAgreementForm onCompleteAction={closeUpload} />
@@ -84,14 +85,13 @@ export const StudyAgreements: FC = () => {
                 scope={{ type: 'SLA', studyId: historyFor?.studyId }}
             />
             <DataTable
-                withTableBorder
                 horizontalSpacing="md"
                 verticalSpacing="sm"
                 minHeight={140}
                 pinLastColumn
                 fetching={isLoading}
                 idAccessor="legalDocumentId"
-                noRecordsText="No study agreements have been uploaded yet"
+                noRecordsText={`No ${legalDocumentTypeLabels.SLA} has been uploaded yet`}
                 records={agreements}
                 columns={columns}
             />

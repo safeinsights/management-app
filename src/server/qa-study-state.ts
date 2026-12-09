@@ -13,6 +13,9 @@ import {
 } from '@/server/storage'
 import { QaCleanupNotFoundError } from '@/server/qa-cleanup'
 import { QaInvalidRequestError } from '@/server/qa-provision'
+import { transitionJob } from '@/server/job-transitions'
+import { withTransaction } from '@/server/request-context'
+import { notifyStudyChanged } from '@/server/study-events'
 
 export const QA_FILE_KEYS = {
     result: 'ENCRYPTED-RESULT',
@@ -114,7 +117,7 @@ export async function setQaStudyState(
         }
     }
 
-    // job_status_change is append-only; the current status is its newest row.
+    // The qa actor may make any move, but still through the transition table, so the log replays.
     if (update.jobStatus && studyJobId) {
         // The real submission path clears the scan log alongside the status row, and the panel
         // relies on that: the log carries no round, so QA would otherwise keep the previous
@@ -123,17 +126,23 @@ export async function setQaStudyState(
             const discarded = await discardStaleScanLogRows(studyJobId, db)
             await deleteDiscardedScanLogObjects(discarded)
         }
-        await db.insertInto('jobStatusChange').values({ studyJobId, status: update.jobStatus }).execute()
+        await transitionJob(db, studyJobId, update.jobStatus, { actor: 'qa' })
     }
 
     let studyStatus = row.status
     if (update.studyStatus) {
-        const updated = await db
-            .updateTable('study')
-            .set({ status: update.studyStatus, lastUpdatedAt: new Date() })
-            .where('id', '=', study.studyId)
-            .returning(['status'])
-            .executeTakeFirstOrThrow()
+        const studyStatusTo = update.studyStatus
+        // One transaction, so open pages hear of the status only once it commits.
+        const updated = await withTransaction(db, async (trx) => {
+            const row = await trx
+                .updateTable('study')
+                .set({ status: studyStatusTo, lastUpdatedAt: new Date() })
+                .where('id', '=', study.studyId)
+                .returning(['status'])
+                .executeTakeFirstOrThrow()
+            await notifyStudyChanged(trx, { studyId: study.studyId, change: 'study-status' })
+            return row
+        })
         studyStatus = updated.status
     }
 

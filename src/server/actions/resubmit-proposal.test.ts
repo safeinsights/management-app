@@ -4,8 +4,12 @@ import {
     db,
     insertTestStudyJobData,
     insertTestUser,
+    isUnreadOnOrgDashboard,
     mockClerkSession,
     mockSessionWithTestData,
+    stampStudyOpened,
+    studyOpenedAt,
+    captureStudyEvents,
 } from '@/tests/unit.helpers'
 import { flushDeferred } from '@/tests/vitest.setup'
 import { deliver } from '@/server/mailgun'
@@ -23,7 +27,6 @@ vi.mock('@/server/aws', async () => {
         createSignedUploadUrl: vi.fn().mockResolvedValue('test-signed-url'),
         deleteFolderContents: vi.fn(),
         storeS3File: vi.fn(),
-        triggerScanForStudyJob: vi.fn(),
     }
 })
 
@@ -36,6 +39,22 @@ vi.mock('@/server/mailgun', async (importOriginal) => ({
 const NOTE_50_WORDS = buildFeedback(50)
 
 describe('resubmitProposalAction', () => {
+    // OTTER-937: no leave stamp follows a reload, so the action itself must count as the visit.
+    it('leaves the study read for the resubmitter, not for a co-author', async () => {
+        const { org, user } = await mockSessionWithTestData({ orgSlug: 'lab-resubmit-own-change', orgType: 'lab' })
+        const { user: coAuthor } = await insertTestUser({ org })
+        const { study } = await insertTestStudyJobData({ org, researcherId: user.id, studyStatus: 'CHANGE-REQUESTED' })
+        const earlier = new Date(Date.now() - 60 * 60 * 1000)
+        await stampStudyOpened(study.id, [user.id, coAuthor.id], earlier)
+
+        actionResult(
+            await resubmitProposalAction({ studyId: study.id, studyInfo: {}, resubmissionNote: NOTE_50_WORDS }),
+        )
+
+        expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
+        expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+    })
+
     it('transitions a CHANGE-REQUESTED study to PENDING-REVIEW and writes a RESUBMISSION-NOTE comment', async () => {
         const { org, user } = await mockSessionWithTestData({ orgSlug: 'lab-resubmit-1', orgType: 'lab' })
         const { study } = await insertTestStudyJobData({
@@ -180,7 +199,7 @@ describe('resubmitProposalAction', () => {
         expect(remaining).toHaveLength(0)
     })
 
-    it('returns the submitter full name and reviewing org name for the stateless broadcast', async () => {
+    it('publishes one proposal-submitted event naming the submitter, the reviewing org and the tab', async () => {
         const { org, user } = await mockSessionWithTestData({ orgSlug: 'lab-resubmit-meta', orgType: 'lab' })
         const { study } = await insertTestStudyJobData({
             org,
@@ -188,11 +207,13 @@ describe('resubmitProposalAction', () => {
             studyStatus: 'CHANGE-REQUESTED',
         })
 
-        const result = actionResult(
+        const events = captureStudyEvents()
+        actionResult(
             await resubmitProposalAction({
                 studyId: study.id,
                 studyInfo: { title: 'Resubmitted' },
                 resubmissionNote: NOTE_50_WORDS,
+                originTabId: 'tab-1',
             }),
         )
 
@@ -203,9 +224,15 @@ describe('resubmitProposalAction', () => {
             .where('study.id', '=', study.id)
             .executeTakeFirstOrThrow()
 
-        expect(result.submitterFullName).toBe(user.fullName)
-        expect(result.submitterClerkId).toBe(user.clerkId)
-        expect(result.orgName).toBe(reviewerOrg.orgName)
+        expect(events.events).toEqual([
+            {
+                studyId: study.id,
+                change: 'proposal-submitted',
+                submittedBy: { name: user.fullName },
+                orgName: reviewerOrg.orgName,
+                originTabId: 'tab-1',
+            },
+        ])
     })
 
     it('rejects resubmission when study is not CHANGE-REQUESTED', async () => {
@@ -527,10 +554,7 @@ describe('saveProposalResubmissionNoteDraftAction', () => {
         const { user: coAuthor } = await insertTestUser({ org })
         const { study } = await insertTestStudyJobData({ org, researcherId: user.id, studyStatus: 'CHANGE-REQUESTED' })
         const earlier = new Date(Date.now() - 60 * 60 * 1000)
-        await db
-            .insertInto('studyLastOpened')
-            .values([user, coAuthor].map(({ id }) => ({ studyId: study.id, userId: id, openedAt: earlier })))
-            .execute()
+        await stampStudyOpened(study.id, [user.id, coAuthor.id], earlier)
 
         actionResult(await saveProposalResubmissionNoteDraftAction({ studyId: study.id, note: 'In-progress note' }))
 
@@ -539,17 +563,8 @@ describe('saveProposalResubmissionNoteDraftAction', () => {
             .select('labEditedAt')
             .where('id', '=', study.id)
             .executeTakeFirstOrThrow()
-        const openedAt = async (userId: string) =>
-            (
-                await db
-                    .selectFrom('studyLastOpened')
-                    .select('openedAt')
-                    .where('studyId', '=', study.id)
-                    .where('userId', '=', userId)
-                    .executeTakeFirstOrThrow()
-            ).openedAt
-        expect((await openedAt(user.id)).getTime()).toBeGreaterThanOrEqual(labEditedAt!.getTime())
-        expect(await openedAt(coAuthor.id)).toEqual(earlier)
+        expect((await studyOpenedAt(study.id, user.id))!.getTime()).toBeGreaterThanOrEqual(labEditedAt!.getTime())
+        expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
     })
 
     it('lets a lab co-author overwrite the draft (last-write-wins)', async () => {

@@ -1,7 +1,9 @@
 import {
+    beforeAll,
     describe,
     expect,
     it,
+    preloadEditor,
     renderWithProviders,
     screen,
     simulateEditorSave,
@@ -10,19 +12,16 @@ import {
 } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
 import { fieldErrorId } from '@/components/form-field'
+import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { useReviewFeedback } from '@/hooks/use-review-feedback'
 import { REVIEW_FEEDBACK_FIELD_TITLE, REVIEW_FEEDBACK_MAX_CHARACTERS } from '@/lib/proposal-review'
 import { overCharacterLimitError } from '@/lib/field-limits'
 import { lexicalJson } from '@/lib/lexical'
 import { CodeReviewFeedbackProviderShare } from '@/lib/realtime/code-review-feedback-provider-context'
 import { SAVED_LABEL } from '@/components/save-status'
-import { CodeReviewFeedbackSection } from './code-review-feedback-section'
+import { CodeReviewFeedbackSection, DECISION_GROUP_ID } from './code-review-feedback-section'
 
-vi.mock('@/server/actions/editor.actions', () => ({
-    getYjsDocumentUpdatedAtAction: vi.fn(() => Promise.resolve(null)),
-}))
-
-function CodeFeedbackTestWrapper() {
+function CodeFeedbackTestWrapper({ decisionError = null }: { decisionError?: string | null }) {
     const feedback = useReviewFeedback()
 
     return (
@@ -44,12 +43,14 @@ function CodeFeedbackTestWrapper() {
                 decisionValue={null}
                 onDecisionChange={vi.fn()}
                 onDecisionBlur={vi.fn()}
-                decisionError={null}
+                decisionError={decisionError}
                 labName="Test Lab"
             />
         </CodeReviewFeedbackProviderShare>
     )
 }
+
+beforeAll(preloadEditor)
 
 describe('CodeReviewFeedbackSection', () => {
     it('renders the decision heading and intro copy', () => {
@@ -63,14 +64,27 @@ describe('CodeReviewFeedbackSection', () => {
         ).toBeInTheDocument()
     })
 
+    // Mantine 9 appends a passed aria-describedby after its own description id; both must survive.
+    it('describes each option by its body text and the shared error while the error shows', () => {
+        renderWithProviders(<CodeFeedbackTestWrapper decisionError="Select a decision before submitting." />)
+
+        for (const radio of screen.getAllByRole('radio')) {
+            const ids = radio.getAttribute('aria-describedby')?.split(' ') ?? []
+            expect(ids).toHaveLength(2)
+            expect(ids).toContain(fieldErrorId(DECISION_GROUP_ID))
+            expect(radio).toHaveAccessibleDescription(/Select a decision before submitting\.$/)
+        }
+    })
+
     it('displays the character counter and an empty error box while the field is clean', async () => {
         renderWithProviders(<CodeFeedbackTestWrapper />)
 
         // The collaborative editor is a lazy chunk, so the footer is not in the first render.
-        expect(
-            await screen.findByText(`0/${REVIEW_FEEDBACK_MAX_CHARACTERS}`, {}, { timeout: 5000 }),
-        ).toBeInTheDocument()
-        expect(document.getElementById(fieldErrorId('code-review-feedback'))).toBeEmptyDOMElement()
+        expect(await screen.findByText(`0/${REVIEW_FEEDBACK_MAX_CHARACTERS}`)).toBeInTheDocument()
+        const errorBox = document.getElementById(fieldErrorId('code-review-feedback'))!
+        expect(errorBox).toBeEmptyDOMElement()
+        // Reserved before the blur error, so it arriving mid-click moves nothing below (OTTER-964).
+        expect(errorBox.style.minHeight).toBe(ERROR_LINE_MIN_HEIGHT)
     })
 
     it('renders the empty-field error in the same footer row as the character counter (OTTER-674)', async () => {

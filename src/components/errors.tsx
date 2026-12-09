@@ -5,6 +5,7 @@ import { derivedToastId, showToast } from '@/components/toast-notifications'
 import {
     errorToString,
     extractActionFailure,
+    isActionError,
     isStaleDeploymentError,
     STALE_DEPLOYMENT_MESSAGE,
     STALE_DEPLOYMENT_TITLE,
@@ -43,11 +44,14 @@ const reportStaleDeployment = () =>
         message: <ReloadNotice message={STALE_DEPLOYMENT_MESSAGE} />,
     })
 
+// The server already raised this event, so the reader gets its id and Sentry gets no second one (OTTER-984).
+const serverEventId = (error: unknown) => (isActionError(error) ? error.eventId : undefined)
+
 const capture = (error: unknown) => {
     // Captured on purpose for a stale action id too: these events are the only client-side measure
     // of how often a deploy lands under an open tab. Only the reference id is withheld from the
     // notice, because the copy already says the one thing the reader can do.
-    const eventId = captureException(error)
+    const eventId = serverEventId(error) ?? captureException(error)
     const isStale = isStaleDeploymentError(error)
     if (isStale) reportStaleDeployment()
     return { eventId, isStale }
@@ -147,6 +151,9 @@ export const AlertNotFound: FC<{ title: string; message: ReactNode; hideIf?: boo
     )
 }
 
+// One InputError line: reserving it up front keeps the layout still when a message arrives.
+export const ERROR_LINE_MIN_HEIGHT = 'calc(var(--mantine-font-size-sm) * var(--mantine-line-height-sm))'
+
 export const InputError: FC<{ error: ReactNode }> = ({ error }) => {
     if (!error) return null
 
@@ -155,7 +162,8 @@ export const InputError: FC<{ error: ReactNode }> = ({ error }) => {
     return (
         <Group component="span" gap="xs" wrap="nowrap" align="flex-start">
             <WarningCircleIcon size={14} color="var(--mantine-color-error)" weight="fill" />
-            <Text c="var(--mantine-color-error)" size="sm" component="span">
+            {/* The text takes the free width, so a wrapping message cannot squeeze the icon below 14px. */}
+            <Text c="var(--mantine-color-error)" size="sm" component="span" flex={1}>
                 {error}
             </Text>
         </Group>

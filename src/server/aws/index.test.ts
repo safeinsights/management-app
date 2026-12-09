@@ -2,8 +2,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 
 import {
     buildTriggerBuildImageCommandInput,
-    buildTriggerScanForStudyJobCommandInput,
-    sanitizeColumnName,
     s3KeyPrefix,
     testDataBucketName,
     toAthenaDbName,
@@ -160,80 +158,6 @@ describe('buildTriggerBuildImageCommandInput', () => {
     })
 })
 
-describe('buildTriggerScanForStudyJobCommandInput', () => {
-    const originalEnv = process.env
-
-    beforeEach(() => {
-        process.env = {
-            ...originalEnv,
-            SCANNER_PROJECT_NAME: 'TestScannerProject',
-            DOMAIN_NAME: 'pr123.qa.safeinsights.org',
-            ENVIRONMENT_ID: 'test',
-            CODEBUILD_WEBHOOK_SECRET: 'mock-webhook-secret',
-        }
-    })
-
-    afterEach(() => {
-        process.env = originalEnv
-    })
-
-    it('produces the expected CodeBuild input for a source scan', async () => {
-        const info = { studyJobId: 'job-456', studyId: 'study-abc', orgSlug: 'org-xyz', round: 2 }
-
-        const input = await buildTriggerScanForStudyJobCommandInput(info)
-
-        expect(input.projectName).toBe('TestScannerProject')
-
-        const expectedEnvVars = [
-            { name: 'WEBHOOK_SECRET', value: 'mock-webhook-secret' },
-            { name: 'WEBHOOK_ENDPOINT', value: '/api/services/job-scan-results' },
-            { name: 'ASSIGNED_DOMAIN', value: 'pr123.qa.safeinsights.org' },
-            {
-                // The round rides along so the webhook can refuse a build that outlived it.
-                name: 'ON_SUCCESS_PAYLOAD',
-                value: JSON.stringify({ jobId: info.studyJobId, status: 'CODE-SCANNED', round: 2 }),
-            },
-            {
-                // A failed scan posts CODE-SCANNED, not JOB-ERRORED: the scan is advisory.
-                name: 'ON_FAILURE_PAYLOAD',
-                value: JSON.stringify({ jobId: info.studyJobId, status: 'CODE-SCANNED', round: 2 }),
-            },
-            { name: 'SCAN_MODE', value: 'source' },
-            { name: 'STUDY_JOB_ID', value: info.studyJobId },
-            { name: 'S3_PATH', value: 'studies/org-xyz/study-abc/jobs/job-456/code' },
-            { name: 'ARTIFACTS_PATH', value: 'scan-artifacts/jobs/job-456' },
-        ]
-
-        expect(input.environmentVariablesOverride).toEqual(expect.arrayContaining(expectedEnvVars))
-        expect(input.environmentVariablesOverride.length).toBe(expectedEnvVars.length)
-
-        // A CODE-SUBMITTED echo on start would reopen a round a reviewer may have decided.
-        expect(input.environmentVariablesOverride.some((v) => v.name === 'ON_START_PAYLOAD')).toBe(false)
-    })
-})
-
-describe('sanitizeColumnName', () => {
-    it('should lowercase and replace spaces with underscores', () => {
-        expect(sanitizeColumnName('CLS GRADE AVG')).toBe('cls_grade_avg')
-    })
-
-    it('should collapse multiple underscores', () => {
-        expect(sanitizeColumnName('col  name--here')).toBe('col_name_here')
-    })
-
-    it('should prefix col_ when starting with a digit', () => {
-        expect(sanitizeColumnName('1st_column')).toBe('col_1st_column')
-    })
-
-    it('should prefix col_ when empty after sanitization', () => {
-        expect(sanitizeColumnName('---')).toBe('col_')
-    })
-
-    it('should trim leading and trailing underscores', () => {
-        expect(sanitizeColumnName(' hello ')).toBe('hello')
-    })
-})
-
 describe('S3_KEY_PREFIX', () => {
     const originalEnv = process.env.S3_KEY_PREFIX
 
@@ -280,21 +204,22 @@ describe('S3_KEY_PREFIX', () => {
         })
     })
 
-    it('flows the prefix into the CodeBuild S3_PATH and ARTIFACTS_PATH', async () => {
+    it('flows the prefix into the CodeBuild S3_PATH', async () => {
         process.env.S3_KEY_PREFIX = 'staging'
-        process.env.SCANNER_PROJECT_NAME = 'TestScannerProject'
         process.env.CODEBUILD_WEBHOOK_SECRET = 'mock-webhook-secret'
 
-        const input = await buildTriggerScanForStudyJobCommandInput({
+        const input = await buildTriggerBuildImageCommandInput({
             studyJobId: 'job-456',
             studyId: 'study-abc',
             orgSlug: 'org-xyz',
-            round: 1,
+            codeEnvURL: 'docker.io/my-base-image:latest',
+            codeEntryPointFileName: 'main.R',
+            containerLocation: 'a-bad-url',
+            cmdLine: 'Rscript %f',
         })
 
-        const byName = (name: string) => input.environmentVariablesOverride.find((v) => v.name === name)?.value
-        expect(byName('S3_PATH')).toBe('staging/studies/org-xyz/study-abc/jobs/job-456/code')
-        expect(byName('ARTIFACTS_PATH')).toBe('staging/scan-artifacts/jobs/job-456')
+        const s3Path = input.environmentVariablesOverride.find((v) => v.name === 'S3_PATH')?.value
+        expect(s3Path).toBe('staging/studies/org-xyz/study-abc/jobs/job-456/code')
     })
 })
 

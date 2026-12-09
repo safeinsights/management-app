@@ -1,9 +1,9 @@
 'use client'
 
 import { useQuery, useState, type FC } from '@/common'
+import { SORT_ICONS } from '@/components/data-table-sort-icons'
 import type { ActionSuccessType } from '@/lib/types'
 import {
-    legalDocumentQueryKeys,
     legalDocumentTypeLabels,
     type GlobalLegalDocumentType,
     type LegalDocumentAcknowledgementSort,
@@ -11,7 +11,8 @@ import {
 import { fetchLegalDocumentAcknowledgementsAction } from '@/server/actions/legal-document.actions'
 import { Stack, Title } from '@mantine/core'
 import { DataTable, type DataTableColumn, type DataTableSortStatus } from 'mantine-datatable'
-import { formatInstant } from '@/lib/dates'
+import { EMPTY_CELL, formatInstant, formatInstantAsUtcDay } from '@/lib/dates'
+import { queryKeys } from '@/lib/query-keys'
 
 type AcknowledgementRow = ActionSuccessType<typeof fetchLegalDocumentAcknowledgementsAction>['users'][number]
 
@@ -30,7 +31,7 @@ const ACKNOWLEDGEMENT_COLUMNS: DataTableColumn<AcknowledgementRow>[] = [
     {
         accessor: 'orgs',
         title: 'Organization',
-        render: (row) => row.orgs.map((org) => org.name).join(', ') || '—',
+        render: (row) => row.orgs.map((org) => org.name).join(', ') || EMPTY_CELL,
     },
     {
         accessor: 'acknowledgedVersionNumber',
@@ -41,7 +42,7 @@ const ACKNOWLEDGEMENT_COLUMNS: DataTableColumn<AcknowledgementRow>[] = [
         accessor: 'ackedAt',
         title: 'Agreed on',
         sortable: true,
-        render: (row) => formatInstant(row.ackedAt),
+        render: (row) => formatInstantAsUtcDay(row.ackedAt),
     },
     {
         accessor: 'lastLoginAt',
@@ -59,7 +60,7 @@ const useAcknowledgements = (type: GlobalLegalDocumentType) => {
     const [sort, setSort] = useState<LegalDocumentAcknowledgementSort>(DEFAULT_SORT)
     const [page, setPage] = useState(1)
     const { data, isLoading } = useQuery({
-        queryKey: legalDocumentQueryKeys.acknowledgements(type, sort),
+        queryKey: queryKeys.legal.acknowledgements(type, sort),
         queryFn: () => fetchLegalDocumentAcknowledgementsAction({ type, sort }),
     })
 
@@ -94,7 +95,6 @@ export const AcknowledgementsTable: FC<{ type: GlobalLegalDocumentType }> = ({ t
         <Stack>
             <Title order={4}>{legalDocumentTypeLabels[type]} acknowledgements</Title>
             <DataTable
-                withTableBorder
                 horizontalSpacing="md"
                 verticalSpacing="sm"
                 fetching={isLoading}
@@ -104,6 +104,7 @@ export const AcknowledgementsTable: FC<{ type: GlobalLegalDocumentType }> = ({ t
                 columns={ACKNOWLEDGEMENT_COLUMNS}
                 sortStatus={sort}
                 onSortStatusChange={onSortStatusChange}
+                sortIcons={SORT_ICONS}
                 totalRecords={totalRecords}
                 recordsPerPage={ACKNOWLEDGEMENTS_PAGE_SIZE}
                 page={page}

@@ -7,11 +7,9 @@ import {
     coderWorkspaceCreatePath,
     coderWorkspaceDataPath,
     coderWorkspacePath,
-    pathForSampleData,
     pathForStarterCode,
 } from '@/lib/paths'
 import logger from '@/lib/logger'
-import { completePathForSampleData, s3BucketName, toAthenaDbName, toPgDbName } from '../aws'
 import { getConfigValue } from '../config'
 import { CoderApiError, coderFetch } from './client'
 import { getCoderOrganizationId, getCoderTemplateId } from './organizations'
@@ -38,8 +36,10 @@ import { fetchFileContents } from '../storage'
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
 import { writeAgentContext } from '../context-writer'
-import { templateFileNameFor } from '@/lib/languages'
 import { currentDb } from '@/server/request-context'
+import { normalizeImageRef } from '@/schema/code-env'
+import { ActionFailure } from '@/lib/errors'
+import { describeLaunchFailure } from './launch-failure'
 
 async function generateWorkspaceUrl(user: CoderUser, studyId: string): Promise<string> {
     const coderApiEndpoint = await getConfigValue('CODER_API_ENDPOINT')
@@ -152,8 +152,12 @@ export async function getCoderWorkspaceLaunchStatus(
     const jobStatus: JobStatus = build?.job?.status ?? 'unknown'
     const failedWorkspaceStatuses: WorkspaceStatus[] = ['failed', 'canceled']
     const failedJobStatuses: JobStatus[] = ['failed']
-    const failed =
+    const buildFailed =
         failedWorkspaceStatuses.includes(buildStatus) || (jobStatus != null && failedJobStatuses.includes(jobStatus))
+    // A build that succeeds says nothing about the container: on Fargate a refused image pull still
+    // builds, and the agent timing out is the only sign of it Coder gives.
+    const agentTimedOut = buildStatus === 'running' && readiness.agentStatus?.status === 'timeout'
+    const failed = buildFailed || agentTimedOut
 
     const reason = failed ? (build?.job?.error ?? readiness.reason) : readiness.reason
     logger.info(`${logCtx} buildStatus=${buildStatus}: ${reason}`)
@@ -168,6 +172,7 @@ export async function getCoderWorkspaceLaunchStatus(
         ready: readiness.ready,
         failed,
         reason,
+        failureMessage: failed ? describeLaunchFailure(reason) : null,
         cursors: newCursors,
         url,
     }
@@ -183,52 +188,6 @@ async function startWorkspace(workspaceId: WorkspaceId): Promise<void> {
     } catch (error) {
         logger.warn(`Issue initiating Build for workspace ${workspaceId}:`, error)
     }
-}
-
-async function buildWorkspaceEnvironment(codeEnv: Awaited<ReturnType<typeof fetchCodeEnvForStudyId>>) {
-    const environment = [...(codeEnv.settings?.environment || [])]
-    const dataPath = completePathForSampleData({
-        orgSlug: codeEnv.slug,
-        codeEnvId: codeEnv.id,
-        sampleDataPath: codeEnv.sampleDataPath ?? undefined,
-    })
-    const prefix = codeEnv.identifier.toUpperCase().replace(/-/g, '_')
-
-    environment.push({ name: 'DATA_PATH', value: dataPath })
-    environment.push({ name: `${prefix}_DATA_PATH`, value: dataPath })
-
-    const bucketName = s3BucketName()
-    const bucketPrefix = pathForSampleData({
-        orgSlug: codeEnv.slug,
-        codeEnvId: codeEnv.id,
-        sampleDataPath: codeEnv.sampleDataPath ?? undefined,
-    })
-    const bucketRegion = process.env.AWS_REGION || 'us-east-1'
-    environment.push({ name: `${prefix}_S3_BUCKET_NAME`, value: bucketName })
-    environment.push({ name: `${prefix}_S3_BUCKET_PREFIX`, value: bucketPrefix })
-    environment.push({ name: `${prefix}_S3_BUCKET_REGION`, value: bucketRegion })
-
-    if (codeEnv.dataSourceType === 'athena') {
-        const dbName = toAthenaDbName(codeEnv.slug, codeEnv.identifier)
-        const resultsBucket = await getConfigValue('ATHENA_RESULTS_BUCKET_NAME', false)
-        const athenaOutputPath = resultsBucket ? `s3://${resultsBucket}/query-results/` : dataPath
-        const dbUrl = `athena://athena.${bucketRegion}.amazonaws.com:443/${dbName}?s3_location=${athenaOutputPath}`
-        environment.push({ name: 'DATABASE_URL', value: dbUrl })
-        environment.push({ name: `${prefix}_DATABASE_URL`, value: dbUrl })
-        environment.push({ name: 'AWS_ATHENA_S3_STAGING_DIR', value: athenaOutputPath })
-        environment.push({ name: 'AWS_ATHENA_WORK_GROUP', value: await getConfigValue('CODER_ATHENA_WORK_GROUP') })
-        environment.push({ name: 'AWS_ATHENA_DATABASE_NAME', value: dbName })
-        environment.push({ name: 'AWS_REGION', value: bucketRegion })
-    } else if (codeEnv.dataSourceType === 'postgres') {
-        const dbName = toPgDbName(codeEnv.slug, codeEnv.identifier)
-        const pgHost = await getConfigValue('CODER_SAMPLE_DATA_POSTGRES_HOST')
-        const pgUser = await getConfigValue('CODER_SAMPLE_DATA_READ_ONLY_POSTGRES_USER')
-        const dbUrl = `postgres://${pgUser}@${pgHost}/${dbName}`
-        environment.push({ name: 'DATABASE_URL', value: dbUrl })
-        environment.push({ name: `${prefix}_DATABASE_URL`, value: dbUrl })
-    }
-
-    return environment
 }
 
 async function getOrCreateCoderWorkspace(studyId: string): Promise<CoderWorkspace> {
@@ -254,7 +213,7 @@ async function getOrCreateCoderWorkspace(studyId: string): Promise<CoderWorkspac
                 studyId,
                 username: user.username,
                 containerImage: codeEnv.url,
-                environment: await buildWorkspaceEnvironment(codeEnv),
+                environment: [...(codeEnv.settings?.environment || [])],
             })
         }
         throw error
@@ -279,7 +238,7 @@ async function createCoderWorkspace(options: CreateCoderWorkspaceOptions): Promi
         },
         {
             name: 'container_image',
-            value: options.containerImage,
+            value: normalizeImageRef(options.containerImage),
         },
         {
             name: 'environment',
@@ -294,11 +253,27 @@ async function createCoderWorkspace(options: CreateCoderWorkspaceOptions): Promi
         rich_parameter_values: richParameterValues,
     }
 
-    return coderFetch<CoderWorkspace>(coderWorkspaceCreatePath(await getCoderOrganizationId(), username), {
-        method: 'POST',
-        body: data,
-        errorMessage: 'Failed to create workspace',
-    })
+    try {
+        return await coderFetch<CoderWorkspace>(coderWorkspaceCreatePath(await getCoderOrganizationId(), username), {
+            method: 'POST',
+            body: data,
+            errorMessage: 'Failed to create workspace',
+        })
+    } catch (error) {
+        // A 4xx here is Coder refusing the request (e.g. template parameter validation), which the researcher can
+        // act on. 401/403 mean our token or config is off, so those keep the generic text and support ref.
+        if (
+            error instanceof CoderApiError &&
+            error.status >= 400 &&
+            error.status < 500 &&
+            ![401, 403].includes(error.status)
+        ) {
+            throw new ActionFailure(
+                describeLaunchFailure(error.responseText) ?? 'Coder refused to create the workspace',
+            )
+        }
+        throw error
+    }
 }
 
 export async function createUserAndWorkspace(
@@ -312,6 +287,7 @@ export async function createUserAndWorkspace(
         }
     } catch (error) {
         logger.error('Error in createUserAndWorkspace:', error)
+        if (error instanceof ActionFailure) throw error
         throw new Error(
             `Failed to create user and workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
         )
@@ -349,11 +325,6 @@ export const copyStarterCodeIntoWorkspace = async (studyId: string, executor: DB
 
     const studyDir = await getStudyFilesPath(studyId)
 
-    // The card names the first starter file Main.{x} after the language; any others keep their own
-    // name and carry no badge.
-    const templateName = templateFileNameFor(codeEnv.language)
-    const targetNameFor = (fileName: string, index: number) => (index === 0 ? templateName : fileName)
-
     // Backdated against the baseline studyJob, not wall-clock: provisioning can outlast a fixed
     // window, leaving files newer than the baseline and flipping Submit on with no user edits.
     const baselineCreatedAt = await latestStudyJobCreatedAt(executor, studyId)
@@ -371,9 +342,9 @@ export const copyStarterCodeIntoWorkspace = async (studyId: string, executor: DB
             `${starterFiles.length} starter file(s): [${starterFiles.join(', ')}]`,
     )
 
-    for (const [index, fileName] of starterFiles.entries()) {
+    for (const fileName of starterFiles) {
         const filePath = pathForStarterCode({ orgSlug: codeEnv.slug, codeEnvId: codeEnv.id, fileName })
-        const targetFilePath = path.join(studyDir, targetNameFor(fileName, index))
+        const targetFilePath = path.join(studyDir, fileName)
 
         let fileData
         try {
@@ -394,7 +365,8 @@ export const copyStarterCodeIntoWorkspace = async (studyId: string, executor: DB
         logger.info(`${logCtx} wrote ${fileName} to ${targetFilePath}`)
     }
 
-    return templateName
+    // OTTER-1106: every file keeps its uploaded name; the first one is the template.
+    return starterFiles[0]
 }
 
 export const initializeWorkspaceCodeFiles = async (studyId: string): Promise<void> => {

@@ -29,7 +29,7 @@ function ScanResult({ scan, hasError }: { scan: JobScanResult | null; hasError: 
     if (status == null && !hasError) {
         return (
             <Group gap="xs" role="status">
-                <Loader size="sm" aria-label="Scan pending" />
+                <Loader size="sm" aria-hidden />
                 <Text size="sm" c="dimmed">
                     Security scan pending
                 </Text>
@@ -73,6 +73,15 @@ function ScanDetailRow({ line }: { line: ScanDetailLine }) {
     )
 }
 
+function RulesetVersion({ version }: { version: string | null }) {
+    if (!version) return null
+    return (
+        <Text size="xs" c="dimmed">
+            Semgrep ruleset {version}
+        </Text>
+    )
+}
+
 function ScanDetails({ details }: { details: string | null }) {
     if (!details) return null
     return (
@@ -92,6 +101,7 @@ export function SecurityScanPanel({ scan, hasError }: { scan: JobScanResult | nu
             testId="security-scan-results"
         >
             <ScanResult scan={scan} hasError={hasError} />
+            <RulesetVersion version={scan?.rulesetVersion ?? null} />
             <ScanDetails details={scan?.details ?? null} />
         </AnalysisPanel>
     )

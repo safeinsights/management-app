@@ -1,5 +1,6 @@
 import { describe, expect, it, renderWithProviders, screen } from '@/tests/unit.helpers'
 import { createRef } from 'react'
+import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { TEXTAREA_RESIZE_FLOOR } from '@/components/textarea-resize'
 import { SecurityKeyInput } from './security-key-input'
 
@@ -37,10 +38,41 @@ describe('SecurityKeyInput', () => {
 
         const alert = screen.getByRole('alert')
         expect(alert).toHaveTextContent('Something went wrong')
+        expect(alert.querySelectorAll('svg')).toHaveLength(1)
 
         const describedBy = textbox.getAttribute('aria-describedby')
         expect(describedBy).toBeTruthy()
         expect(alert.closest(`#${describedBy}`)).not.toBeNull()
+    })
+
+    it('is named "Security key" without a label, and by its visible label with one', () => {
+        const { unmount } = renderWithProviders(<SecurityKeyInput />)
+        expect(screen.getByRole('textbox')).toHaveAccessibleName('Security key')
+        unmount()
+
+        renderWithProviders(<SecurityKeyInput label="Security key for Code run Mar 05, 2026" />)
+        const textbox = screen.getByRole('textbox')
+        expect(textbox).toHaveAccessibleName('Security key for Code run Mar 05, 2026')
+        expect(textbox).not.toHaveAttribute('aria-label')
+        expect(screen.getByText('Security key for Code run Mar 05, 2026')).toBeVisible()
+    })
+
+    // An error raised on blur would otherwise push the controls below down between mousedown and
+    // mouseup, so the click that caused the blur would miss them.
+    it('holds the error row open until the error fills it, when asked to', () => {
+        const fieldRoot = () => screen.getByRole('textbox').closest('.mantine-Textarea-root') as HTMLElement
+        const { unmount } = renderWithProviders(<SecurityKeyInput reservesErrorRow />)
+        expect(fieldRoot().style.paddingBottom).toContain(ERROR_LINE_MIN_HEIGHT)
+        unmount()
+
+        renderWithProviders(<SecurityKeyInput reservesErrorRow error="Something went wrong" />)
+        expect(fieldRoot().style.paddingBottom).toBe('')
+    })
+
+    it('reserves no error row by default', () => {
+        renderWithProviders(<SecurityKeyInput />)
+        const fieldRoot = screen.getByRole('textbox').closest('.mantine-Textarea-root') as HTMLElement
+        expect(fieldRoot.style.paddingBottom).toBe('')
     })
 
     it('supports the native disabled attribute', () => {

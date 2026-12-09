@@ -5,7 +5,7 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { visitAsRole } from './page'
+import { arriveAtMyStudies, visitAsRole } from './page'
 import { fillLexicalField, insertLexicalLink } from './lexical'
 import { RESEARCHER_DASHBOARD } from './dashboard.flows'
 
@@ -118,7 +118,7 @@ export async function fillAndSubmitProposal(page: Page, opts: { linkNotes?: bool
 
     // Centered first: at the viewport's bottom edge the dropdown opens below and then flips above,
     // and Firefox lands the option click on the stale position, which closes the dropdown.
-    const piSelect = page.getByRole('textbox', { name: 'Principal Investigator' })
+    const piSelect = page.getByRole('combobox', { name: 'Principal Investigator' })
     await piSelect.evaluate((field) => field.scrollIntoView({ block: 'center' }))
     await piSelect.click()
     await page.getByRole('option').first().click()
@@ -137,5 +137,5 @@ export async function fillAndSubmitProposal(page: Page, opts: { linkNotes?: bool
 
     // The Data Partner holds the next move, so the exit is the solid action (OTTER-673).
     await page.getByRole('link', { name: /Back to my studies/i }).click()
-    await page.waitForURL('/dashboard')
+    await arriveAtMyStudies(page)
 }

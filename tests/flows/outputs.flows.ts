@@ -25,23 +25,50 @@ export async function reviewerDecryptsAvailableOutputs(
     studyTitle: string,
     privateKey: string,
 ): Promise<void> {
+    await reviewerOpensAvailableOutputs(page, studyTitle)
+    await reviewerDecryptsOpenOutputs(page, privateKey)
+}
+
+export async function reviewerOpensAvailableOutputs(page: Page, studyTitle: string): Promise<void> {
     await visitAsRole(page, REVIEWER_DASHBOARD)
     await expect(page.getByText('Studies for review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
     await page.waitForURL(/\/review$/)
 
     await expect(page.getByText(/Outputs are available for review/)).toBeVisible()
-    await expect(page.getByRole('heading', { name: /security key/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^Code run / })).toBeVisible()
+}
 
-    const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key' })
+// OTTER-1059: pressing View files blurs the blank field, and the empty-key error that raises must not
+// move the button before mouseup, or a click on its top edge would miss and leave focus on it.
+export async function reviewerClicksViewFilesWithBlankKey(page: Page): Promise<void> {
+    const keyField = page.getByRole('textbox', { name: 'Security key', exact: true })
+    const viewButton = page.getByRole('button', { name: 'View files', exact: true })
+    await expect(keyField).toBeFocused()
+    await expect(viewButton).toBeEnabled()
+    await viewButton.scrollIntoViewIfNeeded()
+    const before = await viewButton.boundingBox()
+    if (!before) throw new Error('View files has no bounding box')
+
+    // Three pixels in, not one: a pressed Mantine button drops by a pixel, which in Firefox takes its
+    // top row out from under the pointer before mouseup whether or not the error moved anything.
+    await page.mouse.click(before.x + before.width / 2, before.y + 3)
+
+    await expect(page.getByText('Enter your security key to decrypt the outputs.')).toBeVisible()
+    await expect(keyField).toBeFocused()
+    expect((await viewButton.boundingBox())?.y).toBeCloseTo(before.y, 0)
+}
+
+export async function reviewerDecryptsOpenOutputs(page: Page, privateKey: string): Promise<void> {
+    const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key', exact: true })
     await expect(privateKeyTextarea).toBeVisible()
     await privateKeyTextarea.fill(privateKey)
 
-    const viewButton = page.getByRole('button', { name: 'View' })
+    const viewButton = page.getByRole('button', { name: 'View files', exact: true })
     await expect(viewButton).toBeEnabled()
     await viewButton.click()
 
-    await expect(page.getByTestId('outputs-files-section')).toBeVisible()
+    await expect(page.getByTestId('code-run-card').getByTestId('code-run-outputs')).toBeVisible()
     await expect(page.getByText('Review the outputs before sharing')).toBeVisible()
 }
 
@@ -66,18 +93,8 @@ export async function reviewerDecryptsErrorLogs(page: Page, studyTitle: string, 
     await viewStudyDetails(page, studyTitle)
     await page.waitForURL(/\/review$/)
 
-    await expect(page.getByRole('heading', { name: /security key/i })).toBeVisible()
-
-    const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key' })
-    await expect(privateKeyTextarea).toBeVisible()
-    await privateKeyTextarea.fill(privateKey)
-
-    const viewButton = page.getByRole('button', { name: 'View' })
-    await expect(viewButton).toBeEnabled()
-    await viewButton.click()
-
-    await expect(page.getByTestId('outputs-files-section')).toBeVisible()
-    await expect(page.getByText('Review the outputs before sharing')).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^Code run / })).toBeVisible()
+    await reviewerDecryptsOpenOutputs(page, privateKey)
 }
 
 // OTTER-675: submitting the decision from the decrypted view. Shares the outputs so the
@@ -191,8 +208,8 @@ export async function verifyErroredOutputsSharedDisplay(page: Page, studyTitle: 
     await viewStudyDetails(page, studyTitle)
 
     await expect(page.getByRole('heading', { level: 2, name: 'Verify outputs' })).toBeVisible()
-    await expect(page.getByText(/Decrypt outputs to view code error/i)).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Security key' })).toBeVisible()
+    await expect(page.getByText(/Code run errored\. Decrypt to view your outputs and feedback/i)).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: /Previous step/i })).toBeVisible()
 
     // Both post-decryption actions stay out of the DOM until a key has been validated.
@@ -209,25 +226,28 @@ export async function verifyOutputsSharedDisplay(page: Page, studyTitle: string,
     await viewStudyDetails(page, studyTitle)
 
     await expect(page.getByRole('heading', { level: 2, name: 'Verify outputs' })).toBeVisible()
-    await expect(page.getByText(/Decrypt to view your outputs/i)).toBeVisible()
+    await expect(page.getByText(/Decrypt to view your outputs and feedback/i)).toBeVisible()
     await expect(page.getByRole('link', { name: /Previous step/i })).toBeVisible()
 
     // Pre-decryption: the terminal actions are not in the DOM yet.
     await expect(page.getByRole('link', { name: /Edit code/i })).toBeHidden()
     await expect(page.getByRole('link', { name: /Back to my studies/i })).toBeHidden()
 
-    const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key' })
+    // Scoped to the latest run's card: the code run history repeats these names once a study has 2+ runs.
+    const codeRunCard = page.getByTestId('code-run-card')
+    await expect(codeRunCard.getByRole('heading', { name: /^Code run / })).toBeVisible()
+    const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key', exact: true })
     await expect(privateKeyTextarea).toBeVisible()
     await privateKeyTextarea.fill(privateKey)
 
-    const viewButton = page.getByRole('button', { name: 'View' })
+    const viewButton = codeRunCard.getByRole('button', { name: 'View files', exact: true })
     await expect(viewButton).toBeEnabled()
     await viewButton.click()
 
     // Post-decryption: success banner, the outputs table, and all three nav actions.
     await expect(page.getByText(/Outputs and feedback available/i)).toBeVisible()
-    await expect(page.getByTestId('outputs-files-section')).toBeVisible()
-    await expect(page.getByRole('textbox', { name: 'Security key' })).toBeHidden()
+    await expect(page.getByTestId('code-run-card').getByTestId('code-run-outputs')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toBeHidden()
     await expect(page.getByRole('link', { name: /Previous step/i })).toBeVisible()
     await expect(page.getByRole('link', { name: /Edit code/i })).toBeVisible()
     await expect(page.getByRole('link', { name: /Back to my studies/i })).toBeVisible()

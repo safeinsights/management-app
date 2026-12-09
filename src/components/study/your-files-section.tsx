@@ -3,6 +3,7 @@
 import { useRef, type FC, type ReactNode } from 'react'
 import { Divider, Group, Paper, Skeleton, Stack, Text, Title } from '@mantine/core'
 import { FileOrImagePreviewModal } from '@/components/modals/file-or-image-preview-modal'
+import { BUTTON_SIZES } from '@/components/ui/theme-components'
 import type { StudyCodeIDE } from '@/hooks/use-ide-files'
 import { AlreadyHaveCodeSection } from './already-have-code-section'
 import { FileDropOverlay } from './file-drop-overlay'
@@ -94,9 +95,11 @@ const SectionDescription: FC<{ text?: string }> = ({ text }) => {
     )
 }
 
-const SectionHeading: FC<{ description?: string }> = ({ description }) => (
-    <Stack gap="xxs">
-        <Title order={3} fz="lg" c={semanticColor('text.primary')}>
+type SectionHeadingProps = { description?: string; fz: 'md' | 'lg'; mih?: number }
+
+const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
+    <Stack gap="xxs" mih={mih} justify="center">
+        <Title order={3} fz={fz} c={semanticColor('text.primary')}>
             {SECTION_TITLE}
         </Title>
         <SectionDescription text={description} />
@@ -118,7 +121,7 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isNested, description, launchCo
     if (isNested) {
         return (
             <Stack gap="lg" data-testid="your-files-section">
-                <SectionHeading description={description} />
+                <SectionHeading description={description} fz="md" />
                 {body}
             </Stack>
         )
@@ -127,7 +130,8 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isNested, description, launchCo
     return (
         <Paper p="xxl" data-testid="your-files-section">
             <Group justify="space-between" wrap="nowrap" align="flex-start">
-                <SectionHeading description={description} />
+                {/* Centres the title on Launch IDE, not on the lock helper under it. */}
+                <SectionHeading description={description} fz="lg" mih={BUTTON_SIZES.md.height} />
                 {launchControl}
             </Group>
             <Divider my="lg" data-testid="your-files-divider" />
@@ -211,6 +215,7 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
                 onClose={ide.clearLaunchError}
                 onRetry={ide.launchWorkspace}
                 supportRef={ide.launchErrorEventId}
+                reason={ide.launchFailureReason}
             />
         </>
     )

@@ -105,9 +105,13 @@ test('Org admin designates a test lab and an SI admin drops it', { tag: '@admin'
 
     await goto(page, `/${enclave.slug}/admin/settings`)
     await expect(page.getByRole('heading', { name: 'Test Labs' })).toBeVisible()
-    await page.getByRole('button', { name: 'Add Test Lab' }).click()
     const dialog = page.getByRole('dialog', { name: 'Select Research Labs to add as Test Labs' })
-    await dialog.getByRole('textbox', { name: 'Research Labs' }).fill(lab.name)
+    // The sections above load late and move this button, and Firefox can lose a click made mid-shift.
+    await expect(async () => {
+        await page.getByRole('button', { name: 'Add Test Lab' }).click()
+        await expect(dialog).toBeVisible()
+    }).toPass()
+    await dialog.getByRole('combobox', { name: 'Research Labs' }).fill(lab.name)
     await page.getByRole('option', { name: lab.name, exact: true }).click()
     // Settle the dropdown on the dialog's own title before reaching for the footer.
     await dialog.getByText('Select Research Labs to add as Test Labs').click()

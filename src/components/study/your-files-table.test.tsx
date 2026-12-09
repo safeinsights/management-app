@@ -1,4 +1,15 @@
-import { describe, expect, it, renderWithProviders, screen, userEvent, vi, within } from '@/tests/unit.helpers'
+import {
+    describe,
+    expect,
+    hydrateServerHtml,
+    it,
+    renderToServerHtml,
+    renderWithProviders,
+    screen,
+    userEvent,
+    vi,
+    within,
+} from '@/tests/unit.helpers'
 import type { WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { YourFilesTable } from './your-files-table'
 
@@ -60,7 +71,8 @@ describe('YourFilesTable', () => {
         await user.click(screen.getByRole('button', { name: /delete main\.R/i }))
         expect(onDelete).not.toHaveBeenCalled()
 
-        const dialog = await screen.findByRole('dialog')
+        const dialog = await screen.findByRole('dialog', { name: 'Delete file?' })
+        expect(dialog).toHaveTextContent('main.R will be permanently removed')
         await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
         expect(onDelete).toHaveBeenCalledWith('main.R')
     })
@@ -105,5 +117,51 @@ describe('YourFilesTable', () => {
         })
         expect(deleteMain.querySelector('svg')).toHaveAttribute('fill', 'currentColor')
         expect(screen.getByRole('button', { name: /delete helper\.R/i })).toBeEnabled()
+    })
+
+    // OTTER-809: the activity time used to differ between the UTC server render and the browser.
+    describe('last activity time', () => {
+        const createdAt = '2026-09-24T01:30:00Z'
+        const files = [
+            { name: 'main.R', lastActivity: { actorName: 'Ada Lovelace', action: 'UPLOADED' as const, createdAt } },
+        ]
+
+        it('leaves the time out of the server HTML', () => {
+            const html = renderToServerHtml(<YourFilesTable {...baseProps} files={files} />)
+
+            expect(html).toContain('Ada Lovelace')
+            // No separator left dangling before the time element.
+            expect(html).toMatch(/Uploaded<time datetime="2026-09-24T01:30:00.000Z"/i)
+            expect(html).not.toContain('Sep 2')
+        })
+
+        it('hydrates without a mismatch, then shows the time in the browser zone', async () => {
+            const { recoverableErrors } = hydrateServerHtml(<YourFilesTable {...baseProps} files={files} />)
+
+            // Tests run in America/Chicago.
+            expect(await screen.findByText(/Ada Lovelace · Uploaded/)).toHaveTextContent('Sep 23, 2026, 08:30 pm')
+            expect(recoverableErrors).toEqual([])
+        })
+    })
+})
+
+describe('YourFilesTable hover cards from the keyboard', () => {
+    it('opens the Main file info card when the icon takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} />)
+
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Main file info' })).toHaveFocus()
+        expect(await screen.findByText(/runs first in the secure enclave/)).toBeVisible()
+    })
+
+    it('opens the Template card when the badge takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} templateFileNames={['main.R']} />)
+
+        screen.getByRole('button', { name: 'View main.R' }).focus()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Template' })).toHaveFocus()
+        expect(await screen.findByText(/It is a template from Test Data Partner/)).toBeVisible()
     })
 })

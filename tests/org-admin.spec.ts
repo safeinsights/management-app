@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker'
+import { Routes } from '@/lib/routes/definitions'
 import {
     authFileFor,
     expect,
@@ -10,20 +11,32 @@ import {
     TestingUsers,
     visitAsRole,
     path,
+    type Page,
 } from './e2e.helpers'
-import { SEEDED_TOS_V2_BODY } from './e2e.seed'
-import { JOINED_ORG_STORAGE_KEY } from '@/lib/joined-org'
+import { REVIEWER_ADMIN_ORG_SLUG, SEEDED_TOS_V2_BODY } from './e2e.seed'
+import { JOINED_ORG_STORAGE_KEY, type JoinedOrg } from '@/lib/joined-org'
 import { fileURLToPath } from 'url'
 
 // Reviewer is the org admin for `reviewer-is-org-admin`.
 test.use({ storageState: authFileFor('reviewer') })
+
+// The flag is written on a page without the banner. A dashboard still loading its session mounts
+// the banner after the write, which reads and clears the flag before the visit under test.
+async function openDashboardAfterJoining(page: Page, joined: JoinedOrg) {
+    await visitAsRole(page, Routes.support)
+    await page.evaluate(
+        ([key, value]) => sessionStorage.setItem(key, value),
+        [JOINED_ORG_STORAGE_KEY, JSON.stringify(joined)],
+    )
+    await goto(page, Routes.dashboard)
+}
 
 test.describe('Organization Admin', () => {
     test('can invite users and the invitation can be accepted', async ({ page }) => {
         const uniqueSuffix = Date.now().toString(36)
         const email = `test-invite-${uniqueSuffix}@test.com`
 
-        await visitAsRole(page, '/reviewer-is-org-admin/admin/team')
+        await visitAsRole(page, Routes.adminTeam({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
 
         // The users table loads client-side, so its rows only show once the page has hydrated and the
         // invite button responds to a click.
@@ -51,19 +64,19 @@ test.describe('Organization Admin', () => {
         await expect(pendingPanel.getByText(email)).toBeVisible()
 
         const btn = page.getByTestId(`re-invite-${email}`)
-        const inviteId = await btn.getAttribute('data-pending-id')
+        const inviteId = (await btn.getAttribute('data-pending-id'))!
         await btn.click()
 
         await expect(page.getByText(`${email} has been re-invited`)).toBeVisible()
 
-        await goto(page, `/account/invitation/${inviteId}`)
+        await goto(page, Routes.accountInvitation({ inviteId }))
         await expect(page.getByText('You must be signed out to accept invitations', { exact: true })).toBeVisible()
         await page.getByRole('button', { name: /sign out/i }).click()
 
         const createAccountBtn = page.getByRole('link', { name: /create new account/i })
         await expect(createAccountBtn).toBeVisible()
         await createAccountBtn.click()
-        await page.waitForURL(`/account/invitation/${inviteId}/signup`)
+        await page.waitForURL(Routes.accountInvitationSignup({ inviteId }))
 
         await page.getByLabel(/first name/i).fill(faker.person.firstName())
         await page.getByLabel(/last name/i).fill(faker.person.lastName())
@@ -72,8 +85,17 @@ test.describe('Organization Admin', () => {
         await page.getByLabel(/^enter password$/i).fill(validPassword)
         await page.getByLabel(/confirm password/i).fill(validPassword)
 
-        await expect(page.getByText(SEEDED_TOS_V2_BODY)).toBeVisible()
-        await page.getByRole('checkbox', { name: 'I agree to the Terms of Service and Privacy Notice' }).check()
+        // Still signed out, so this also checks the page is public.
+        const termsPage = await page.context().newPage()
+        await goto(termsPage, Routes.termsOfService)
+        await expect(termsPage.getByText(SEEDED_TOS_V2_BODY)).toBeVisible()
+        await termsPage.close()
+
+        await expect(page.getByRole('link', { name: 'Terms of Service' })).toHaveAttribute(
+            'href',
+            Routes.termsOfService,
+        )
+        await page.getByRole('checkbox', { name: 'I agree to the Terms of Service and Privacy Notice.' }).check()
 
         const submitBtn = page.getByRole('button', { name: /create account/i })
         await expect(submitBtn).toBeEnabled()
@@ -87,18 +109,12 @@ test.describe('Organization Admin', () => {
     test('shows a confirmation banner on the dashboard after joining an org', async ({ page }) => {
         const orgName = `OpenStax Research Lab ${Date.now().toString(36)}`
 
-        await visitAsRole(page, '/dashboard')
-        await page.evaluate(
-            ([key, value]) => sessionStorage.setItem(key, value),
-            [JOINED_ORG_STORAGE_KEY, JSON.stringify({ orgName })],
-        )
-
-        await goto(page, '/dashboard')
+        await openDashboardAfterJoining(page, { orgName })
         const banner = page.getByTestId('joined-org-banner')
         await expect(banner).toBeVisible()
         await expect(banner).toContainText(`You have been added to ${orgName}.`)
 
-        await goto(page, '/dashboard')
+        await goto(page, Routes.dashboard)
         await expect(page.getByTestId('joined-org-banner')).toBeHidden()
     })
 
@@ -106,13 +122,7 @@ test.describe('Organization Admin', () => {
         const orgName = `OpenStax Research Lab ${Date.now().toString(36)}`
         const linkedEmail = 'invited@example.com'
 
-        await visitAsRole(page, '/dashboard')
-        await page.evaluate(
-            ([key, value]) => sessionStorage.setItem(key, value),
-            [JOINED_ORG_STORAGE_KEY, JSON.stringify({ orgName, linkedEmail })],
-        )
-
-        await goto(page, '/dashboard')
+        await openDashboardAfterJoining(page, { orgName, linkedEmail })
         const banner = page.getByTestId('joined-org-banner')
         await expect(banner).toBeVisible()
         await expect(banner).toContainText(
@@ -121,9 +131,9 @@ test.describe('Organization Admin', () => {
     })
 
     test('org admin can create and edit code environment starter code', async ({ page }) => {
-        await visitAsRole(page, '/reviewer-is-org-admin/admin/settings')
+        await visitAsRole(page, Routes.adminSettings({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
 
-        await expect(page).toHaveURL(/\/reviewer-is-org-admin\/admin\/settings/)
+        await expect(page).toHaveURL(Routes.adminSettings({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
 
         await expect(page.getByRole('heading', { name: /settings/i })).toBeVisible()
         await expect(page.getByRole('heading', { name: /code environments/i })).toBeVisible()
@@ -147,7 +157,7 @@ test.describe('Organization Admin', () => {
         await page.getByLabel(/add command line/i).click()
         await page.getByLabel(/url to code environment/i).fill('example.com/e2e-code-env:latest')
 
-        await expect(page.getByRole('textbox', { name: /language/i })).toHaveValue('R')
+        await expect(page.getByRole('combobox', { name: /language/i })).toHaveValue('R')
 
         const __filename = fileURLToPath(import.meta.url)
         const __dirname = path.dirname(__filename)
@@ -197,9 +207,9 @@ test.describe('Organization Admin', () => {
 
     // Row content is deliberately not asserted: other specs mutate this org in parallel.
     test('org admin can open the legal center', async ({ page }) => {
-        await visitAsRole(page, '/reviewer-is-org-admin/admin/legal')
+        await visitAsRole(page, Routes.adminLegal({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
 
-        await expect(page).toHaveURL(/\/reviewer-is-org-admin\/admin\/legal/)
+        await expect(page).toHaveURL(Routes.adminLegal({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
         await expect(page.getByRole('heading', { name: 'Legal center' })).toBeVisible()
         await expect(page.getByRole('tab', { name: 'Study Agreement' })).toBeVisible()
 
@@ -210,7 +220,7 @@ test.describe('Organization Admin', () => {
     })
 
     test('legal center shows the sort icon beside the column label', async ({ page }) => {
-        await visitAsRole(page, '/reviewer-is-org-admin/admin/legal')
+        await visitAsRole(page, Routes.adminLegal({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
 
         const header = page.getByRole('button', { name: /^study title/i })
         const label = header.locator('.mantine-datatable-header-cell-sortable-text')
@@ -236,7 +246,7 @@ test.describe('Organization Admin', () => {
         test.use({ viewport: LEGAL_DESIGN_VIEWPORT })
 
         test('legal center layout matches the design', async ({ page }) => {
-            await visitAsRole(page, '/reviewer-is-org-admin/admin/legal')
+            await visitAsRole(page, Routes.adminLegal({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
             await expectLegalLayoutToMatchDesign(page)
         })
     })

@@ -3,16 +3,16 @@
 import { semanticColor } from '@/theme/tokens'
 import { useMutation, useQuery } from '@/common'
 import { reportError, reportMutationError } from '@/components/errors'
-import { useReloadOrgList } from '@/hooks/session'
 import { LoadingMessage } from '@/components/loading'
-import { AppModal } from '@/components/modals/app-modal'
+import { SubmitConfirmationModal } from '@/components/modals/submit-confirmation-modal'
 import { Routes } from '@/lib/routes'
 import { inviteLandingUrl } from '@/lib/invite-landing'
 import { markInvitationNotice } from '@/lib/invitation-notice'
 import { markOrgJoined } from '@/lib/joined-org'
 import { keyGenerationUrl } from '@/lib/user-key-redirect'
 import { actionResult } from '@/lib/utils'
-import { Button, Flex, Group, Paper, Stack, Text, Title } from '@mantine/core'
+import { FocusedCard } from '@/components/layout/focused-card'
+import { Button, Flex, Stack, Text, Title } from '@mantine/core'
 import { useRouter } from 'next/navigation'
 import { FC, use, useState } from 'react'
 import {
@@ -21,6 +21,7 @@ import {
     onRevokeInviteAction,
 } from '@/server/actions/create-account.actions'
 import { InvalidInvitePanel } from '../invalid-invite-panel'
+import { queryKeys } from '@/lib/query-keys'
 
 type InviteProps = {
     params: Promise<{ inviteId: string }>
@@ -66,7 +67,6 @@ function useDeclineInvitation(inviteId: string) {
 const AddTeam: FC<InviteProps> = ({ params }) => {
     const { inviteId } = use(params)
     const router = useRouter()
-    const reloadOrgList = useReloadOrgList()
     const [isDisabled, setIsDisabled] = useState<boolean>(false)
     const [confirmOpen, setConfirmOpen] = useState(false)
     const { isSkipping, skipInvitation } = useSkipInvitation()
@@ -77,17 +77,16 @@ const AddTeam: FC<InviteProps> = ({ params }) => {
         isLoading,
         isError,
     } = useQuery({
-        queryKey: ['orgInfoForInvite', inviteId],
+        queryKey: queryKeys.inviteOrgInfo(inviteId),
         queryFn: () => getOrgInfoForInviteAction({ inviteId }),
     })
 
     const { mutate: joinTeam, isPending: isJoining } = useMutation({
         mutationFn: async () => actionResult(await onJoinTeamAccountAction({ inviteId })),
-        onSuccess: async (result) => {
+        // Awaited before onSuccess navigates, so the destination renders with the new membership.
+        invalidates: () => [queryKeys.currentUserInfoAll()],
+        onSuccess: (result) => {
             setIsDisabled(true)
-
-            await reloadOrgList()
-
             markOrgJoined(org!.name)
 
             const landing = inviteLandingUrl(inviteId, org!.slug, org!.email, result?.email ?? null)
@@ -110,14 +109,14 @@ const AddTeam: FC<InviteProps> = ({ params }) => {
 
     if (isLoading || !org) {
         return (
-            <Paper bg={semanticColor('surface.raised')} p="xxl" radius="sm" w={600} my={{ base: '1rem', lg: 0 }}>
+            <FocusedCard my={{ base: 'md', lg: 0 }}>
                 <LoadingMessage message="Loading account invitation" />
-            </Paper>
+            </FocusedCard>
         )
     }
 
     return (
-        <Paper bg={semanticColor('surface.raised')} p="xxl" radius="sm" w={600} my={{ base: '1rem', lg: 0 }}>
+        <FocusedCard my={{ base: 'md', lg: 0 }}>
             <Flex direction="column" maw={500} mx="auto" pb="xxl" gap="xs">
                 <Title order={3} ta="center" mb="md">
                     You’ve been invited to join {org.name}.
@@ -165,28 +164,28 @@ const AddTeam: FC<InviteProps> = ({ params }) => {
                     Skip for now
                 </Button>
             </Flex>
-        </Paper>
+        </FocusedCard>
     )
 }
 
 const ConfirmationModal: FC<ConfirmationModalProps> = ({ isOpen, onClose, onConfirm, isLoading = false, orgName }) => (
-    <AppModal isOpen={isOpen} onClose={onClose} title="Decline invitation?">
-        <Stack>
-            <Text size="md">Are you sure you want to decline the invitation to join {orgName}?</Text>
-            <Text size="sm" c={semanticColor('error.text')}>
-                <b>Note:</b> If you decline this invitation, you will need to request a new one if you want to join this
-                organization later.
-            </Text>
-            <Group>
-                <Button variant="outline" onClick={onClose} size="md">
-                    Cancel
-                </Button>
-                <Button loading={isLoading} onClick={onConfirm} size="md">
-                    Decline invitation
-                </Button>
-            </Group>
-        </Stack>
-    </AppModal>
+    <SubmitConfirmationModal
+        isOpen={isOpen}
+        onClose={onClose}
+        onConfirm={onConfirm}
+        isSubmitting={isLoading}
+        title="Decline invitation?"
+        body={
+            <Stack>
+                <Text inherit>Are you sure you want to decline the invitation to join {orgName}?</Text>
+                <Text inherit c={semanticColor('error.text')}>
+                    <b>Note:</b> If you decline this invitation, you will need to request a new one if you want to join
+                    this organization later.
+                </Text>
+            </Stack>
+        }
+        confirmLabel="Decline invitation"
+    />
 )
 
 export default AddTeam

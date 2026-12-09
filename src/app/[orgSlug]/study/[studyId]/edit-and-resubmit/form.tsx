@@ -2,7 +2,6 @@
 
 import { FC, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
-import { Stack } from '@mantine/core'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
 import type { NavAction } from '@/lib/study-screen'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
@@ -16,6 +15,7 @@ import {
     type MemberOption,
 } from '@/app/[orgSlug]/study/[studyId]/proposal/proposal-fields-section'
 import { EditResubmitFooter } from './footer'
+import { PageLayout } from '@/components/page-layout'
 
 // Co-editable by the whole lab; once any member resubmits the study leaves CHANGE-REQUESTED and
 // the rest must be kicked out.
@@ -52,16 +52,10 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     isDraftCreator = false,
     previousStep,
 }) => {
-    const { studyId, form, noteForm, isSavingNote, noteLastSavedAt, websocketProvider, yjsForm, tabSessionId } =
-        useEditResubmit()
+    const { studyId, form, noteForm, isSavingNote, noteLastSavedAt, websocketProvider, yjsForm } = useEditResubmit()
     const { orgSlug } = useParams<{ orgSlug: string }>()
 
-    useSubmissionRedirectListener({
-        provider: yjsForm.provider,
-        orgSlug,
-        studyId,
-        currentTabId: tabSessionId,
-    })
+    useSubmissionRedirectListener({ orgSlug, studyId, types: ['proposal-submitted'] })
 
     return (
         <StudyKickOutProvider
@@ -70,9 +64,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
             editableStatuses={RESUBMIT_EDITABLE_STATUSES}
             redirectTarget="studySubmitted"
         >
-            <Stack gap="xxl">
-                {header}
-
+            <PageLayout header={header}>
                 <ProposalFieldsSection
                     studyId={studyId}
                     form={form}
@@ -106,7 +98,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     studyTitle={studyTitle}
                     previousStep={previousStep}
                 />
-            </Stack>
+            </PageLayout>
         </StudyKickOutProvider>
     )
 }

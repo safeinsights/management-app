@@ -11,9 +11,8 @@ import { sanitizeFileName } from '@/lib/utils'
 import { Action, ActionFailure, z } from '@/server/actions/action'
 import { withStudySubject } from '@/server/actions/study-subject'
 import { storeS3File } from '@/server/aws'
-import { codeRoundForJob } from '@/server/db/code-round'
-import { markStudyOpened } from '@/server/db/mutations'
-import { codeSubmissionVersion } from '@/server/db/queries'
+import { markStudyOpened, markStudyUpdated } from '@/server/db/mutations'
+import { fetchUserFullName, jobRound } from '@/server/db/queries'
 import { onStudyCodeSubmitted, onStudyProposalSubmitted, onStudyReviewRequested } from '@/server/events'
 import { revalidatePath } from 'next/cache'
 import { resubmissionNoteToLexicalJson, resubmissionNoteParam } from '@/schema/resubmission-note'
@@ -25,9 +24,35 @@ import {
     sweepDiscardedScanLogs,
     triggerCodeScan,
 } from '@/server/study-submission'
+import { notifyStudyChanged } from '@/server/study-events'
+import type { DBExecutor } from '@/database'
+
+const notifyCodeSubmitted = async (
+    db: DBExecutor,
+    {
+        studyId,
+        studyJobId,
+        userId,
+        originTabId,
+    }: { studyId: string; studyJobId: string; userId: string; originTabId?: string },
+) =>
+    notifyStudyChanged(db, {
+        studyId,
+        jobId: studyJobId,
+        change: 'code-submitted',
+        submittedBy: { name: await fetchUserFullName(userId, db) },
+        originTabId,
+    })
 
 export const submitStudyCodeAction = new Action('submitStudyCodeAction', { performsMutations: true })
-    .params(z.object({ studyId: z.uuid(), mainFileName: z.string(), fileNames: z.array(z.string()) }))
+    .params(
+        z.object({
+            studyId: z.uuid(),
+            mainFileName: z.string(),
+            fileNames: z.array(z.string()),
+            originTabId: z.string().max(64).optional(),
+        }),
+    )
     .middleware(withStudySubject)
     .requireAbilityTo('create', 'StudyJob')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
@@ -36,13 +61,14 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     // A resubmission goes through resubmitStudyCodeAction, which requires a resubmission note.
     .middleware(requireUnsubmittedCodeRound(({ params }) => params.studyId))
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
-    .handler(async ({ orgSlug, params: { studyId, mainFileName, fileNames }, session, db, status, afterCommit }) => {
+    .handler(async ({ orgSlug, params, session, db, status, afterCommit }) => {
+        const { studyId, mainFileName, fileNames, originTabId } = params
         if (fileNames.length === 0) {
-            throw new Error('No files provided')
+            throw new ActionFailure('No files provided')
         }
 
         if (!fileNames.includes(mainFileName)) {
-            throw new Error('Main file not in file list')
+            throw new ActionFailure('Main file not in file list')
         }
 
         const userId = session.user.id
@@ -70,9 +96,10 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         }
 
         await markCodeSubmitted(db, { studyJobId, userId })
-        const round = await codeRoundForJob(studyJobId, db)
+        const round = await jobRound(studyJobId, db)
 
-        await db.updateTable('study').set({ lastUpdatedAt: new Date() }).where('id', '=', studyId).execute()
+        await markStudyUpdated(db, { studyId, userId })
+        await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
 
         if (status === 'APPROVED') {
             onStudyCodeSubmitted({ userId, studyId, studyJobId, isResubmission: false })
@@ -85,7 +112,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         revalidatePath(Routes.dashboard)
         revalidatePath(Routes.studyReview({ orgSlug, studyId }))
 
-        triggerCodeScan(studyJobId, orgSlug, studyId, round)
+        await triggerCodeScan(studyJobId, round)
 
         return { studyJobId }
     })
@@ -132,6 +159,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
             mainFileName: z.string(),
             fileNames: z.array(z.string()),
             resubmissionNote: resubmissionNoteParam,
+            originTabId: z.string().max(64).optional(),
         }),
     )
     .middleware(withStudySubject)
@@ -141,10 +169,10 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     // instead of replacing the first one's files in S3.
     .middleware(requireResubmittableCode(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, afterCommit }) => {
-        const { studyId, mainFileName, fileNames, resubmissionNote } = params
+        const { studyId, mainFileName, fileNames, resubmissionNote, originTabId } = params
 
-        if (fileNames.length === 0) throw new Error('No files provided')
-        if (!fileNames.includes(mainFileName)) throw new Error('Main file not in file list')
+        if (fileNames.length === 0) throw new ActionFailure('No files provided')
+        if (!fileNames.includes(mainFileName)) throw new ActionFailure('Main file not in file list')
 
         const userId = session.user.id
         const sanitizedMainFileName = sanitizeFileName(mainFileName)
@@ -172,12 +200,9 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
 
         await markCodeSubmitted(db, { studyJobId, userId })
 
-        // Lets the reviewer's feedback panel label note and decision with the same version
-        // (OTTER-638).
-        const resubmissionRound = await codeSubmissionVersion(studyId, db)
-        // The same number for every real history, but derived from the job the result will be
-        // written against, so a summary or a scan is never filed under a round the job is not on.
-        const round = await codeRoundForJob(studyJobId, db)
+        // The note and the reviewer's decision share this round, so the feedback panel labels them with
+        // the same version (OTTER-638).
+        const round = await jobRound(studyJobId, db)
 
         // One row per round (OTTER-802); the key on (job, kind, round, entry type) is the backstop
         // behind the study-row lock above.
@@ -191,7 +216,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
                     reviewKind: 'CODE',
                     entryType: 'RESUBMISSION-NOTE',
                     body: JSON.parse(resubmissionNoteToLexicalJson(resubmissionNote)),
-                    round: resubmissionRound,
+                    round,
                 })
                 .execute()
         } catch (err) {
@@ -201,11 +226,8 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
             throw err
         }
 
-        await db
-            .updateTable('study')
-            .set({ lastUpdatedAt: new Date(), codeResubmissionNoteDraft: null })
-            .where('id', '=', studyId)
-            .execute()
+        await markStudyUpdated(db, { studyId, userId, set: { codeResubmissionNoteDraft: null } })
+        await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
 
         onStudyCodeSubmitted({ userId, studyId, studyJobId, isResubmission: true })
         afterCommit(() => onStudyReviewRequested({ studyJobId, round }))
@@ -213,7 +235,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         revalidatePath(Routes.dashboard)
         revalidatePath(Routes.studyReview({ orgSlug, studyId }))
 
-        triggerCodeScan(studyJobId, orgSlug, studyId, round)
+        await triggerCodeScan(studyJobId, round)
 
         return { studyJobId }
     })

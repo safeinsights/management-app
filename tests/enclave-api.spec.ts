@@ -1,6 +1,6 @@
 import path from 'path'
 import { expect, readTestSupportFile, test, visitAsRole, withRole } from './e2e.helpers'
-import { jobFileTypes, seedCodeApprovedJobReady } from './e2e.seed'
+import { jobFileTypes, jobStatusRows, seedCodeApprovedJobReady } from './e2e.seed'
 import { ENCLAVE_PRIVATE_KEY_FILE, createEnclaveClient } from './api/enclave-client'
 import { createWebhookClient } from './api/webhook-client'
 import { REVIEWER_DASHBOARD } from './flows/dashboard.flows'
@@ -95,7 +95,10 @@ test('an errored run reports its log once', { tag: '@api' }, async ({ request, s
 
     const again = await enclave.uploadResults(jobId!, { logFile: LOG_FILE })
     expect(again.status()).toBe(200)
-    expect(JSON.parse(await again.text())).toEqual({ status: 'success', detail: 'artifacts already received' })
+    expect(JSON.parse(await again.text())).toMatchObject({ status: 'success' })
+    // OTTER-642: a re-delivered error must not record the failure a second time.
+    const errored = (await jobStatusRows(jobId!)).filter((row) => row.status === 'JOB-ERRORED')
+    expect(errored).toHaveLength(1)
 })
 
 test('the job API refuses a token the org did not sign', { tag: '@api' }, async ({ request }) => {
@@ -104,15 +107,14 @@ test('the job API refuses a token the org did not sign', { tag: '@api' }, async 
     })
     const forgedResponse = await forged.readyStudies()
     expect(forgedResponse.status()).toBe(401)
-    expect(JSON.parse(await forgedResponse.text())).toEqual({
-        error: 'Token error: JsonWebTokenError: invalid signature',
-    })
+    // One message for every refusal: the cause can name an org, so it stays in the server log (OTTER-984).
+    expect(JSON.parse(await forgedResponse.text())).toEqual({ error: 'Invalid or expired token' })
 
-    // A lab never runs code, so its slug is refused before the signature is even checked.
+    // A lab never runs code, so its slug is refused as well.
     const lab = createEnclaveClient(request, { orgSlug: 'openstax-lab' })
     const labResponse = await lab.readyStudies()
     expect(labResponse.status()).toBe(401)
-    expect((JSON.parse(await labResponse.text()) as { error: string }).error).toContain('is not an enclave org')
+    expect(JSON.parse(await labResponse.text())).toEqual({ error: 'Invalid or expired token' })
 
     expect((await request.get('/api/studies/ready')).status()).toBe(401)
 })

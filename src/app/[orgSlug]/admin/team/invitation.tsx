@@ -1,7 +1,7 @@
 'use client'
 
-import { useForm, useMutation, useQueryClient, zodResolver } from '@/common'
-import { InputError, handleMutationErrorsWithForm } from '@/components/errors'
+import { useForm, useMutation, zodResolver } from '@/common'
+import { handleMutationErrorsWithForm } from '@/components/errors'
 import { AppModal } from '@/components/modals/app-modal'
 import { SuccessPanel } from '@/components/panel'
 import { useSession } from '@/hooks/session'
@@ -14,6 +14,7 @@ import { orgAdminInviteUserAction } from '@/server/actions/admin-users.actions'
 import { InviteUserFormValues, inviteUserSchema } from '@/schema/invite-user'
 import { PendingUsers } from './pending-invites'
 import { InviteFormView } from './invite-form-view'
+import { queryKeys } from '@/lib/query-keys'
 
 interface InviteFormProps {
     orgSlug: string
@@ -28,7 +29,6 @@ const InviteSuccess: FC<{ onContinue: () => void }> = ({ onContinue }) => {
 }
 
 const InviteForm: FC<{ orgSlug: string; onInvited: () => void }> = ({ orgSlug, onInvited }) => {
-    const queryClient = useQueryClient()
     const { isLoaded } = useSession()
 
     const studyProposalForm = useForm({
@@ -43,8 +43,8 @@ const InviteForm: FC<{ orgSlug: string; onInvited: () => void }> = ({ orgSlug, o
     const { mutate: inviteUser, isPending: isInviting } = useMutation({
         mutationFn: (invite: InviteUserFormValues) => orgAdminInviteUserAction({ invite, orgSlug }),
         onError: handleMutationErrorsWithForm(studyProposalForm),
+        invalidates: () => [queryKeys.orgPendingUsers(orgSlug)],
         onSuccess(data) {
-            queryClient.invalidateQueries({ queryKey: ['pendingUsers', orgSlug] })
             if (data?.alreadyInvited) {
                 showToast({
                     category: 'success',
@@ -65,13 +65,9 @@ const InviteForm: FC<{ orgSlug: string; onInvited: () => void }> = ({ orgSlug, o
                 }),
             )}
             emailProps={studyProposalForm.getInputProps('email')}
-            emailError={studyProposalForm.errors.email && <InputError error={studyProposalForm.errors.email} />}
             // With type 'checkbox' Mantine returns `checked` instead of `value`, which
             // Radio.Group ignores, so the group stops following form state (OTTER-647).
             permissionProps={studyProposalForm.getInputProps('permission')}
-            permissionError={
-                studyProposalForm.errors.permission && <InputError error={studyProposalForm.errors.permission} />
-            }
             isSubmitting={isInviting}
             isSubmitDisabled={!studyProposalForm.isValid() || !isLoaded}
         />

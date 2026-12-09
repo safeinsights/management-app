@@ -34,10 +34,10 @@ test('Reviewer shares feedback only and the researcher reads it', async ({ brows
         await viewStudyDetails(page, studyTitle)
 
         await expect(page.getByRole('heading', { level: 2, name: 'Verify outputs' })).toBeVisible()
-        await expect(page.getByText(/Feedback on outputs available/)).toBeVisible()
+        await expect(page.getByText(/Feedback available/)).toBeVisible()
         await expect(page.getByText(feedback)).toBeVisible()
-        await expect(page.getByRole('textbox', { name: 'Security key' })).toHaveCount(0)
-        await expect(page.getByTestId('outputs-files-section')).toHaveCount(0)
+        await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toHaveCount(0)
+        await expect(page.getByText('No output files were shared for this code run.')).toBeVisible()
         await expect(page.getByTestId('cta-edit-code')).toBeVisible()
 
         // Reading the decision records RESULTS-VIEWED (OTTER-698) through a fire-on-mount action the

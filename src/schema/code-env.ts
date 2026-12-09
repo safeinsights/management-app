@@ -1,7 +1,4 @@
 import { z } from 'zod'
-import { DATA_SOURCE_TYPES, type DataSourceType } from '@/lib/types'
-
-const dataSourceTypeKeys = Object.keys(DATA_SOURCE_TYPES) as [DataSourceType, ...DataSourceType[]]
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
 const MAX_FILE_SIZE_STR = '10MB'
@@ -24,11 +21,10 @@ const codeEnvSettingsSchema = z.object({
         }, 'Environment variable names must be unique'),
 })
 
-const pathnameRegex = /^[A-Za-z0-9_\-./]+$/
-
 export const identifierRegex = /^[a-z0-9_]+$/
 
 // Docker image reference per the OCI distribution spec: [HOST[:PORT]/]PATH[:TAG|@DIGEST]
+// The digest stays optional on purpose; see docs/container-image-pinning.md.
 const dnsLabel = String.raw`[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?`
 const domain = String.raw`(?:${dnsLabel}(?:\.${dnsLabel})*(?::[0-9]+)?\/)`
 const pathComponent = String.raw`[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*`
@@ -37,9 +33,19 @@ const digest = String.raw`@[a-z0-9]+(?:[+._-][a-z0-9]+)*:[a-fA-F0-9]{32,}`
 
 const dockerImageRefRegex = new RegExp(`^${domain}?${pathComponent}(?:/${pathComponent})*(?:${tag})?(?:${digest})?$`)
 
+const imageRefSchemeRegex = /^[a-z][a-z0-9+.-]*:\/\//i
+
+// Rows saved before the schema rejected a scheme still carry one, so the Coder parameter is normalised too.
+export const normalizeImageRef = (value: string) => value.trim().replace(imageRefSchemeRegex, '')
+
 export const dockerImageRefSchema = z
     .string()
+    .trim()
     .nonempty('Image reference is required')
+    .refine((val) => !imageRefSchemeRegex.test(val), {
+        error: 'Remove the http:// or https:// prefix. Enter only the image reference, e.g. harbor.safeinsights.org/org/image:tag',
+        abort: true,
+    })
     .regex(dockerImageRefRegex, 'Must be a valid Docker image reference (e.g., registry.example.com/org/image:tag)')
 
 const fileWithSizeRefine = (file: File) => file && file.size > 0 && file.size < MAX_FILE_SIZE
@@ -57,12 +63,6 @@ const codeEnvFieldsSchema = z.object({
     url: dockerImageRefSchema,
     isTesting: z.boolean().default(false),
     settings: codeEnvSettingsSchema.default({ environment: [] }),
-    sampleDataPath: z
-        .string()
-        .max(250)
-        .refine((val) => val === '' || pathnameRegex.test(val), 'Must be a valid file path (e.g. data/sample.csv)')
-        .optional(),
-    dataSourceType: z.enum(dataSourceTypeKeys).nullable().optional(),
     dataSourceIds: z.array(z.uuid()).default([]),
     existingStarterCodeFileNames: z.array(z.string()).default([]),
 })
@@ -93,7 +93,6 @@ export const createOrgCodeEnvSchema = codeEnvFieldsSchema.extend({
         .refine((files) => files.every(fileWithSizeRefine), {
             error: `Each starter code file must be non-empty and less than ${MAX_FILE_SIZE_STR}`,
         }),
-    sampleDataUploaded: z.boolean().optional(),
 })
 
 export const editOrgCodeEnvSchema = codeEnvFieldsSchema.extend({
@@ -103,7 +102,6 @@ export const editOrgCodeEnvSchema = codeEnvFieldsSchema.extend({
             error: `Each starter code file must be less than ${MAX_FILE_SIZE_STR}`,
         })
         .optional(),
-    sampleDataUploaded: z.boolean().optional(),
 })
 
 const rejectDuplicateEnvVarName = (
@@ -114,7 +112,7 @@ const rejectDuplicateEnvVarName = (
         const isDuplicate = data.settings.environment.some((v) => v.name === data.newEnvKey)
         if (isDuplicate) {
             ctx.addIssue({
-                code: z.ZodIssueCode.custom,
+                code: 'custom',
                 message: 'Variable name already exists',
                 path: ['newEnvKey'],
             })
@@ -149,7 +147,7 @@ const requireCommandLineForEachExtension = (
 
     if (missingExts.length > 0) {
         ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             message: `Missing command line for extension(s): .${missingExts.join(', .')}`,
             path: ['starterCodes'],
         })

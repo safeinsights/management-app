@@ -1,8 +1,9 @@
 import { expect, test, withRole } from './e2e.helpers'
 import { seedApprovedWithPublishedStudyAgreement } from './e2e.seed'
-import { REVIEWER_DASHBOARD, openStudy } from './flows/dashboard.flows'
+import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, openStudy } from './flows/dashboard.flows'
 
 // Study-scoped, unlike the global Terms of Service, so this spec publishes its own at runtime against
+// a uniquely-titled study and needs no dedicated role.
 
 test('a study with an unacknowledged Study Agreement is blocked until it is acknowledged', async ({
     browser,
@@ -25,7 +26,7 @@ test('a study with an unacknowledged Study Agreement is blocked until it is ackn
 
         // Declining has to lead somewhere: the modal covers the nav.
         await modal.getByRole('button', { name: 'Cancel' }).click()
-        await page.waitForURL(/\/dashboard/)
+        await page.waitForURL(RESEARCHER_DASHBOARD)
         // The dashboard has to finish arriving: Firefox aborts a goto issued while this navigation is in flight.
         await expect(page.getByRole('row').filter({ hasText: studyTitle })).toBeVisible()
 
@@ -66,6 +67,13 @@ test('the Data Partner is gated by the same agreement, independently of the Rese
         await openStudy(page, studyTitle, REVIEWER_DASHBOARD)
 
         const modal = page.getByRole('dialog').filter({ hasText: 'Study Agreement' })
+        await expect(modal).toBeVisible()
+
+        // Cancel returns each party to its own org's dashboard, not the lab's.
+        await modal.getByRole('button', { name: 'Cancel' }).click()
+        await page.waitForURL(REVIEWER_DASHBOARD)
+
+        await openStudy(page, studyTitle, REVIEWER_DASHBOARD)
         await expect(modal).toBeVisible()
 
         const continueButton = modal.getByRole('button', { name: 'Continue' })

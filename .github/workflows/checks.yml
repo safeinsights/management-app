@@ -49,10 +49,14 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            # OTTER-682 (RISK-139): runs before pnpm install and covers every tracked file, which ESLint's
+            # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
+            - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: 22
+                  node-version: 24
+                  check-latest: true
                   cache: 'pnpm'
             - name: pnpm install
               run: pnpm install --frozen-lockfile
@@ -65,15 +69,6 @@ jobs:
             - name: Build Ladle
               run: pnpm run ladle:build
 
-    # SECURITY (OTTER-545): SONAR_TOKEN grants write access to SonarCloud and is
-    # exposed to PR-controlled code. This job is safe ONLY because it does not run
-    # `pnpm install`, build scripts, or any other PR-supplied code before the Sonar step.
-    # Do NOT:
-    #   - add `pnpm install` / build / test steps to this job
-    #   - move SONAR_TOKEN to a job-level or workflow-level `env`
-    #   - reorder steps so PR code executes before the SonarQube scan
-    # If you need to run PR code alongside Sonar, split it into a separate job
-    # that does not have access to SONAR_TOKEN.
     infosec:
         timeout-minutes: 5
         runs-on: ubuntu-latest
@@ -84,8 +79,8 @@ jobs:
               with:
                   persist-credentials: false
             # Trivy downloads its binary (via setup-trivy) and vulnerability DB on
-            # every run, so it flakes the same way the SonarQube scanner did when
-            # those fetches hit a transient upstream outage. trivy-action enables
+            # every run, so it flakes when those fetches hit a transient upstream
+            # outage. trivy-action enables
             # its built-in actions/cache by default; we make that cache effective by
             # (1) pinning the binary `version` so the cache key is stable across runs
             # instead of drifting, and (2) pointing both scan steps at one shared
@@ -110,30 +105,15 @@ jobs:
                   trivyignores: '.trivyignore.yaml'
                   version: v0.70.0
                   cache-dir: ${{ github.workspace }}/.cache/trivy
-            # Cache the SonarScanner CLI and analysis cache (downloaded into
-            # SONAR_USER_HOME by the scan step below). This makes the job resilient
-            # to intermittent failures fetching the scanner from
-            # binaries.sonarsource.com: on a cache hit the binary is reused instead
-            # of re-downloaded. Keyed on the scanner version pin so a bump busts it.
-            - name: Cache SonarQube scanner
-              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: ${{ github.workspace }}/.sonar
-                  key: ${{ runner.os }}-sonar-7006c4492b2e0ee0f816d36501671557c97f5995
-                  restore-keys: |
-                      ${{ runner.os }}-sonar-
-            - name: Run SonarQube SAST Scan
-              # Dependabot-triggered runs get no repository secrets, so the scan would
-              # fail on an empty SONAR_HOST_URL. A dependency bump has no new source to
-              # scan; Trivy above still covers the bumped packages.
-              if: github.actor != 'dependabot[bot]'
-              # SONAR_TOKEN is scoped to this single step (not the job env) so that
-              # any future steps added above cannot accidentally read it. Keep it here.
-              uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
-              env:
-                  SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-                  SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
-                  SONAR_USER_HOME: ${{ github.workspace }}/.sonar
+
+    # SAST with Semgrep CE from ci-workflows; findings at ERROR fail the job. It needs no account
+    # and no secret, so it also runs on fork and Dependabot PRs. `pull-requests: write` is only for
+    # the report comment.
+    semgrep:
+        permissions:
+            contents: read
+            pull-requests: write
+        uses: safeinsights/ci-workflows/.github/workflows/semgrep.yaml@87197a57e8392df856071b7fa2d99b3d053e1613 # v4.2.0
 
     # Unit tests run in their own job (parallel with e2e) AND are sharded across runners
     # via vitest --shard so the suite's wall-clock is ~total/N instead of total. Each shard
@@ -182,10 +162,11 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: 22
+                  node-version: 24
+                  check-latest: true
                   cache: 'pnpm'
             - name: Start SeaweedFS
               run: ./bin/ci-seaweedfs
@@ -268,10 +249,11 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: 22
+                  node-version: 24
+                  check-latest: true
                   cache: 'pnpm'
             # Compute the cache key prefix (and previous-month variant) as step outputs, so the
             # exact `key` and the restore-keys tiers below stay in sync. Logic lives in the script;
@@ -341,6 +323,15 @@ jobs:
               run: pnpm exec playwright install-deps chromium firefox webkit
             - name: pnpm run test:e2e
               run: pnpm run test:e2e
+            # OTTER-683: the axe results are the RISK-157 evidence, so keep them on passing runs too.
+            - name: upload accessibility results
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: a11y-results
+                  path: test-results/e2e/**/axe-*.json
+                  retention-days: 30
+                  if-no-files-found: warn
             - name: upload e2e coverage
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
@@ -387,10 +378,11 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
-                  node-version: 22
+                  node-version: 24
+                  check-latest: true
                   cache: 'pnpm'
             - name: pnpm install
               run: pnpm install --frozen-lockfile

@@ -4,13 +4,14 @@ import { useQuery, type FC } from '@/common'
 import { AppModal } from '@/components/modals/app-modal'
 import type { ActionSuccessType } from '@/lib/types'
 import type { LegalDocumentType } from '@/database/types'
-import { legalDocumentFormats, legalDocumentQueryKeys, legalDocumentTypeLabels } from '@/schema/legal-document'
+import { legalDocumentFormats, legalDocumentTypeLabels } from '@/schema/legal-document'
 import { fetchLegalDocumentVersionsAction } from '@/server/actions/legal-document.actions'
 import { Anchor, Stack } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { DataTable, type DataTableColumn } from 'mantine-datatable'
-import { formatInstant, formatDayString } from '@/lib/dates'
+import { EMPTY_CELL, formatDayString, formatInstantAsUtcDay } from '@/lib/dates'
 import { PreviewDocument } from './preview-document'
+import { queryKeys } from '@/lib/query-keys'
 
 type Scope = { type: LegalDocumentType; orgId?: string; studyId?: string }
 
@@ -65,15 +66,15 @@ const SIGNED_ON_COLUMN: DataTableColumn<Version> = {
 const columnsFor = (scope: Scope): DataTableColumn<Version>[] => [
     { accessor: 'versionNumber', title: 'Version' },
     ...(hasSignatory(scope) ? [SIGNED_ON_COLUMN] : []),
-    { accessor: 'publishedAt', title: 'Published on', render: (version) => formatInstant(version.publishedAt) },
-    { accessor: 'publishedByName', title: 'Published by', render: (version) => version.publishedByName ?? '—' },
+    { accessor: 'publishedAt', title: 'Published on', render: (version) => formatInstantAsUtcDay(version.publishedAt) },
+    { accessor: 'publishedByName', title: 'Published by', render: (version) => version.publishedByName ?? EMPTY_CELL },
     documentColumnFor(scope.type),
 ]
 
 // Fetched on open so a page of agreements does not pull every version and sign every URL up front.
 const useVersionHistory = ({ scope, isOpen }: { scope: Scope; isOpen: boolean }) =>
     useQuery({
-        queryKey: legalDocumentQueryKeys.versions(scope),
+        queryKey: queryKeys.legal.versions(scope),
         queryFn: () => fetchLegalDocumentVersionsAction(scope),
         enabled: isOpen,
     })

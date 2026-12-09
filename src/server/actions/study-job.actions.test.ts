@@ -1,11 +1,17 @@
-import { describe, expect, test, vi, type Mock } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { SendMessageCommand } from '@aws-sdk/client-sqs'
 import type { StudyJobStatus } from '@/database/types'
 import {
     actionResult,
     db,
+    insertTestJob,
+    insertTestJobStatus,
+    insertTestJobStatuses,
     insertTestOrg,
+    insertTestLaterJob,
     insertTestStudyJobData,
     insertTestUser,
+    isUnreadOnOrgDashboard,
     mockClerkSession,
     mockDualRoleSessionWithTestData,
     mockSessionWithTestData,
@@ -13,7 +19,11 @@ import {
     flushDeferred,
     postHogCaptures,
     setTestStudyStatus,
+    stampStudyOpened,
+    studyOpenedAt,
+    captureStudyEvents,
 } from '@/tests/unit.helpers'
+import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { OUTPUTS_FEEDBACK_MAX_CHARACTERS } from '@/lib/outputs-review'
 import {
@@ -25,9 +35,8 @@ import {
     regenerateStudyReviewAction,
     submitOutputsDecisionAction,
 } from './study-job.actions'
-import { codeSubmissionVersion } from '@/server/db/queries'
+import { jobRound } from '@/server/db/queries'
 import { sendLabCodeErroredEmail, sendLabOutputsNeedReviewEmail } from '@/server/mailer'
-import { onStudyReviewRequested } from '@/server/events'
 import { fetchStudiesForOrgAction } from './study-dashboard.actions'
 import { dashboardRawStateFromRow } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
@@ -42,12 +51,6 @@ vi.mock('@/server/storage', () => ({
 vi.mock('@/server/mailer', () => ({
     sendLabOutputsNeedReviewEmail: vi.fn(),
     sendLabCodeErroredEmail: vi.fn(),
-}))
-
-// Spy on the generation trigger only; the study submission actions depend on the rest of the module.
-vi.mock('@/server/events', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/events')>()),
-    onStudyReviewRequested: vi.fn(),
 }))
 
 async function setupResultApprovalFixture({ jobStatus = 'RUN-COMPLETE' as StudyJobStatus } = {}) {
@@ -120,6 +123,36 @@ describe('Study Job Actions', () => {
         expect(result[0].recipientKeys).toEqual({})
     })
 
+    // OTTER-882: the code run card decrypts the latest run alone; earlier runs belong to the history.
+    test('fetchEncryptedJobFilesAction returns only the requested run when the study has earlier runs', async () => {
+        const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job: earlierJob } = await insertTestStudyJobData({ org, jobStatus: 'RUN-COMPLETE' })
+        await db
+            .insertInto('studyJobFile')
+            .values({
+                path: 'earlier/encrypted-results.zip',
+                name: 'encrypted-results.zip',
+                studyJobId: earlierJob.id,
+                fileType: 'ENCRYPTED-RESULT',
+            })
+            .execute()
+        const latestJob = await insertTestLaterJob(study.id, ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE'])
+        const latestFile = await db
+            .insertInto('studyJobFile')
+            .values({
+                path: 'latest/encrypted-results.zip',
+                name: 'encrypted-results.zip',
+                studyJobId: latestJob.id,
+                fileType: 'ENCRYPTED-RESULT',
+            })
+            .returning('id')
+            .executeTakeFirstOrThrow()
+
+        const result = actionResult(await fetchEncryptedJobFilesAction({ jobId: latestJob.id, type: 'reviewer' }))
+
+        expect(result.map((file) => file.studyJobFileId)).toEqual([latestFile.id])
+    })
+
     test('fetchEncryptedJobFilesAction returns researcher keys for shared files', async () => {
         const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
         const { job } = await insertTestStudyJobData({ org })
@@ -177,6 +210,130 @@ describe('Study Job Actions', () => {
 
         const result = actionResult(await fetchEncryptedJobFilesAction({ jobId: job.id, type: 'researcher' }))
         expect(result).toHaveLength(0)
+    })
+
+    // A run shared before the researcher replaced their key is wrapped for the old key only.
+    describe('fetchEncryptedJobFilesAction with an earlier key fingerprint', () => {
+        const insertEncryptedFile = (jobId: string) =>
+            db
+                .insertInto('studyJobFile')
+                .values({
+                    path: `results/${jobId}/encrypted-results.zip`,
+                    name: 'encrypted-results.zip',
+                    studyJobId: jobId,
+                    fileType: 'ENCRYPTED-RESULT',
+                })
+                .returning('id')
+                .executeTakeFirstOrThrow()
+
+        const wrapFor = (studyJobFileId: string, fingerprint: string, crypt: string) =>
+            db
+                .insertInto('studyJobFileRecipientKey')
+                .values({ studyJobFileId, filePath: 'results.csv', fingerprint, crypt })
+                .executeTakeFirstOrThrow()
+
+        const setup = async ({ withCurrentKey = true } = {}) => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            const { job, study } = await insertTestStudyJobData({ org })
+            if (withCurrentKey) {
+                await db
+                    .insertInto('userPublicKey')
+                    .values({ userId: user.id, publicKey: Buffer.from('current'), fingerprint: 'currentFingerprint' })
+                    .executeTakeFirstOrThrow()
+            }
+            const file = await insertEncryptedFile(job.id)
+            await wrapFor(file.id, 'oldFingerprint', 'wrapped-for-old-key')
+            await wrapFor(file.id, 'currentFingerprint', 'wrapped-for-current-key')
+            return { job, study }
+        }
+
+        test('returns only the wraps for the named fingerprint', async () => {
+            const { job } = await setup()
+
+            const result = actionResult(
+                await fetchEncryptedJobFilesAction({
+                    jobId: job.id,
+                    type: 'researcher',
+                    fingerprint: 'oldFingerprint',
+                }),
+            )
+
+            expect(result).toHaveLength(1)
+            expect(result[0].recipientKeys).toEqual({ 'results.csv': 'wrapped-for-old-key' })
+        })
+
+        test('returns the current key wraps when no fingerprint is named', async () => {
+            const { job } = await setup()
+
+            const result = actionResult(await fetchEncryptedJobFilesAction({ jobId: job.id, type: 'researcher' }))
+
+            expect(result[0].recipientKeys).toEqual({ 'results.csv': 'wrapped-for-current-key' })
+        })
+
+        test('ignores the fingerprint for a reviewer, who decrypts from the manifest', async () => {
+            const { job } = await setup()
+
+            const result = actionResult(
+                await fetchEncryptedJobFilesAction({ jobId: job.id, type: 'reviewer', fingerprint: 'oldFingerprint' }),
+            )
+
+            expect(result).toHaveLength(1)
+            expect(result[0].recipientKeys).toEqual({})
+        })
+
+        test('returns nothing for a fingerprint with no wraps on this job', async () => {
+            const { job } = await setup()
+
+            const result = actionResult(
+                await fetchEncryptedJobFilesAction({ jobId: job.id, type: 'researcher', fingerprint: 'unknown' }),
+            )
+
+            expect(result).toEqual([])
+        })
+
+        test("never returns the same fingerprint's wraps from another job", async () => {
+            const { job, study } = await setup()
+            const otherJob = await insertTestJob(study.id)
+            const otherFile = await insertEncryptedFile(otherJob.id)
+            await wrapFor(otherFile.id, 'oldFingerprint', 'wrapped-on-another-job')
+
+            const result = actionResult(
+                await fetchEncryptedJobFilesAction({
+                    jobId: job.id,
+                    type: 'researcher',
+                    fingerprint: 'oldFingerprint',
+                }),
+            )
+
+            expect(result.map((file) => file.recipientKeys)).toEqual([{ 'results.csv': 'wrapped-for-old-key' }])
+        })
+
+        test('refuses a user who cannot view the job, even with a valid fingerprint', async () => {
+            const { job } = await setup()
+            await mockSessionWithTestData({ orgType: 'lab' })
+
+            const result = await fetchEncryptedJobFilesAction({
+                jobId: job.id,
+                type: 'researcher',
+                fingerprint: 'oldFingerprint',
+            })
+
+            expect(result).toEqual({ error: expect.anything() })
+        })
+
+        test('returns the wraps to a researcher with no current key who names an earlier one', async () => {
+            const { job } = await setup({ withCurrentKey: false })
+
+            const result = actionResult(
+                await fetchEncryptedJobFilesAction({
+                    jobId: job.id,
+                    type: 'researcher',
+                    fingerprint: 'oldFingerprint',
+                }),
+            )
+
+            expect(result[0].recipientKeys).toEqual({ 'results.csv': 'wrapped-for-old-key' })
+        })
     })
 
     describe('dual-role and stale org claims', () => {
@@ -322,19 +479,102 @@ describe('Study Job Actions', () => {
                 orgType: 'lab',
             })
 
+        const withholdOutputs = async ({ enclave, job }: Fixture) =>
+            actionResult(
+                await submitOutputsDecisionAction({
+                    orgSlug: enclave.slug,
+                    studyJobId: job.id,
+                    decision: 'share-feedback-only',
+                    feedback: 'Outputs withheld.',
+                    sharedFiles: [],
+                }),
+            )
+
         // Sequentially, which is the guard the action actually provides; see the race documented on
         // the insert for what two overlapping visits do.
-        test('records the lab view of a released decision once, on the decided job', async () => {
+        test('records the lab decrypting shared outputs once, on the decided job', async () => {
+            const fixture = await setupResultApprovalFixture()
+            await approve(fixture)
+            signInAsResearcher(fixture)
+
+            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
+            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
+
+            expect(await viewedRows(fixture.job.id)).toEqual([
+                { status: 'RESULTS-VIEWED', userId: fixture.researcher.id },
+            ])
+        })
+
+        test('the decision publishes one outputs event; the first decrypted visit publishes job-status', async () => {
+            const fixture = await setupResultApprovalFixture()
+            const events = captureStudyEvents()
+            await approve(fixture)
+            signInAsResearcher(fixture)
+            actionResult(
+                await markOutputsDecisionViewedAction({
+                    studyId: fixture.study.id,
+                    decrypted: true,
+                    originTabId: 'tab-1',
+                }),
+            )
+
+            expect(events.events).toEqual([
+                expect.objectContaining({
+                    studyId: fixture.study.id,
+                    jobId: fixture.job.id,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: expect.stringMatching(/.+/) },
+                }),
+                { studyId: fixture.study.id, jobId: fixture.job.id, change: 'job-status', originTabId: 'tab-1' },
+            ])
+        })
+
+        test('does not count a visit to shared outputs that are still encrypted', async () => {
             const fixture = await setupResultApprovalFixture()
             await approve(fixture)
             signInAsResearcher(fixture)
 
             actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id }))
+
+            expect(await viewedRows(fixture.job.id)).toHaveLength(0)
+        })
+
+        test('counts a visit to feedback-only, where there is nothing to decrypt', async () => {
+            const fixture = await setupResultApprovalFixture()
+            await withholdOutputs(fixture)
+            signInAsResearcher(fixture)
+
             actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id }))
 
-            expect(await viewedRows(fixture.job.id)).toEqual([
-                { status: 'RESULTS-VIEWED', userId: fixture.researcher.id },
-            ])
+            expect(await viewedRows(fixture.job.id)).toHaveLength(1)
+        })
+
+        test.each([
+            ['shared outputs', approve],
+            ['feedback only', withholdOutputs],
+        ])('never marks an errored run reviewed: %s', async (_, decide) => {
+            const fixture = await setupResultApprovalFixture({ jobStatus: 'JOB-ERRORED' })
+            await decide(fixture)
+            signInAsResearcher(fixture)
+
+            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
+
+            expect(await viewedRows(fixture.job.id)).toHaveLength(0)
+        })
+
+        // OTTER-937: viewing moves the researcher's badge, so the view itself must count as the visit.
+        test('leaves the study read for the researcher who viewed it, not for a co-author', async () => {
+            const fixture = await setupResultApprovalFixture()
+            await approve(fixture)
+            const { user: coAuthor } = await insertTestUser({ org: fixture.lab })
+            const earlier = new Date(Date.now() - 60 * 60 * 1000)
+            await stampStudyOpened(fixture.study.id, [fixture.researcher.id, coAuthor.id], earlier)
+            signInAsResearcher(fixture)
+
+            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
+
+            expect(await isUnreadOnOrgDashboard(fixture.lab.slug, fixture.study.id, 'researcher')).toBe(false)
+            expect(await studyOpenedAt(fixture.study.id, coAuthor.id)).toEqual(earlier)
         })
 
         test('writes nothing while the reviewer has not decided', async () => {
@@ -352,7 +592,7 @@ describe('Study Job Actions', () => {
             const fixture = await setupResultApprovalFixture()
             await approve(fixture)
 
-            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id }))
+            actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
 
             expect(await viewedRows(fixture.job.id)).toHaveLength(0)
         })
@@ -370,12 +610,37 @@ describe('Study Job Actions', () => {
                 .where('reviewKind', '=', 'RESULTS')
                 .executeTakeFirst()
 
+        // OTTER-937: no leave stamp follows a reload, so the decision itself must count as the visit.
+        test.each(['share-outputs', 'share-feedback-only'] as const)(
+            '%s leaves the study read for the deciding reviewer, not for another reviewer',
+            async (decision) => {
+                const { enclave, job, reviewer, sharedFiles, study } = await setupResultApprovalFixture()
+                const { user: otherReviewer } = await insertTestUser({ org: enclave })
+                const earlier = new Date(Date.now() - 60 * 60 * 1000)
+                await stampStudyOpened(study.id, [reviewer.id, otherReviewer.id], earlier)
+
+                actionResult(
+                    await submitOutputsDecisionAction({
+                        orgSlug: enclave.slug,
+                        studyJobId: job.id,
+                        decision,
+                        feedback: 'The outputs look clean and contain no PII.',
+                        sharedFiles: decision === 'share-outputs' ? sharedFiles : [],
+                    }),
+                )
+
+                expect(await isUnreadOnOrgDashboard(enclave.slug, study.id, 'reviewer')).toBe(false)
+                expect(await studyOpenedAt(study.id, otherReviewer.id)).toEqual(earlier)
+            },
+        )
+
         // The name reaches the other reviewers' tabs, so it has to come from the server rather
         // than from the submitting client (OTTER-726).
         test('names the reviewer who decided', async () => {
             const { enclave, job, sharedFiles, reviewer } = await setupResultApprovalFixture()
+            const events = captureStudyEvents()
 
-            const result = actionResult(
+            actionResult(
                 await submitOutputsDecisionAction({
                     orgSlug: enclave.slug,
                     studyJobId: job.id,
@@ -385,7 +650,13 @@ describe('Study Job Actions', () => {
                 }),
             )
 
-            expect(result.submitterFullName).toBe(reviewer.fullName)
+            expect(events.events).toEqual([
+                expect.objectContaining({
+                    jobId: job.id,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: reviewer.fullName },
+                }),
+            ])
         })
 
         test('sharing the outputs approves the files, records the keys and stores the feedback', async () => {
@@ -559,15 +830,15 @@ describe('Study Job Actions', () => {
         // outputs decision showed "Reviewer feedback (v2.0)" after one code resubmit.
         test('the first outputs decision is round 1 however far the code rounds have climbed', async () => {
             const { enclave, job, study } = await setupResultApprovalFixture()
-            await db
-                .insertInto('jobStatusChange')
-                .values([
-                    { studyJobId: job.id, status: 'CODE-CHANGES-REQUESTED' },
-                    { studyJobId: job.id, status: 'CODE-SUBMITTED' },
-                    { studyJobId: job.id, status: 'CODE-APPROVED' },
-                ])
-                .execute()
-            expect(await codeSubmissionVersion(study.id, db)).toBe(2)
+            // The run completes after the resubmitted code is approved, so the job is ready for a decision.
+            await insertTestJobStatuses(job.id, [
+                'CODE-SUBMITTED',
+                'CODE-CHANGES-REQUESTED',
+                'CODE-SUBMITTED',
+                'CODE-APPROVED',
+                'RUN-COMPLETE',
+            ])
+            expect(await jobRound(job.id, db)).toBe(2)
 
             actionResult(
                 await submitOutputsDecisionAction({
@@ -594,19 +865,8 @@ describe('Study Job Actions', () => {
                 }),
             )
 
-            const secondJob = await db
-                .insertInto('studyJob')
-                .values({ studyId: study.id })
-                .returning('id')
-                .executeTakeFirstOrThrow()
-            await db
-                .insertInto('jobStatusChange')
-                .values([
-                    { studyJobId: secondJob.id, status: 'CODE-SUBMITTED' },
-                    { studyJobId: secondJob.id, status: 'CODE-APPROVED' },
-                    { studyJobId: secondJob.id, status: 'RUN-COMPLETE' },
-                ])
-                .execute()
+            const secondJob = await insertTestJob(study.id)
+            await insertTestJobStatuses(secondJob.id, ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE'])
 
             actionResult(
                 await submitOutputsDecisionAction({
@@ -866,13 +1126,7 @@ describe('Study Job Actions', () => {
         // Submitted, changes requested, submitted again: the job now carries round 2's code, with
         // round 1's summary still beside it.
         const resubmit = async (studyJobId: string) =>
-            await db
-                .insertInto('jobStatusChange')
-                .values([
-                    { studyJobId, status: 'CODE-CHANGES-REQUESTED' },
-                    { studyJobId, status: 'CODE-SUBMITTED' },
-                ])
-                .execute()
+            await insertTestJobStatuses(studyJobId, ['CODE-CHANGES-REQUESTED', 'CODE-SUBMITTED'])
 
         test('returns the scan alongside the review', async () => {
             const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
@@ -882,7 +1136,7 @@ describe('Study Job Actions', () => {
             const analysis = actionResult(await getJobAnalysisAction({ studyJobId: job.id }))
 
             expect(analysis.review?.report?.codeExplanation).toBe('Summary of this round')
-            expect(analysis.scan).toEqual({ semgrep: null, details: null, logFile: null })
+            expect(analysis.scan).toEqual({ semgrep: null, details: null, logFile: null, rulesetVersion: null })
         })
 
         // A change-requested resubmit reuses the job, so the previous round's row is still there
@@ -928,6 +1182,15 @@ describe('Study Job Actions', () => {
     })
 
     describe('regenerateStudyReviewAction', () => {
+        // With a queue configured, generation is requested rather than run in-process against the model.
+        let queue: ReturnType<typeof stubJobQueue>
+        const enqueuedJobs = () =>
+            queue.commandCalls(SendMessageCommand).map((call) => JSON.parse(call.args[0].input.MessageBody!))
+
+        beforeEach(() => {
+            queue = stubJobQueue()
+        })
+
         test('clears a failed review row and re-fires generation', async () => {
             const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
             const { job } = await insertTestStudyJobData({ org, jobStatus: 'CODE-SUBMITTED' })
@@ -944,7 +1207,7 @@ describe('Study Job Actions', () => {
                 .where('studyJobId', '=', job.id)
                 .executeTakeFirst()
             expect(remaining).toBeUndefined()
-            expect(onStudyReviewRequested as unknown as Mock).toHaveBeenCalledWith({ studyJobId: job.id, round: 1 })
+            expect(enqueuedJobs()).toEqual([{ job: 'study-review', payload: { studyJobId: job.id, round: 1 } }])
         })
 
         // An earlier round's failure is that round's own history, so regenerating this round must
@@ -952,13 +1215,8 @@ describe('Study Job Actions', () => {
         test('clears only the current round and re-fires generation for it', async () => {
             const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
             const { job } = await insertTestStudyJobData({ org, jobStatus: 'CODE-SUBMITTED' })
-            await db
-                .insertInto('jobStatusChange')
-                .values([
-                    { studyJobId: job.id, status: 'CODE-CHANGES-REQUESTED', createdAt: new Date(Date.now() + 1000) },
-                    { studyJobId: job.id, status: 'CODE-SUBMITTED', createdAt: new Date(Date.now() + 2000) },
-                ])
-                .execute()
+            await insertTestJobStatus(job.id, 'CODE-CHANGES-REQUESTED', { at: new Date(Date.now() + 1000) })
+            await insertTestJobStatus(job.id, 'CODE-SUBMITTED', { at: new Date(Date.now() + 2000) })
             await db
                 .insertInto('studyReview')
                 .values([
@@ -975,7 +1233,7 @@ describe('Study Job Actions', () => {
                 .where('studyJobId', '=', job.id)
                 .execute()
             expect(remaining.map((row) => row.round)).toEqual([1])
-            expect(onStudyReviewRequested as unknown as Mock).toHaveBeenCalledWith({ studyJobId: job.id, round: 2 })
+            expect(enqueuedJobs()).toEqual([{ job: 'study-review', payload: { studyJobId: job.id, round: 2 } }])
         })
 
         test('leaves a successful review row untouched and starts nothing', async () => {
@@ -995,7 +1253,7 @@ describe('Study Job Actions', () => {
                 .where('studyJobId', '=', job.id)
                 .executeTakeFirst()
             expect(remaining).toBeDefined()
-            expect(onStudyReviewRequested as unknown as Mock).not.toHaveBeenCalled()
+            expect(enqueuedJobs()).toEqual([])
         })
 
         // Retry used to start a run whatever was happening, which is how one reviewer could pay
@@ -1012,7 +1270,7 @@ describe('Study Job Actions', () => {
             const result = actionResult(await regenerateStudyReviewAction({ studyJobId: job.id }))
 
             expect(result.status).toBe('in-progress')
-            expect(onStudyReviewRequested as unknown as Mock).not.toHaveBeenCalled()
+            expect(enqueuedJobs()).toEqual([])
             const remaining = await db
                 .selectFrom('studyReview')
                 .select('summaryStartedAt')
@@ -1036,7 +1294,7 @@ describe('Study Job Actions', () => {
             const result = actionResult(await regenerateStudyReviewAction({ studyJobId: job.id }))
 
             expect(result.status).toBe('restarted')
-            expect(onStudyReviewRequested as unknown as Mock).toHaveBeenCalledWith({ studyJobId: job.id, round: 1 })
+            expect(enqueuedJobs()).toEqual([{ job: 'study-review', payload: { studyJobId: job.id, round: 1 } }])
             const remaining = await db
                 .selectFrom('studyReview')
                 .select('id')
@@ -1049,7 +1307,7 @@ describe('Study Job Actions', () => {
 
 describe('draft code files are private to the Research Lab (OTTER-596)', () => {
     const seedCodeFile = async (studyId: string) => {
-        const job = await db.insertInto('studyJob').values({ studyId }).returning('id').executeTakeFirstOrThrow()
+        const job = await insertTestJob(studyId)
         await db
             .insertInto('studyJobFile')
             .values({ studyJobId: job.id, name: 'main.r', path: `code/${studyId}/main.r`, fileType: 'MAIN-CODE' })
@@ -1109,9 +1367,14 @@ describe('job subjects carry ids only (MA-6)', () => {
 
         const denied = permissionDenied(await fetchStudyJobCodeFileAction({ studyJobId: job.id, fileName: 'main.r' }))
 
-        expect(denied).toContain(job.id)
+        expect(denied).not.toContain(job.id)
         expect(denied).not.toContain(study.title)
         expect(denied).not.toContain(path)
+
+        const warning = String(vi.mocked(logger.warn).mock.calls[0][0])
+        expect(warning).toContain(job.id)
+        expect(warning).not.toContain(study.title)
+        expect(warning).not.toContain(path)
     })
 
     test('an SI admin outside both orgs can still fetch a code file', async () => {

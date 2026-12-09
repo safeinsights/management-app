@@ -5,7 +5,7 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { visitAsRole } from './page'
+import { arriveAtMyStudies, visitAsRole } from './page'
 import { typeIntoLexical } from './lexical'
 import { REVIEWER_DASHBOARD, viewStudyDetails } from './dashboard.flows'
 
@@ -38,7 +38,7 @@ export async function reviewerApprovesProposal(page: Page, studyTitle: string) {
     // A live-approved study has no agreement yet, so the preparing notice is a second status alert.
     await expect(page.getByTestId('status-alert').filter({ hasText: 'Proposal approved' })).toBeVisible()
     await page.getByTestId('cta-back-to-my-studies').click()
-    await page.waitForURL('/dashboard')
+    await arriveAtMyStudies(page)
 }
 
 export const CODE_CRITERIA_KEYS = ['proposalAlignment', 'agreementCompliance', 'privacyProtection']
@@ -89,7 +89,7 @@ export async function reviewerApprovesCode(page: Page, studyTitle: string) {
     await page.getByTestId('cta-next-step').click()
     await expect(page.getByTestId('status-alert')).toContainText('Outputs not ready')
     await page.getByRole('link', { name: /Back to my studies/i }).click()
-    await page.waitForURL('/dashboard')
+    await arriveAtMyStudies(page)
 }
 
 // From the open code review editor: "Request revision" -> CODE-CHANGES-REQUESTED (resubmittable),

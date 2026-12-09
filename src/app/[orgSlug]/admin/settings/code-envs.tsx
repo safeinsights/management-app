@@ -1,7 +1,7 @@
 'use client'
 
 import { Stack, Text, Group, ActionIcon, Tooltip, Collapse, Grid, GridCol, Box } from '@mantine/core'
-import { useQuery, useQueryClient, useMutation } from '@/common'
+import { useQuery, useMutation } from '@/common'
 import { useParams } from 'next/navigation'
 import { useDisclosure } from '@mantine/hooks'
 import { AppModal } from '@/components/modals/app-modal'
@@ -25,27 +25,19 @@ import { reportMutationError, reportError } from '@/components/errors'
 import { showToast } from '@/components/toast-notifications'
 import { Refresher } from '@/components/refresher'
 import { LoadingMessage } from '@/components/loading'
-import { ActionSuccessType, DATA_SOURCE_TYPES, type DataSourceType } from '@/lib/types'
+import { ActionSuccessType } from '@/lib/types'
 import { QueryStateBody } from './query-state-body'
 import { CodeViewer, FileViewer } from '@/components/file-viewers'
 import { useState } from 'react'
 import { isActionError } from '@/lib/errors'
 import type { OrgCodeEnvSettings, ScanStatus } from '@/database/types'
 import { fontWeight, semanticColor } from '@/theme/tokens'
+import { queryKeys } from '@/lib/query-keys'
 
 type CodeEnv = ActionSuccessType<typeof fetchOrgCodeEnvsAction>[number]
 
 // Module-level, so a render that has no data yet does not mint a new array identity each time.
 const NO_CODE_ENVS: CodeEnv[] = []
-
-// Data source rows list their code envs, so a code env change must refresh them too.
-const useInvalidateCodeEnvs = (orgSlug: string) => {
-    const queryClient = useQueryClient()
-    return () => {
-        queryClient.invalidateQueries({ queryKey: ['orgCodeEnvs', orgSlug] })
-        queryClient.invalidateQueries({ queryKey: ['orgDataSources', orgSlug] })
-    }
-}
 
 const LABEL_SPAN = { base: 12, sm: 3 }
 const VALUE_SPAN = { base: 12, sm: 9 }
@@ -110,10 +102,6 @@ const CodeEnvDetailPanel: React.FC<{
                         {starterCodeFileNames.length === 0 && '-'}
                     </Stack>
                 </DetailRow>
-                <DetailRow label="Example Data Path">{image.sampleDataPath || '-'}</DetailRow>
-                <DetailRow label="Data Source Type">
-                    {DATA_SOURCE_TYPES[image.dataSourceType as DataSourceType] || '-'}
-                </DetailRow>
                 <DetailRow label="Data Sources">{image.dataSources?.map((ds) => ds.name).join(', ') || '-'}</DetailRow>
                 <DetailRow label="Env Vars">{envVars}</DetailRow>
                 <DetailRow label="Created At">{new Date(image.createdAt).toISOString()}</DetailRow>
@@ -163,8 +151,6 @@ const CodeEnvRow: React.FC<{
     isDefault: boolean
 }> = ({ image, canDelete, isDefault }) => {
     const { orgSlug } = useParams<{ orgSlug: string }>()
-    const queryClient = useQueryClient()
-    const invalidateCodeEnvs = useInvalidateCodeEnvs(orgSlug)
     const [editModalOpened, { open: openEditModal, close: closeEditModal }] = useDisclosure(false)
     const [codeViewerOpened, { open: openCodeViewer, close: closeCodeViewer }] = useDisclosure(false)
     const [scanResultsOpened, { open: openScanResults, close: closeScanResults }] = useDisclosure(false)
@@ -175,8 +161,8 @@ const CodeEnvRow: React.FC<{
 
     const deleteMutation = useMutation({
         mutationFn: deleteOrgCodeEnvAction,
+        invalidates: () => queryKeys.codeEnvDependents(orgSlug),
         onSuccess: () => {
-            invalidateCodeEnvs()
             showToast({ category: 'success', title: 'Success', message: 'Code environment was deleted successfully' })
         },
         onError: reportMutationError('Failed to delete code environment'),
@@ -189,14 +175,9 @@ const CodeEnvRow: React.FC<{
         isError: isHistoryError,
     } = useCodeEnvHistory(orgSlug, image.id, historyOpened)
 
-    const handleEditComplete = () => {
-        closeEditModal()
-        invalidateCodeEnvs()
-        queryClient.invalidateQueries({ queryKey: ['codeEnvHistory', orgSlug, image.id] })
-    }
+    const starterCodeFileNames = (image.starterCodeFileNames ?? []) as string[]
 
     const handleViewCode = async (fileName?: string) => {
-        const starterCodeFileNames = (image.starterCodeFileNames ?? []) as string[]
         const targetFileName = fileName || starterCodeFileNames[0]
         if (!targetFileName) return
 
@@ -230,7 +211,7 @@ const CodeEnvRow: React.FC<{
                 latestScanStatus={image.latestScanStatus}
                 detailOpened={detailOpened}
                 onToggleDetail={toggleDetail}
-                onLanguageBadgeClick={() => handleViewCode()}
+                onLanguageBadgeClick={starterCodeFileNames.length ? () => handleViewCode() : undefined}
                 onScanBadgeClick={openScanResults}
                 actions={
                     <>
@@ -265,14 +246,14 @@ const CodeEnvRow: React.FC<{
                     </>
                 }
                 detail={
-                    <Collapse in={detailOpened}>
+                    <Collapse expanded={detailOpened}>
                         <CodeEnvDetailPanel image={image} onViewCode={handleViewCode} isLoadingCode={isLoadingCode} />
                     </Collapse>
                 }
             />
 
             <AppModal isOpen={editModalOpened} onClose={closeEditModal} title="Edit Code Environment" size="xl">
-                <CodeEnvForm image={image} onCompleteAction={handleEditComplete} />
+                <CodeEnvForm image={image} isLastUsable={!canDelete} onCompleteAction={closeEditModal} />
             </AppModal>
             <AppModal
                 isOpen={codeViewerOpened}
@@ -315,6 +296,7 @@ const hasPassedScan = (env: CodeEnv) => env.latestScanStatus === SCAN_PASSED_STA
 
 // OTTER-527: deleting the last non-testing or last passing env for a language would leave it
 // without a usable default image. The server action enforces the same rules.
+// The same rule locks the edit form's testing checkbox and language select.
 const canDeleteCodeEnv = (env: CodeEnv, allEnvs: CodeEnv[]): boolean => {
     if (env.isTesting) return true
     const siblings = allEnvs.filter(
@@ -355,19 +337,12 @@ const CodeEnvsTable: React.FC<{ images: CodeEnv[] }> = ({ images }) => {
 
 export const CodeEnvs: React.FC = () => {
     const { orgSlug } = useParams<{ orgSlug: string }>()
-    const invalidateCodeEnvs = useInvalidateCodeEnvs(orgSlug)
-
     const [addModalOpened, { open: openAddModal, close: closeAddModal }] = useDisclosure(false)
 
     const query = useQuery({
-        queryKey: ['orgCodeEnvs', orgSlug],
+        queryKey: queryKeys.orgCodeEnvs(orgSlug),
         queryFn: async () => await fetchOrgCodeEnvsAction({ orgSlug }),
     })
-
-    const handleFormComplete = () => {
-        closeAddModal()
-        invalidateCodeEnvs()
-    }
 
     const codeEnvs = query.data ?? NO_CODE_ENVS
     const shouldRefresh = needsRefresh(codeEnvs)
@@ -385,7 +360,7 @@ export const CodeEnvs: React.FC = () => {
             </CodeEnvsView>
 
             <AppModal isOpen={addModalOpened} onClose={closeAddModal} title="Add Code Environment" size="xl">
-                <CodeEnvForm onCompleteAction={handleFormComplete} />
+                <CodeEnvForm onCompleteAction={closeAddModal} />
             </AppModal>
         </>
     )

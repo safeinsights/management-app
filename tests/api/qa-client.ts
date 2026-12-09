@@ -46,6 +46,8 @@ export function createQaClient(request: APIRequestContext, bearer: BearerProvide
 
     return {
         invite: async (body: QaInviteBody) => request.post('/api/qa/invites', { headers: await headers(), data: body }),
+        deleteInvite: async (idOrEmail: string) =>
+            request.delete(`/api/qa/invites/${encodeURIComponent(idOrEmail)}`, { headers: await headers() }),
         patchUser: async (idOrEmail: string, body: QaUserUpdate) =>
             request.patch(`/api/qa/users/${encodeURIComponent(idOrEmail)}`, { headers: await headers(), data: body }),
         deleteUser: async (idOrEmail: string) =>

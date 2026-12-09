@@ -1,0 +1,57 @@
+import { InvokeCommand } from '@aws-sdk/client-lambda'
+import { describe, expect, it, vi } from '@/tests/unit.helpers'
+import { passingGate, RUNNER_FUNCTION, stubRunner } from '@/tests/semgrep-rules-s3.helpers'
+import { invokeGate, invokeScan, SemgrepRunnerFailed } from './runner'
+
+describe('invokeGate', () => {
+    it('invokes the runner in gate mode and returns its response', async () => {
+        const lambda = stubRunner()
+
+        expect(await invokeGate('v3', RUNNER_FUNCTION)).toEqual(passingGate('v3'))
+        expect(lambda.commandCalls(InvokeCommand)[0].args[0].input).toEqual({
+            FunctionName: RUNNER_FUNCTION,
+            Payload: JSON.stringify({ mode: 'gate', rulesetVersion: 'v3' }),
+        })
+    })
+
+    it('maps a function error', async () => {
+        stubRunner(() => ({ functionError: 'Task timed out' }))
+        await expect(invokeGate('v3', RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-failed' })
+    })
+
+    it('maps a payload that is not a gate response', async () => {
+        stubRunner(() => ({ payload: '{"mode":"scan"}' }))
+        await expect(invokeGate('v3', RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+
+    it('maps a call that hit the invoke timeout', async () => {
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
+        stubRunner(() => {
+            throw Object.assign(new Error('Request aborted'), { name: 'AbortError' })
+        })
+
+        const error = await invokeGate('v3', RUNNER_FUNCTION).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(SemgrepRunnerFailed)
+        expect(error).toMatchObject({ code: 'runner-timeout' })
+    })
+})
+
+describe('invokeScan', () => {
+    const request = { rulesetVersion: 'v3', submission: { bucket: 'b', prefix: 'p' } }
+    const scan = { mode: 'scan', rulesetVersion: 'v3', outcome: 'NO-FINDINGS', log: 'Semgrep Scan: no findings' }
+
+    it('returns the scan response of the runner', async () => {
+        const reply = { ...scan, semgrepJson: null }
+        stubRunner(() => ({ payload: JSON.stringify(reply) }))
+        expect(await invokeScan(request, RUNNER_FUNCTION)).toEqual(reply)
+    })
+
+    it.each([
+        { fault: 'no outcome', reply: { ...scan, semgrepJson: null, outcome: undefined } },
+        { fault: 'an unknown outcome', reply: { ...scan, semgrepJson: null, outcome: 'CLEAN' } },
+        { fault: 'an unknown error code', reply: { ...scan, semgrepJson: null, error: 'out of disk' } },
+    ])('refuses a scan response with $fault', async ({ reply }) => {
+        stubRunner(() => ({ payload: JSON.stringify(reply) }))
+        await expect(invokeScan(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+})

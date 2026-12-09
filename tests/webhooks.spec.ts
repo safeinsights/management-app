@@ -83,9 +83,9 @@ test(
             await viewStudyDetails(page, studyTitle)
             await expect(page.getByTestId('status-alert')).toContainText('Code errored')
 
-            await page.getByTestId('security-key-form').getByRole('textbox', { name: 'Security key' }).fill(privateKey)
-            await page.getByRole('button', { name: 'View' }).click()
-            await expect(page.getByTestId('outputs-files-section')).toContainText('packaging-error-log.txt')
+            await page.getByRole('textbox', { name: 'Security key', exact: true }).fill(privateKey)
+            await page.getByRole('button', { name: 'View files', exact: true }).click()
+            await expect(page.getByTestId('code-run-outputs')).toContainText('packaging-error-log.txt')
         })
 
         // Not disclosed to the lab before the Data Partner has looked at it.

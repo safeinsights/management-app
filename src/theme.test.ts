@@ -1,7 +1,7 @@
 import type { ButtonVariant } from '@mantine/core'
 import { DEFAULT_THEME, mergeMantineTheme, rem } from '@mantine/core'
 import { describe, expect, it } from 'vitest'
-import { actionIconVars, buttonVars, cssVariablesResolver, inputVars, theme } from './theme'
+import { actionIconVars, buttonVars, cssVariablesResolver, inputVars, modalStyles, theme } from './theme'
 import { semanticColor, semanticCssVariables, semanticShades } from './theme/tokens'
 
 // Locks the values transcribed from the SI UI Component Library Figma file. Hex values are
@@ -182,6 +182,16 @@ describe('inputs', () => {
         })
     })
 
+    it('puts the error row an xs gap below the input', () => {
+        expect(inputVars({}, {}, { offsetBottom: true }).wrapper['--input-margin-bottom']).toBe(
+            'var(--mantine-spacing-xs)',
+        )
+    })
+
+    it('adds no gap when nothing sits below the input', () => {
+        expect(inputVars({}, {}, { offsetBottom: false }).wrapper).not.toHaveProperty('--input-margin-bottom')
+    })
+
     it('keeps disabled inputs at full opacity', () => {
         const styles = theme.components?.Input?.styles as { input?: { opacity?: number } } | undefined
 
@@ -216,7 +226,8 @@ describe('required asterisk color', () => {
     it('paints every Mantine-rendered asterisk from it', () => {
         const styles = theme.components?.InputWrapper?.styles as { required?: { color?: string } } | undefined
 
-        expect(styles?.required?.color).toBe('#7e241e')
+        expect(styles?.required?.color).toBe(semanticColor('error.text'))
+        expect(semanticShades['error.text']).toBe('red.7')
     })
 })
 
@@ -240,8 +251,12 @@ describe('light variant pairs', () => {
         expect(resolved.light[`--mantine-color-${ramp}-light-hover`]).toBe(hover)
     })
 
-    it('leaves the brand ramp on Mantine defaults', () => {
-        expect(resolved.light).not.toHaveProperty('--mantine-color-navy-light-color')
+    // Mantine 9 would resolve these from navy-1/2/9: a darker text and an opaque background.
+    it('keeps the brand ramp light variant on the primary shade, as in Mantine 8', () => {
+        expect(resolved.light['--mantine-color-navy-light']).toBe('rgba(1, 33, 94, 0.1)')
+        expect(resolved.light['--mantine-color-navy-light-hover']).toBe('rgba(1, 33, 94, 0.12)')
+        expect(resolved.light['--mantine-color-navy-light-color']).toBe('var(--mantine-color-navy-5)')
+        expect(resolved.variables['--mantine-radius-default']).toBe('0.25rem')
     })
 
     // error, dimmed and placeholder were shadowed for the same reason; they move with the new ones.
@@ -250,5 +265,24 @@ describe('light variant pairs', () => {
         expect(resolved.light['--mantine-color-dimmed']).toBe('#404040')
         expect(resolved.dark['--mantine-color-error']).toBe('#7e241e')
         expect(resolved.variables).not.toHaveProperty('--mantine-color-error')
+    })
+})
+
+describe('modals', () => {
+    it('centers a large title with no tinted header for the legal variant', () => {
+        const styles = modalStyles({}, { variant: 'legal', opened: true, onClose: () => {} })
+
+        expect(styles.title).toMatchObject({ textAlign: 'center', fontSize: 'var(--mantine-h3-font-size)' })
+        expect(styles.header).toMatchObject({ justifyContent: 'center' })
+        expect(styles.header).not.toHaveProperty('backgroundColor')
+        expect(styles.body).toMatchObject({ paddingTop: 0 })
+    })
+
+    it('keeps the tinted header and left-aligned title for other modals', () => {
+        const styles = modalStyles({}, { opened: true, onClose: () => {} })
+
+        expect(styles.header).toMatchObject({ backgroundColor: semanticColor('surface.sunken') })
+        expect(styles.title).not.toHaveProperty('textAlign')
+        expect(styles.body).not.toHaveProperty('paddingTop')
     })
 })

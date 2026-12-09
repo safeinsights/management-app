@@ -4,31 +4,53 @@ import type { FC } from '@/common'
 import type { OrgType } from '@/database/types'
 import type { ActionSuccessType } from '@/lib/types'
 import {
-    legalDocumentCollectionLabels,
-    legalDocumentQueryKeys,
+    legalDocumentTypeLabels,
     studyAgreementCounterpartyLabels,
-    studyAgreementDisplayTitle,
     type OrgStudyAgreementSort,
 } from '@/schema/legal-document'
 import { fetchOrgStudyAgreementsAction } from '@/server/actions/org-legal.actions'
-import { ackedAtColumn, AgreementsPanel, signedAtColumn, versionColumn } from '@/components/legal/agreements-table'
+import {
+    AgreementsPanel,
+    clampedColumn,
+    signedAtColumn,
+    studyTitleColumn,
+    TruncatedNameCell,
+    versionColumn,
+} from '@/components/legal/agreements-table'
 import { testStudyDateCell } from '@/components/study/test-study-label'
+import { Routes } from '@/lib/routes'
 import { Stack, Text } from '@mantine/core'
 import type { DataTableColumn } from 'mantine-datatable'
+import { queryKeys } from '@/lib/query-keys'
 
 type StudyAgreement = ActionSuccessType<typeof fetchOrgStudyAgreementsAction>[number]
 
-const SORTABLE_COLUMNS = ['studyId', 'studyTitle', 'signedAt', 'ackedAt'] as const
+const SORTING = {
+    sortableColumns: ['studyId', 'studyTitle', 'signedAt'] as const,
+    // Study ids are v7 uuids, so descending puts the newest study first.
+    defaultSort: { columnAccessor: 'studyId', direction: 'desc' } satisfies OrgStudyAgreementSort,
+}
 
-const DEFAULT_SORT: OrgStudyAgreementSort = { columnAccessor: 'signedAt', direction: 'desc' }
+const studyRoutes: Record<OrgType, typeof Routes.studyView> = { lab: Routes.studyView, enclave: Routes.studyReview }
+
+// "Test study" wins over "Not ready": a test study needs no agreement, so it is not waiting on one.
+const effectiveOnExemption = (row: StudyAgreement) => testStudyDateCell(row) ?? (row.signedAt ? null : 'Not ready')
 
 // The counterparty column is unsortable: it names the same org on most rows.
-const agreementColumns = (counterpartyLabel: string): DataTableColumn<StudyAgreement>[] => [
-    { accessor: 'studyId', title: 'Study ID', sortable: true },
-    { accessor: 'studyTitle', title: 'Study title', sortable: true, render: studyAgreementDisplayTitle },
-    { accessor: 'counterpartyName', title: counterpartyLabel },
-    signedAtColumn<StudyAgreement>(testStudyDateCell),
-    ackedAtColumn<StudyAgreement>(testStudyDateCell),
+const agreementColumns = (orgSlug: string, orgType: OrgType): DataTableColumn<StudyAgreement>[] => [
+    clampedColumn(
+        '30%',
+        {
+            accessor: 'studyId',
+            title: 'Study ID',
+            sortable: true,
+            render: ({ studyId }) => <TruncatedNameCell name={studyId} />,
+        },
+        { minWidth: 160 },
+    ),
+    studyTitleColumn<StudyAgreement>(({ studyId }) => studyRoutes[orgType]({ orgSlug, studyId })),
+    { accessor: 'counterpartyName', title: studyAgreementCounterpartyLabels[orgType] },
+    { ...signedAtColumn<StudyAgreement>(effectiveOnExemption), sortable: true },
     versionColumn<StudyAgreement>(),
 ]
 
@@ -41,16 +63,15 @@ const NoAgreementsYet: FC = () => (
 )
 
 export const OrgStudyAgreements: FC<{ orgSlug: string; orgType: OrgType }> = ({ orgSlug, orgType }) => {
-    const columns = agreementColumns(studyAgreementCounterpartyLabels[orgType])
+    const columns = agreementColumns(orgSlug, orgType)
 
     return (
         <AgreementsPanel
-            label={legalDocumentCollectionLabels.SLA}
+            label={legalDocumentTypeLabels.SLA}
             idAccessor="studyId"
             columns={columns}
-            sortableColumns={SORTABLE_COLUMNS}
-            defaultSort={DEFAULT_SORT}
-            queryKey={(sort) => legalDocumentQueryKeys.orgStudyAgreements(orgSlug, sort)}
+            sorting={SORTING}
+            queryKey={(sort) => queryKeys.legal.orgStudyAgreements(orgSlug, sort)}
             queryFn={(sort) => fetchOrgStudyAgreementsAction({ orgSlug, sort })}
             emptyState={<NoAgreementsYet />}
         />

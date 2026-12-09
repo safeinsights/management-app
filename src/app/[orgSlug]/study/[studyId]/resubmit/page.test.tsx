@@ -1,10 +1,11 @@
 // OTTER-556: a late CODE-SCANNED webhook can land as statusChanges[0], so reading the topmost row
-// would 404 a resubmittable study. The page gates on canResearcherResubmitCode instead.
+// would wrongly turn away a resubmittable study. The page gates on canResearcherResubmitCode instead.
 import { describe, it, expect, vi } from 'vitest'
 import { redirect } from 'next/navigation'
-import { db } from '@/database'
 import type { StudyJobStatus } from '@/database/types'
 import {
+    insertTestJob,
+    insertTestJobStatus,
     insertTestStudyJobData,
     mockDataPartnerSessionWithLabStudy,
     mockSessionWithTestData,
@@ -15,8 +16,7 @@ import {
 import { Routes } from '@/lib/routes'
 import ResubmitStudyCodePage from './page'
 
-const insertStatus = (studyJobId: string, status: StudyJobStatus) =>
-    db.insertInto('jobStatusChange').values({ studyJobId, status }).execute()
+const insertStatus = (studyJobId: string, status: StudyJobStatus) => insertTestJobStatus(studyJobId, status)
 
 describe('ResubmitStudyCodePage', () => {
     it('renders when CODE-CHANGES-REQUESTED is present even if a later CODE-SCANNED row sorts first', async () => {
@@ -129,11 +129,7 @@ describe('ResubmitStudyCodePage', () => {
             researcherId: user.id,
             jobStatus: 'CODE-SUBMITTED',
         })
-        const second = await db
-            .insertInto('studyJob')
-            .values({ studyId: study.id })
-            .returning('id')
-            .executeTakeFirstOrThrow()
+        const second = await insertTestJob(study.id)
         await insertStatus(second.id, 'CODE-SUBMITTED')
 
         // The projection reads the round with the highest id. Two inserts can share a v7
@@ -153,7 +149,10 @@ describe('ResubmitStudyCodePage', () => {
         expect(screen.queryByRole('button', { name: 'View outputs' })).not.toBeInTheDocument()
     })
 
-    it('returns notFound when no resubmittable status exists in the job history', async () => {
+    it('sends the researcher to the study page when no resubmittable status exists in the job history', async () => {
+        vi.mocked(redirect).mockImplementation(() => {
+            throw new Error('NEXT_REDIRECT')
+        })
         const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
         const { study, job } = await insertTestStudyJobData({
             org,
@@ -162,11 +161,10 @@ describe('ResubmitStudyCodePage', () => {
         })
         await insertStatus(job.id, 'CODE-SCANNED')
 
-        const page = await ResubmitStudyCodePage({
-            params: Promise.resolve({ orgSlug: org.slug, studyId: study.id }),
-        })
-
-        expect(page).toBeUndefined()
+        await expect(
+            ResubmitStudyCodePage({ params: Promise.resolve({ orgSlug: org.slug, studyId: study.id }) }),
+        ).rejects.toThrow('NEXT_REDIRECT')
+        expect(redirect).toHaveBeenCalledWith(Routes.studyView({ orgSlug: org.slug, studyId: study.id }))
     })
 })
 

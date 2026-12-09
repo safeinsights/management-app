@@ -6,8 +6,10 @@ import { TableSkeleton } from '@/components/layout/skeleton/dashboard'
 import { Refresher } from '@/components/refresher'
 import { useSession } from '@/hooks/session'
 import { errorToString } from '@/lib/errors'
-import { NAV_UNREAD_QUERY_KEY, withScopeUnread, type NavUnread } from '@/lib/nav/side-nav'
+import { withScopeUnread, type NavUnread } from '@/lib/nav/side-nav'
+import { queryKeys } from '@/lib/query-keys'
 import { Routes } from '@/lib/routes'
+import { JOB_FINAL_STATUSES } from '@/lib/study-job-status'
 import { isStudyUnread } from '@/lib/study-screen/dashboard-raw-state'
 import { getLabOrg, type UserSession } from '@/lib/types'
 import { enclaveOrgIds, labOrgIds } from '@/lib/utils'
@@ -21,31 +23,20 @@ import { DeleteDraftButton } from './delete-draft-button'
 import { buildRowModel } from './row-model'
 import { useStudiesTableSort } from './sort'
 import { StudiesTableView } from './studies-table-view'
-import {
-    ACTIVE_PROPOSAL_STATUSES,
-    Audience,
-    FINAL_STATUS,
-    Scope,
-    StudiesTableProps,
-    StudyRow as StudyRowType,
-} from './types'
+import { ACTIVE_PROPOSAL_STATUSES, Audience, Scope, StudiesTableProps, StudyRow as StudyRowType } from './types'
 
-// Key prefixes of the two researcher tables, for writes that change what a researcher row shows.
-export const RESEARCHER_STUDIES_QUERY_KEYS = { user: 'user-researcher-studies', org: 'researcher-studies' } as const
-
-const REVIEWER_STUDIES_QUERY_KEYS = { user: 'user-reviewer-studies', org: 'org-studies' } as const
-
-// Every studies table, for writes that change what any row shows.
-export const STUDIES_TABLE_QUERY_KEYS = [
-    ...Object.values(RESEARCHER_STUDIES_QUERY_KEYS),
-    ...Object.values(REVIEWER_STUDIES_QUERY_KEYS),
-]
-
-function getQueryKey(audience: Audience, scope: Scope, orgSlug: string, userId?: string): string[] {
-    const keys = audience === 'researcher' ? RESEARCHER_STUDIES_QUERY_KEYS : REVIEWER_STUDIES_QUERY_KEYS
-    if (scope === 'org') return [keys.org, orgSlug]
-    return audience === 'researcher' ? [keys.user] : [keys.user, userId || '']
+function getQueryKey(audience: Audience, scope: Scope, orgSlug: string, userId?: string) {
+    if (audience === 'researcher') {
+        return scope === 'org' ? queryKeys.researcherOrgStudies(orgSlug) : queryKeys.researcherUserStudies()
+    }
+    return scope === 'org' ? queryKeys.reviewerOrgStudies(orgSlug) : queryKeys.reviewerUserStudies(userId || '')
 }
+
+// A job keeps its earlier rows (INITIATED, CODE-SUBMITTED) once it reaches a final status, so the
+// question is whether any final row exists, not whether every row is final.
+const jobAwaitsFinalStatus = (study: StudyRowType) =>
+    study.jobStatusChanges.length > 0 &&
+    !study.jobStatusChanges.some((change) => JOB_FINAL_STATUSES.includes(change.status))
 
 function needsRefresh(studies: StudyRowType[], audience: Audience): boolean {
     // PENDING-REVIEW usually has no job yet, so the job check alone misses a researcher awaiting
@@ -53,7 +44,7 @@ function needsRefresh(studies: StudyRowType[], audience: Audience): boolean {
     return studies.some(
         (study) =>
             (audience === 'researcher' && ACTIVE_PROPOSAL_STATUSES.includes(study.status)) ||
-            study.jobStatusChanges.some((change) => !FINAL_STATUS.includes(change.status)),
+            jobAwaitsFinalStatus(study),
     )
 }
 
@@ -79,7 +70,7 @@ function usePatchNavUnread({
         if (!dataUpdatedAt) return
         const isUnread = studies.some((study) => isStudyUnread(study, audience))
         queryClient.setQueryData<NavUnread>(
-            [...NAV_UNREAD_QUERY_KEY, userId],
+            queryKeys.navUnread(userId),
             (nav) => nav && withScopeUnread(nav, { scope, audience, orgSlug }, isUnread),
         )
     }, [dataUpdatedAt, studies, userId, scope, audience, orgSlug, queryClient])

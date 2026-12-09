@@ -8,9 +8,11 @@ test.describe('signed in', () => {
 
     test('Signing out from the account menu ends the session', async ({ page }) => {
         await visitAsRole(page, '/dashboard')
-        await page.getByRole('button', { name: 'Toggle profile menu' }).click()
+        await page.getByRole('button', { name: 'profile menu' }).click()
         await page.getByRole('button', { name: 'Log out' }).click()
         await page.waitForURL(/\/account\/signin/)
+        // The sign-in page has to arrive: Firefox aborts a goto issued while this navigation is in flight.
+        await expect(page.getByLabel('email')).toBeVisible()
 
         // Gone for good: a protected page bounces back to sign-in.
         await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })

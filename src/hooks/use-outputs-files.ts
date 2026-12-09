@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { captureException } from '@sentry/nextjs'
-import { useMutation, useQuery, useQueryClient } from '@/common'
+import { useMutation, useQuery } from '@/common'
 import { reportMutationError } from '@/components/errors'
 import type { ActivityState, OutputFileRowData } from '@/components/study/outputs-file-row'
 import { downloadBlob } from '@/lib/download-blob'
@@ -17,10 +17,11 @@ import {
 } from '@/server/actions/study-job-file-activity.actions'
 import type { StudyJobFileAction } from '@/database/types'
 import type { JobFileActivity } from '@/server/db/queries'
+import { queryKeys } from '@/lib/query-keys'
+import { useStudyEvents } from '@/hooks/use-study-events'
 
 // Keyed on the org too: a dual-role user moving between the two sides of one study must not be
 // served the other side's rows from cache (OTTER-783).
-const activityQueryKey = (jobId: string, orgSlug: string) => ['job-file-activity', jobId, orgSlug]
 
 const rowKey = (file: JobFileInfo) => `${file.sourceId}:${file.path}`
 
@@ -38,12 +39,12 @@ type UseOutputsFilesOptions = {
 
 export function useOutputsFiles({ jobId, decryptedFiles }: UseOutputsFilesOptions) {
     const { orgSlug } = useParams<{ orgSlug: string }>()
-    const queryClient = useQueryClient()
+    const { tabId } = useStudyEvents()
     const [viewing, setViewing] = useState<OutputFileRowData | null>(null)
     const [isPreparingZip, setIsPreparingZip] = useState(false)
 
     const { data: activity, isError: hasActivityFailed } = useQuery({
-        queryKey: activityQueryKey(jobId, orgSlug),
+        queryKey: queryKeys.jobFileActivity(jobId, orgSlug),
         queryFn: () => fetchJobFileActivityAction({ jobId, orgSlug }),
         // Opts this poll in to the shared reporter, so a reviewer learns that the column is stale
         // rather than reading the last good rows as current (OTTER-726).
@@ -63,14 +64,15 @@ export function useOutputsFiles({ jobId, decryptedFiles }: UseOutputsFilesOption
                         filePath: file.filePath,
                     })),
                     action: variables.action,
+                    originTabId: tabId,
                 }),
             ),
+        // Refetch rather than optimistically patch: the row shows the actor's name and the
+        // server's timestamp, neither of which the client can produce accurately.
+        invalidates: () => [queryKeys.jobFileActivity(jobId, orgSlug)],
         // Not surfaced: an audit side effect of an action that already succeeded, so a toast would
         // report a failure the reviewer cannot act on and did not cause.
         onError: (error) => captureException(error),
-        // Refetch rather than optimistically patch: the row shows the actor's name and the
-        // server's timestamp, neither of which the client can produce accurately.
-        onSettled: () => queryClient.invalidateQueries({ queryKey: activityQueryKey(jobId, orgSlug) }),
     })
 
     const rows = useMemo<OutputFileRowData[]>(() => {

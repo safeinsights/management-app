@@ -16,6 +16,7 @@ import {
     mockSessionWithTestData,
     renderWithProviders,
     screen,
+    stubCoder,
     userEvent,
     waitFor,
     waitForPendingQueries,
@@ -32,6 +33,8 @@ import type { Route } from 'next'
 import { vi } from 'vitest'
 import { signedUrlForFile, storeS3File } from '@/server/aws'
 import { createUserAndWorkspace, getCoderWorkspaceLaunchStatus } from '@/server/coder'
+import { describeLaunchFailure } from '@/server/coder/launch-failure'
+import { ActionFailure } from '@/lib/errors'
 import { s3Available } from '@/tests/s3.helpers'
 import { MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
 import { listWorkspaceFilesAction } from '@/server/actions/workspaces.actions'
@@ -43,31 +46,9 @@ vi.mock('@/server/aws', async () => {
     return {
         ...actual,
         storeS3File: vi.fn(),
-        triggerScanForStudyJob: vi.fn(),
         deleteFolderContents: vi.fn(),
         createSignedUploadUrl: vi.fn().mockResolvedValue('https://mock-s3-url.example.com'),
         signedUrlForFile: vi.fn().mockResolvedValue('https://mock-s3-url.example.com/starter.R'),
-    }
-})
-
-// This page runs against Coder in production, and CODER_DISABLED short-circuits ensureWorkspaceAction
-// before it reaches createUserAndWorkspace — which would leave the mocks below unreachable. CI sets
-// CI=true, so without this the launch tests silently exercise the dev shim instead. Same approach as
-// workspaces.actions.test.ts.
-vi.mock('@/server/config', async () => ({
-    ...(await vi.importActual<typeof import('@/server/config')>('@/server/config')),
-    CODER_DISABLED: false,
-}))
-
-// Same treatment as @/server/aws above: an external service with no instance in the unit env. Left
-// unmocked, every launch throws on a refused connection, and since the launch action claims the
-// study's IDE in the same transaction, the claim would roll back with it.
-vi.mock('@/server/coder', async () => {
-    const actual = await vi.importActual<typeof import('@/server/coder')>('@/server/coder')
-    return {
-        ...actual,
-        createUserAndWorkspace: vi.fn(),
-        getCoderWorkspaceLaunchStatus: vi.fn(),
     }
 })
 
@@ -79,6 +60,7 @@ const launchStatus = (overrides: Record<string, unknown> = {}) => ({
     ready: true,
     failed: false,
     reason: 'test workspace ready',
+    failureMessage: null,
     cursors: { build: null, agent: null },
     url: 'https://coder.test.example/workspace',
     ...overrides,
@@ -198,13 +180,7 @@ describe('StudyCode component', () => {
     beforeEach(() => {
         delete process.env.CODER_FILES
         vi.mocked(signedUrlForFile).mockResolvedValue('https://mock-s3-url.example.com/starter.R')
-        vi.mocked(createUserAndWorkspace).mockResolvedValue({
-            success: true,
-            workspace: { id: 'ws-test' } as Awaited<ReturnType<typeof createUserAndWorkspace>>['workspace'],
-        })
-        vi.mocked(getCoderWorkspaceLaunchStatus).mockResolvedValue(
-            launchStatus() as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>,
-        )
+        stubCoder(launchStatus() as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>)
     })
 
     afterEach(async () => {
@@ -328,11 +304,14 @@ describe('StudyCode component', () => {
             { name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' },
         ])
 
-        expect(notifications.show).toHaveBeenCalledWith(
-            expect.objectContaining({
-                title: 'Code submitted.',
-                'data-toast-kind': 'success',
-            }),
+        // The toast follows the refetch of the study's queries, which the write waits for.
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    title: 'Code submitted.',
+                    'data-toast-kind': 'success',
+                }),
+            ),
         )
     })
 
@@ -357,6 +336,7 @@ describe('StudyCode component', () => {
         await waitFor(async () => {
             expect(await codeSubmittedCount(study.id)).toBe(1)
         })
+        await waitForPendingMutations()
 
         await expectStudyJobRecords(study.id, [{ name: 'analysis.r', fileType: 'MAIN-CODE' }])
     })
@@ -1285,6 +1265,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toEqual(['extra.R', 'main.R'])
             })
+            await waitForPendingMutations()
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'extra.R is uploaded.', 'data-toast-kind': 'success' }),
             )
@@ -1320,6 +1301,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ title: 'extra.R failed to upload.' }),
                 )
             })
+            await waitForPendingMutations()
             // Nothing landed, so the page must not claim otherwise.
             expect(screen.queryByText('All changes saved')).not.toBeInTheDocument()
         })
@@ -1335,6 +1317,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toContain('good.R')
             })
+            await waitForPendingMutations()
             // Each file reports its own outcome, which is what later work keys off.
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'bad.R failed to upload.', 'data-toast-kind': 'error' }),
@@ -1355,6 +1338,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ 'data-toast-kind': 'success' }),
                 )
             })
+            await waitForPendingMutations()
         })
 
         describe('duplicate file names', () => {
@@ -1375,6 +1359,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toContain('fresh.R')
                 })
+                await waitForPendingMutations()
                 const heading = await screen.findByText('Replace existing file?')
                 expect(heading.closest('[role="dialog"]')).toHaveTextContent('A file named main.R already exists')
             })
@@ -1411,6 +1396,7 @@ describe('StudyCode component', () => {
                         expect.objectContaining({ title: 'main.R is uploaded.' }),
                     )
                 })
+                await waitForPendingMutations()
                 // Same name, new contents: no second file appears.
                 expect(await workspaceNames(study.id)).toEqual(['main.R'])
             })
@@ -1429,6 +1415,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
             })
 
             it('suffixes the arriving file on Keep both, leaving the original alone', async () => {
@@ -1439,6 +1426,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
                 expect(notifications.show).toHaveBeenCalledWith(
                     expect.objectContaining({ title: 'main (1).R is uploaded.' }),
                 )
@@ -1471,11 +1459,14 @@ describe('StudyCode component', () => {
             return rendered
         }
 
+        // By name: the click hovers Launch IDE, whose hover card is a dialog too.
+        const findLaunchModal = () => screen.findByRole('dialog', { name: 'Setting up the SafeInsights IDE' })
+
         it('opens on launch with the countdown, the bar and the sync copy', async () => {
             stillProvisioning()
             await startLaunch()
 
-            const dialog = await screen.findByRole('dialog')
+            const dialog = await findLaunchModal()
             expect(dialog).toHaveTextContent('Setting up the SafeInsights IDE')
             expect(dialog).toHaveTextContent('Launching the IDE in a new tab')
             expect(dialog).toHaveTextContent(/Ready in \d+ minutes/)
@@ -1489,10 +1480,14 @@ describe('StudyCode component', () => {
             const openSpy = vi.spyOn(window, 'open')
             await startLaunch()
 
-            const dialog = await screen.findByRole('dialog')
+            const dialog = await findLaunchModal()
             await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }))
 
-            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+            await waitFor(() =>
+                expect(
+                    screen.queryByRole('dialog', { name: 'Setting up the SafeInsights IDE' }),
+                ).not.toBeInTheDocument(),
+            )
             // The card's rule: a launch the researcher walked away from must not steal a tab.
             expect(openSpy).not.toHaveBeenCalled()
             openSpy.mockRestore()
@@ -1576,6 +1571,74 @@ describe('StudyCode component', () => {
             expectNoErrorToast()
         })
 
+        // SHRMP-431: the reason Coder reported is named on screen rather than only sent to Sentry.
+        it.each([
+            [
+                'a refused image pull',
+                /image could not be downloaded/,
+                () =>
+                    vi.mocked(getCoderWorkspaceLaunchStatus).mockResolvedValue(
+                        launchStatus({
+                            ready: false,
+                            failed: true,
+                            url: undefined,
+                            reason: 'CannotPullContainerError: pull access denied',
+                            failureMessage: describeLaunchFailure('CannotPullContainerError: pull access denied'),
+                        }) as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>,
+                    ),
+            ],
+            [
+                'the template refusing the image reference',
+                /image reference is invalid/,
+                () =>
+                    vi.mocked(createUserAndWorkspace).mockRejectedValue(
+                        new ActionFailure(
+                            describeLaunchFailure(
+                                JSON.stringify({
+                                    message: 'Unable to validate parameters',
+                                    validations: [
+                                        {
+                                            field: 'container_image',
+                                            detail: 'Container image must be a plain image reference with no URL scheme (http:// or https://) or spaces',
+                                        },
+                                    ],
+                                }),
+                            ) ?? '',
+                        ),
+                    ),
+            ],
+        ])('names %s in the failed modal and still retries', async (_label, reasonText, arrange) => {
+            arrange()
+            await renderIDE('openstax-lab', FILES)
+            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
+
+            const user = userEvent.setup()
+            await user.click(screen.getByRole('button', { name: /launch ide/i }))
+
+            const heading = await screen.findByText('IDE failed to launch')
+            const dialog = heading.closest('[role="dialog"]') as HTMLElement
+            await waitFor(() => expect(dialog).toHaveTextContent(reasonText))
+            expect(dialog).toHaveTextContent(/contact SafeInsights support/)
+
+            vi.mocked(createUserAndWorkspace).mockClear()
+            await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
+            await waitFor(() => expect(vi.mocked(createUserAndWorkspace)).toHaveBeenCalled())
+            // The retried launch fails the same way; it has to settle before the test ends.
+            await waitForPendingMutations()
+        })
+
+        it('keeps the generic text when no reason is available', async () => {
+            vi.mocked(createUserAndWorkspace).mockRejectedValue(new Error('coder unreachable'))
+            await renderIDE('openstax-lab', FILES)
+            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
+
+            await userEvent.setup().click(screen.getByRole('button', { name: /launch ide/i }))
+
+            const heading = await screen.findByText('IDE failed to launch')
+            const dialog = heading.closest('[role="dialog"]') as HTMLElement
+            expect(within(dialog).queryByTestId('ide-launch-failure-reason')).not.toBeInTheDocument()
+        })
+
         it('closes without retrying when dismissed', async () => {
             vi.mocked(createUserAndWorkspace).mockRejectedValue(new Error('coder unreachable'))
             await renderIDE('openstax-lab', FILES)
@@ -1623,10 +1686,10 @@ describe('StudyCode component', () => {
                 />,
             )
 
-            await waitFor(() => {
-                expect(screen.getByText(new RegExp(`${user.fullName} · Uploaded · Jul 15, 2026,`))).toBeInTheDocument()
-            })
-            expect(screen.getByText(new RegExp(`${user.fullName} · Edited in IDE · Jul 21, 2026,`))).toBeInTheDocument()
+            // The date sits in its own time element, so find the cell by its label, then read it whole.
+            const uploaded = await screen.findByText(new RegExp(`${user.fullName} · Uploaded`))
+            expect(uploaded).toHaveTextContent('Jul 15, 2026,')
+            expect(screen.getByText(new RegExp(`${user.fullName} · Edited in IDE`))).toHaveTextContent('Jul 21, 2026,')
             expect(screen.queryByText('No activity yet')).not.toBeInTheDocument()
         })
 
@@ -1653,10 +1716,8 @@ describe('StudyCode component', () => {
             )
 
             // The column reports the latest action, not a history.
-            await waitFor(() => {
-                expect(screen.getByText(/Edited in IDE · Jul 21, 2026,/)).toBeInTheDocument()
-            })
-            expect(screen.queryByText(/Uploaded · Jul 15, 2026,/)).not.toBeInTheDocument()
+            expect(await screen.findByText(/· Edited in IDE/)).toHaveTextContent('Jul 21, 2026,')
+            expect(screen.queryByText(/· Uploaded/)).not.toBeInTheDocument()
         })
 
         it('records an upload against the researcher who uploaded it', async () => {
@@ -1676,6 +1737,8 @@ describe('StudyCode component', () => {
                     .execute()
                 expect(rows).toEqual([{ fileName: 'fresh.R', action: 'UPLOADED' }])
             })
+            // The upload stays pending until the file list it changed has refetched.
+            await waitForPendingMutations()
         })
 
         it('records an IDE edit against the file whose pencil was clicked', async () => {
@@ -1702,10 +1765,9 @@ describe('StudyCode component', () => {
 
     describe('template badge (OTTER-693)', () => {
         /**
-         * The workspace file is `Main.R`, not the `main.R` the Data Partner uploaded: the copy
-         * renames the first starter file after the code env's language, and the badge matches that
-         * derived name. `baseline` decides whether it still counts as untouched: the badge keys off
-         * the file's mtime sitting at or before the baseline job, which is how the copy backdates it.
+         * The badge matches the first starter file's uploaded name. `baseline` decides whether it
+         * still counts as untouched: the badge keys off the file's mtime sitting at or before the
+         * baseline job, which is how the copy backdates it.
          */
         const renderWithTemplate = async ({
             baseline,
@@ -1726,12 +1788,12 @@ describe('StudyCode component', () => {
             const root = await createWorkspaceDir('study-code')
             workspaceRoots.push(root)
             await writeWorkspaceFiles(root, study.id, {
-                'Main.R': 'print("starter")',
+                'main.R': 'print("starter")',
                 'mine.R': 'print("mine")',
             })
             // What the pre-load persists, set before render because the page reads it on mount.
             if (isMain) {
-                await db.updateTable('study').set({ mainCodeFileName: 'Main.R' }).where('id', '=', study.id).execute()
+                await db.updateTable('study').set({ mainCodeFileName: 'main.R' }).where('id', '=', study.id).execute()
             }
 
             renderWithProviders(
@@ -1754,7 +1816,7 @@ describe('StudyCode component', () => {
             await renderWithTemplate({ baseline: 'pristine', isMain: true })
 
             await waitFor(() => {
-                expect(screen.getByRole('radio', { name: 'Main.R is the main file' })).toBeInTheDocument()
+                expect(screen.getByRole('radio', { name: 'main.R is the main file' })).toBeInTheDocument()
             })
             expect(screen.getByRole('radio', { name: 'Set mine.R as main file' })).toBeInTheDocument()
         })
@@ -1767,7 +1829,7 @@ describe('StudyCode component', () => {
 
                 await waitFor(() => expect(screen.getByText('Template')).toBeInTheDocument())
                 expect(screen.getAllByText('Template')).toHaveLength(1)
-                const templateRow = screen.getByRole('button', { name: 'View Main.R' }).closest('tr')
+                const templateRow = screen.getByRole('button', { name: 'View main.R' }).closest('tr')
                 expect(templateRow).toHaveTextContent('Template')
             },
         )
@@ -1910,7 +1972,7 @@ describe('StudyCode component', () => {
             await selectMainFile()
 
             await waitFor(() => {
-                expect(screen.getByText(/Study agreements are being prepared/i)).toBeInTheDocument()
+                expect(screen.getByText(/Study Agreement is being prepared/)).toBeInTheDocument()
                 expect(submitCodeButton()).toBeDisabled()
             })
         })
@@ -1920,7 +1982,7 @@ describe('StudyCode component', () => {
             await selectMainFile()
 
             await waitFor(() => expect(submitCodeButton()).toBeEnabled())
-            expect(screen.queryByText(/Study agreements are being prepared/i)).toBeNull()
+            expect(screen.queryByText(/Study Agreement is being prepared/)).toBeNull()
         })
     })
 
@@ -1985,11 +2047,14 @@ describe('StudyCode component', () => {
                 { name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' },
             ])
 
-            expect(notifications.show).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    title: 'Code submitted.',
-                    'data-toast-kind': 'success',
-                }),
+            // The toast follows the refetch of the study's queries, which the write waits for.
+            await waitFor(() =>
+                expect(notifications.show).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        title: 'Code submitted.',
+                        'data-toast-kind': 'success',
+                    }),
+                ),
             )
         })
     })

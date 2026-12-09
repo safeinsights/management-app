@@ -1,6 +1,7 @@
 'use server'
 
 import { throwNotFound } from '@/lib/errors'
+import { latestJobQuery } from '@/server/db/queries'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 
@@ -18,7 +19,7 @@ export const getYjsDocumentUpdatedAtAction = new Action('getYjsDocumentUpdatedAt
         return row?.updatedAt?.toISOString() ?? null
     })
 
-// Status-poll fallback for clients that miss the live stateless kick-out event. `studyJobId` is for
+// Status-poll fallback for clients that miss the server's study change event. `studyJobId` is for
 // screens whose round is closed by a job status: the newest row alone can hide a decision, because an
 // asynchronous CODE-SCANNED row may land after FILES-APPROVED on the same job (OTTER-726).
 export const getStudyStatusAction = new Action('getStudyStatusAction')
@@ -32,15 +33,8 @@ export const getStudyStatusAction = new Action('getStudyStatusAction')
             .where('id', '=', studyId)
             .executeTakeFirstOrThrow(throwNotFound('study'))
 
-        // Ordering matches latestJobForStudyQuery so both agree on what "latest" means.
-        const latestJobStatusRow = await db
-            .selectFrom('jobStatusChange')
-            .innerJoin('studyJob', 'studyJob.id', 'jobStatusChange.studyJobId')
-            .select('jobStatusChange.status')
-            .where('studyJob.studyId', '=', studyId)
-            .orderBy('jobStatusChange.createdAt', 'desc')
-            .orderBy('jobStatusChange.id', 'desc')
-            .limit(1)
+        const latestJobStatusRow = await latestJobQuery(db, studyId)
+            .select('studyJob.currentStatus as status')
             .executeTakeFirst()
 
         // Joined through the study so a job id from another study yields nothing.

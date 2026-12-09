@@ -4,7 +4,7 @@ import { getStudyFilesPath } from '@/server/workspace-files'
 
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
-import { Action, z } from './action'
+import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
 import {
     copyStarterCodeIntoWorkspace,
@@ -13,12 +13,16 @@ import {
     type WorkspaceLaunchStatus,
 } from '../coder'
 import { CODER_DISABLED } from '@/server/config'
-import { latestActivityPerWorkspaceFile, latestCodeSubmissionAt, latestSubmittedJobForStudy } from '@/server/db/queries'
-import { ensureRoundJobForLaunch } from '@/server/db/mutations'
+import {
+    latestActivityPerWorkspaceFile,
+    latestCodeSubmissionAt,
+    latestJobQuery,
+    latestSubmittedJobForStudy,
+} from '@/server/db/queries'
+import { ensureRoundJobForLaunch, markStudyOpened } from '@/server/db/mutations'
 import { copyStarterCodeIntoDevWorkspace, initializeDevWorkspaceFiles } from '@/server/dev'
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { type DBExecutor } from '@/database'
-import { templateFileNameFor } from '@/lib/languages'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
@@ -134,7 +138,7 @@ const requireIdeOwner = async (db: DBExecutor, studyId: string, userId: string) 
         .where('id', '=', studyId)
         .executeTakeFirstOrThrow()
 
-    if (ideOwnerId !== userId) throw new Error('The IDE for this study is locked to another researcher')
+    if (ideOwnerId !== userId) throw new ActionFailure('The IDE for this study is locked to another researcher')
 }
 
 // Kept out of the polled status action: the baseline reset and build POST must run once per
@@ -169,7 +173,9 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
         await requireIdeOwner(db, studyId, session.user.id)
 
         const hasWorkspaceFiles = await studyHasWorkspaceFiles(studyId)
-        await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
+        const roundJob = await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
+        // Only opening a round moves the badges; a relaunch from the table pencil must not clear what others changed.
+        if (roundJob.created) await markStudyOpened(db, { studyId, userId: session.user.id })
         if (CODER_DISABLED) {
             return {
                 success: true,
@@ -181,7 +187,7 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
 
 /**
  * OTTER-693: copies the Data Partner's template into an empty workspace and stars it, so /code
- * opens on Main.{x}. Empty-only, so a replaced template never comes back. Opens no round job: a job
+ * opens on it. Empty-only, so a replaced template never comes back. Opens no round job: a job
  * reads as "Code draft", which only a launch or upload may start (OTTER-698).
  */
 export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePreloadAction', {
@@ -246,6 +252,7 @@ export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStat
                 ready: true,
                 failed: false,
                 reason: 'dev workspace ready',
+                failureMessage: null,
                 cursors: { build: null, agent: null },
                 url: `https://coder.dev.example.com/workspace/${studyId}`,
             }
@@ -263,10 +270,6 @@ export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {
         const fileNames = codeEnv.starterCodeFileNames ?? []
         if (fileNames.length === 0) return { starterFiles: [], templateFileName: null }
 
-        // The workspace copy is renamed after the language, so this is the name the Template badge
-        // has to match — starterFiles still carry the uploaded names, which is what S3 is keyed on.
-        const templateFileName = templateFileNameFor(codeEnv.language)
-
         const { signedUrlForFile } = await import('@/server/aws')
         const { pathForStarterCode } = await import('@/lib/paths')
         // starterCodeFileNames holds bare names, not S3 keys.
@@ -279,7 +282,7 @@ export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {
                 ),
             })),
         )
-        return { starterFiles, templateFileName }
+        return { starterFiles, templateFileName: fileNames[0] }
     })
 
 export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoAction', {})
@@ -303,12 +306,7 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
             }
         }
 
-        const studyJob = await db
-            .selectFrom('studyJob')
-            .select(['createdAt'])
-            .where('studyId', '=', studyId)
-            .orderBy('id', 'desc')
-            .executeTakeFirst()
+        const studyJob = await latestJobQuery(db, studyId).select('studyJob.createdAt').executeTakeFirst()
 
         if (!studyJob) return null
 

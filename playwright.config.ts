@@ -12,6 +12,38 @@ dotenv.config({ path: '.env.test' })
 // The Playwright-owned app instance runs on this port (dev stays on 4000).
 const E2E_BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:4100'
 
+// ./bin/docker-e2e --host-run / --host-exec: the app runs in this checkout's Docker e2e session, and
+// Playwright and the browsers run on the host.
+const HOST_BROWSER_MODE = !!process.env.E2E_EXTERNAL_SERVER
+
+// A project's own testIgnore replaces the top-level one, so each browser project repeats it.
+const BROWSER_PROJECT_IGNORE = ['**/a11y.spec.ts', '**/deployed/**', '**/editor/**']
+
+// The Docker e2e image carries Chromium only (docker-compose.e2e.yml sets this); CI and host runs
+// also cover Firefox and WebKit.
+const crossBrowserProjects = process.env.E2E_CHROMIUM_ONLY
+    ? []
+    : [
+          { name: 'firefox', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Firefox'] } },
+          { name: 'webkit', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Safari'] } },
+      ]
+
+// Opt-in branded browsers, for host-browser mode only.
+const hostBrowserProjects = HOST_BROWSER_MODE
+    ? [
+          {
+              name: 'chrome',
+              testIgnore: BROWSER_PROJECT_IGNORE,
+              use: { ...devices['Desktop Chrome'], channel: 'chrome' },
+          },
+          {
+              name: 'msedge',
+              testIgnore: BROWSER_PROJECT_IGNORE,
+              use: { ...devices['Desktop Edge'], channel: 'msedge' },
+          },
+      ]
+    : []
+
 const reporters: ReporterDescription[] = []
 if (process.argv.includes('--ui')) {
     reporters.push(['list'])
@@ -79,8 +111,9 @@ export default defineConfig({
         navigationTimeout: E2E_TIMEOUT,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
-        // The theme respects reduced motion, so modals open without a transition. Under load
-        // Firefox drops a click that lands while a modal is still animating in.
+        // Mantine then finishes transitions instantly (theme respectReducedMotion), so no assertion,
+        // and no axe scan from any spec, meets a half-faded element. Under load Firefox also drops
+        // a click that lands while a modal is still animating in.
         contextOptions: { reducedMotion: 'reduce' },
     },
 
@@ -96,17 +129,19 @@ export default defineConfig({
     // SeaweedFS + the test DB) is brought up first by `pnpm test:e2e:up`. On CI the app is
     // built+started by bin/ci-server, so no webServer is managed here. The timeout covers a
     // full `next build`; `reuseExistingServer` lets you keep a manually-started server
-    // (./bin/app-test, or ./bin/app-test --no-build) running across iterations.
-    webServer: IS_CI
-        ? []
-        : [
-              {
-                  command: 'pnpm run app:test',
-                  url: E2E_BASE_URL,
-                  reuseExistingServer: true,
-                  timeout: 300_000,
-              },
-          ],
+    // (./bin/app-test, or ./bin/app-test --no-build) running across iterations. In host-browser
+    // mode a down server must fail the run, not start a host app on the .env.test database.
+    webServer:
+        IS_CI || HOST_BROWSER_MODE
+            ? []
+            : [
+                  {
+                      command: 'pnpm run app:test',
+                      url: E2E_BASE_URL,
+                      reuseExistingServer: true,
+                      timeout: 300_000,
+                  },
+              ],
 
     outputDir: 'test-results/e2e',
 
@@ -118,16 +153,17 @@ export default defineConfig({
             // globalSetup (tests/global.setup.ts); DB users/orgs are seeded by
             // `pnpm test:e2e:up` (db:migrate). No separate auth-setup project/barrier.
             name: 'chromium',
+            testIgnore: BROWSER_PROJECT_IGNORE,
             use: { ...devices['Desktop Chrome'] },
         },
         {
-            name: 'firefox',
-            use: { ...devices['Desktop Firefox'] },
+            // Axe WCAG scans (OTTER-683), a project of their own so they run alone with --project=a11y.
+            name: 'a11y',
+            testMatch: '**/a11y.spec.ts',
+            use: { ...devices['Desktop Chrome'] },
         },
-        {
-            name: 'webkit',
-            use: { ...devices['Desktop Safari'] },
-        },
+        ...crossBrowserProjects,
+        ...hostBrowserProjects,
 
         /* Test against mobile viewports. */
         // {
@@ -137,16 +173,6 @@ export default defineConfig({
         // {
         //   name: 'Mobile Safari',
         //   use: { ...devices['iPhone 12'] },
-        // },
-
-        /* Test against branded browsers. */
-        // {
-        //   name: 'Microsoft Edge',
-        //   use: { ...devices['Desktop Edge'], channel: 'msedge' },
-        // },
-        // {
-        //   name: 'Google Chrome',
-        //   use: { ...devices['Desktop Chrome'], channel: 'chrome' },
         // },
     ],
 })

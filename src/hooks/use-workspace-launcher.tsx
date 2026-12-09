@@ -1,11 +1,12 @@
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation, useQueryClient, type InvalidatedKeys } from '@/common'
 import { captureError } from '@/components/errors'
 import { showSystemNotification } from '@/components/system-notifications'
-import { ActionFailure } from '@/lib/errors'
+import { ActionFailure, UNEXPECTED_ERROR_MESSAGE } from '@/lib/errors'
 import { ensureWorkspaceAction } from '@/server/actions/workspaces.actions'
 import type { WorkspaceLaunchStatus } from '@/server/coder/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspaceBuildStatus } from './use-workspace-build-status'
+import { queryKeys } from '@/lib/query-keys'
 
 const LAUNCH_FAILED_MESSAGE = 'Failed to launch IDE'
 
@@ -14,6 +15,15 @@ const toLaunchError = (err: Error | null): Error | null => {
     if (!err) return null
     if (err instanceof ActionFailure && typeof err.error !== 'string') return new Error(LAUNCH_FAILED_MESSAGE)
     return err
+}
+
+// Only a string ActionFailure was worded for the researcher; anything else falls back to the modal's generic text.
+const launchFailureReason = (ensureError: Error | null, status: WorkspaceLaunchStatus | undefined): string | null => {
+    if (status?.failed) return status.failureMessage
+    if (ensureError instanceof ActionFailure && typeof ensureError.error === 'string') {
+        return ensureError.error === UNEXPECTED_ERROR_MESSAGE ? null : ensureError.error
+    }
+    return null
 }
 
 const openWorkspace = (url: string, studyId: string, sameWindow: boolean): { blocked: boolean } => {
@@ -41,7 +51,10 @@ const notifyPopupBlocked = (url: string) => {
 
 interface UseWorkspaceLauncherOptions {
     studyId: string
+    /** Runs once the workspace url arrives, which is when its files exist. */
     onSuccess?: () => void
+    /** The keys ensuring the workspace changes, refreshed when the ensure call settles. */
+    invalidates?: () => InvalidatedKeys
 }
 
 interface LaunchOptions {
@@ -57,6 +70,8 @@ interface UseWorkspaceLauncherReturn {
     error: Error | null
     /** Sentry event id for `error`, quoted to support as the failure modal's Ref. */
     errorEventId: string | null
+    /** Why the launch failed, in words for the researcher, or null when only the generic text applies. */
+    failureReason: string | null
     clearError: () => void
     status: WorkspaceLaunchStatus | undefined
     lastUpdatedAt: Date | null
@@ -64,15 +79,18 @@ interface UseWorkspaceLauncherReturn {
     agentLog: string
 }
 
-const STATUS_QUERY_KEY = 'workspace-build-status'
-
-export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLauncherOptions): UseWorkspaceLauncherReturn {
+export function useWorkspaceLauncher({
+    studyId,
+    onSuccess,
+    invalidates,
+}: UseWorkspaceLauncherOptions): UseWorkspaceLauncherReturn {
     const queryClient = useQueryClient()
 
     const [errorEventId, setErrorEventId] = useState<string | null>(null)
 
     const ensure = useMutation({
         mutationFn: ({ studyId }: { studyId: string }) => ensureWorkspaceAction({ studyId }),
+        invalidates,
         // The failure modal is the only surface for a failed launch (OTTER-832), so no toast.
         onError: (err) => setErrorEventId(captureError(err) || null),
     })
@@ -122,7 +140,7 @@ export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLaunche
         reportedErrorRef.current = null
         reportedFailureRef.current = false
         setErrorEventId(null)
-        queryClient.removeQueries({ queryKey: [STATUS_QUERY_KEY, studyId] })
+        queryClient.removeQueries({ queryKey: queryKeys.workspaceBuildStatus(studyId) })
     }, [ensure, queryClient, studyId])
 
     const launchWorkspace = useCallback(
@@ -156,6 +174,7 @@ export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLaunche
         isCreatingWorkspace: ensure.isPending,
         error: toLaunchError(ensure.error || buildStatus.error || statusFailure || null),
         errorEventId,
+        failureReason: launchFailureReason(ensure.error, buildStatus.status),
         clearError,
         status: buildStatus.status,
         lastUpdatedAt: buildStatus.lastUpdatedAt,

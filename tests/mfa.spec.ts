@@ -1,3 +1,5 @@
+import { withQuery } from '@/lib/routes/builder'
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, fillPinInput as fillOtp, test, visitAsRole, Page } from './e2e.helpers'
 
 test.describe('MFA Setup Visibility', () => {
@@ -13,7 +15,7 @@ test.describe('MFA Setup Visibility', () => {
     // Enrollment runs to the end: the fake issues a fixed secret, accepts any code and hands back
     // three recovery codes. SMS stops at the code step (tested below) because the fake holds no phone numbers.
     test('enrolls an authenticator app', async ({ page }) => {
-        await visitAsRole(page, '/account/mfa/app?TESTING_FORCE_NO_MFA=1')
+        await visitAsRole(page, withQuery(Routes.accountMfaApp, { TESTING_FORCE_NO_MFA: '1' }))
         await expect(page.getByText('JBSWY3DPEHPK3PXP')).toBeVisible()
         await fillOtp(page, '424242', 'sms-pin-input')
         await page.getByRole('button', { name: 'Verify code' }).click()
@@ -25,17 +27,17 @@ test.describe('MFA Setup Visibility', () => {
         await page.getByRole('button', { name: 'Copy codes' }).click()
         await expect(page.getByText('Copied!')).toBeVisible()
         await page.getByRole('button', { name: 'Go to SafeInsights' }).click()
-        await page.waitForURL('/dashboard')
+        await page.waitForURL(Routes.dashboard)
     })
 
     test('renders the sms and authenticator buttons', async ({ page }) => {
-        await visitAsRole(page, '/account/mfa?TESTING_FORCE_NO_MFA=1')
+        await visitAsRole(page, withQuery(Routes.accountMfa, { TESTING_FORCE_NO_MFA: '1' }))
         await expect(page.getByRole('link', { name: 'SMS Verification' })).toBeVisible()
         await expect(page.getByRole('link', { name: 'Authenticator app verification' })).toBeVisible()
     })
 
     test('checks Authenticator App page elements', async ({ page }) => {
-        await visitAsRole(page, '/account/mfa/app?TESTING_FORCE_NO_MFA=1')
+        await visitAsRole(page, withQuery(Routes.accountMfaApp, { TESTING_FORCE_NO_MFA: '1' }))
 
         const verifyButton = page.getByRole('button', { name: 'Verify Code' })
         await expect(verifyButton).toBeVisible()
@@ -60,7 +62,7 @@ test.describe('MFA Setup Visibility', () => {
                 await expect(inputs.nth(i)).toHaveValue(expectedValues[i])
             }
         }
-        await visitAsRole(page, '/account/mfa/sms?TESTING_FORCE_NO_MFA=1')
+        await visitAsRole(page, withQuery(Routes.accountMfaSms, { TESTING_FORCE_NO_MFA: '1' }))
 
         await page.getByPlaceholder('Enter phone number').fill('+15555550101')
         await page.getByRole('button', { name: /send verification code/i }).click()

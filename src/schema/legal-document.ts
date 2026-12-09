@@ -15,16 +15,6 @@ export const legalDocumentTypeLabels: Record<LegalDocumentType, string> = {
     ROPA: 'Research Organization Participation Agreement',
 }
 
-// Tabs, panel headings and empty states name a collection of documents; the modals and the admin
-// screens name one. The three agreement types pluralise with a bare 's'; tos/pn are already collective.
-export const legalDocumentCollectionLabels: Record<LegalDocumentType, string> = {
-    TOS: legalDocumentTypeLabels.TOS,
-    PN: legalDocumentTypeLabels.PN,
-    SLA: `${legalDocumentTypeLabels.SLA}s`,
-    DOPA: `${legalDocumentTypeLabels.DOPA}s`,
-    ROPA: `${legalDocumentTypeLabels.ROPA}s`,
-}
-
 export const enforcedLegalDocumentTypes = ['TOS', 'PN', 'ROPA', 'DOPA'] as const
 export type EnforcedLegalDocumentType = (typeof enforcedLegalDocumentTypes)[number]
 
@@ -32,6 +22,9 @@ export type EnforcedLegalDocumentType = (typeof enforcedLegalDocumentTypes)[numb
 // because they are less gated/more visible permissions wise.
 export const globalLegalDocumentTypes = ['TOS', 'PN'] as const
 export type GlobalLegalDocumentType = (typeof globalLegalDocumentTypes)[number]
+
+export const isGlobalLegalDocumentType = (type: LegalDocumentType): type is GlobalLegalDocumentType =>
+    (globalLegalDocumentTypes as readonly LegalDocumentType[]).includes(type)
 
 // How a resolved document renders: markdown is inlined, a pdf is a signed-url link. A tagged union,
 // not two optional fields, so exactly one payload is representable.
@@ -55,6 +48,16 @@ export type PendingLegalDocument = ResolvedLegalDocument & {
     /** The org an org-scoped ropa/dopa binds, for the copy to name; null for global tos/pn. */
     orgName: string | null
 }
+
+// tos/pn at the app-wide gate link to /legal instead of being shown, so no body is read for them.
+export type PendingGlobalAcknowledgement = {
+    type: GlobalLegalDocumentType
+    versionId: string
+    isUpdate: boolean
+}
+
+// One gate prompt's worth: outstanding tos/pn together, or a single ropa/dopa with its body.
+export type PendingAcknowledgement = PendingGlobalAcknowledgement | PendingLegalDocument
 
 const legalDocumentFormatValues = ['markdown', 'pdf'] as const satisfies readonly LegalDocumentFormat[]
 
@@ -114,7 +117,11 @@ const refineScope = ({ type, orgId, studyId }: z.infer<typeof scopeSchema>, ctx:
         ctx.addIssue({ code: 'custom', path: ['orgId'], message: `${type} must belong to an organization` })
     }
     if (requiresStudy && !studyId) {
-        ctx.addIssue({ code: 'custom', path: ['studyId'], message: 'study agreement must belong to a study' })
+        ctx.addIssue({
+            code: 'custom',
+            path: ['studyId'],
+            message: `${legalDocumentTypeLabels.SLA} must belong to a study`,
+        })
     }
     if (!requiresOrg && orgId) {
         ctx.addIssue({ code: 'custom', path: ['orgId'], message: `${type} cannot be scoped to an organization` })
@@ -228,23 +235,17 @@ const sortDirection = z.enum(['asc', 'desc'])
 // One enum per table rather than a shared union: an accessor a query does not select would
 // otherwise reach its ORDER BY and throw.
 export const orgStudyAgreementSort = z.object({
-    columnAccessor: z.enum(['studyId', 'studyTitle', 'signedAt', 'ackedAt']),
+    columnAccessor: z.enum(['studyId', 'studyTitle', 'signedAt']),
     direction: sortDirection,
 })
 
 export const userStudyAgreementSort = z.object({
-    columnAccessor: z.enum(['studyId', 'studyTitle', 'signedAt', 'ackedAt']),
-    direction: sortDirection,
-})
-
-export const userParticipationAgreementSort = z.object({
-    columnAccessor: z.enum(['orgName', 'signedAt', 'ackedAt']),
+    columnAccessor: z.enum(['studyId', 'studyTitle']),
     direction: sortDirection,
 })
 
 export type OrgStudyAgreementSort = z.infer<typeof orgStudyAgreementSort>
 export type UserStudyAgreementSort = z.infer<typeof userStudyAgreementSort>
-export type UserParticipationAgreementSort = z.infer<typeof userParticipationAgreementSort>
 
 export const orgStudyAgreementParams = orgLegalParams.extend({ sort: orgStudyAgreementSort })
 export const userStudyAgreementParams = z.object({ sort: userStudyAgreementSort })
@@ -255,10 +256,6 @@ export const inviteParams = z.object({
 
 export const participationAgreementTypeParams = z.object({
     type: participationAgreementTypeSchema,
-})
-
-export const userParticipationAgreementParams = participationAgreementTypeParams.extend({
-    sort: userParticipationAgreementSort,
 })
 
 export const globalDocumentTypeParams = z.object({
@@ -280,44 +277,3 @@ export const fetchLegalDocumentAcknowledgementsSchema = z.object({
 export type LegalDocumentAcknowledgementSort = NonNullable<
     z.infer<typeof fetchLegalDocumentAcknowledgementsSchema>['sort']
 >
-
-// Not beside the actions because a server actions module may only export async functions.
-export const legalDocumentQueryKeys = {
-    versions: (scope: { type: LegalDocumentType; orgId?: string; studyId?: string }) =>
-        ['legalDocumentVersions', scope.type, scope.orgId, scope.studyId] as const,
-    // A prefix of the above, so invalidating after a publish reaches every scope of that type.
-    versionsForType: (type: LegalDocumentType) => ['legalDocumentVersions', type] as const,
-    nextPendingAcknowledgement: () => ['nextPendingLegalAcknowledgement'] as const,
-    // Read by the signup form before an account exists, so there is no session to key it by.
-    globalDocuments: () => ['globalLegalDocuments'] as const,
-    // Keyed by invite id, the only thing the signup form has to key it by.
-    participationAgreementForInvite: (inviteId: string) => ['participationAgreement', inviteId] as const,
-    documentContent: (versionId: string) => ['legalDocumentContent', versionId] as const,
-    // Sort is part of the key because the action orders the rows, so a re-sort is a new read.
-    acknowledgements: (type: LegalDocumentType, sort: LegalDocumentAcknowledgementSort) =>
-        ['legalDocumentAcknowledgements', type, sort.columnAccessor, sort.direction] as const,
-    participationAgreements: (type: ParticipationAgreementType) => ['participationAgreements', type] as const,
-    participationSignatories: (type: ParticipationAgreementType) => ['participationSignatories', type] as const,
-    studyAgreements: () => ['studyAgreements'] as const,
-    studiesAwaitingStudyAgreement: () => ['studiesAwaitingStudyAgreement'] as const,
-    // Shared by the layout's gate and the proposal step's notice, so one request answers both.
-    studyAgreement: (studyId: string) => ['studyAgreement', studyId] as const,
-    orgStudyAgreements: (orgSlug: string, sort: OrgStudyAgreementSort) =>
-        ['orgStudyAgreements', orgSlug, sort.columnAccessor, sort.direction] as const,
-    orgParticipationAgreement: (orgSlug: string) => ['orgParticipationAgreement', orgSlug] as const,
-    userStudyAgreements: (sort: UserStudyAgreementSort) =>
-        ['userStudyAgreements', sort.columnAccessor, sort.direction] as const,
-    userParticipationAgreements: (type: ParticipationAgreementType, sort: UserParticipationAgreementSort) =>
-        ['userParticipationAgreements', type, sort.columnAccessor, sort.direction] as const,
-    userGlobalDocument: (type: GlobalLegalDocumentType) => ['userGlobalDocument', type] as const,
-}
-
-// Prefixes rather than whole keys: each of these tables carries its sort in the key, and an
-// acknowledgement changes what every sort of it shows. React Query matches a key by prefix, so one
-// entry per table covers them all.
-export const agreementTableQueryKeyPrefixes = [
-    ['userStudyAgreements'],
-    ['userParticipationAgreements'],
-    ['orgStudyAgreements'],
-    ['orgParticipationAgreement'],
-] as const

@@ -1,4 +1,5 @@
 import { clerkMiddleware } from '@clerk/nextjs/server'
+import { isClerkAPIResponseError } from '@clerk/nextjs/errors'
 import { NextRequest, NextResponse } from 'next/server'
 import log from '@/lib/logger'
 import { Routes } from '@/lib/routes'
@@ -11,6 +12,7 @@ import { setSentryFromSession } from '@/lib/sentry'
 import { extractOrgSlugFromPath } from '@/lib/paths'
 import { UUID_RE } from '@/lib/collaboration-documents'
 import { REQUEST_PATH_HEADER } from '@/lib/request-path'
+import { hasVerifiedSecondFactor } from '@/lib/second-factor'
 import {
     CSP_HEADER,
     CSP_NONCE_HEADER,
@@ -21,6 +23,7 @@ import {
     isCspEnabled,
     reportingEndpointsValue,
 } from '@/lib/csp'
+import { env } from '@/server/config'
 
 const ANON_ROUTES: Array<string> = [
     '/about',
@@ -28,7 +31,13 @@ const ANON_ROUTES: Array<string> = [
     '/account/signin',
     '/account/invitation',
     '/editor-demo',
+    Routes.termsOfService,
+    Routes.privacyNotice,
 ]
+
+function isClerkRateLimit(error: unknown): boolean {
+    return isClerkAPIResponseError(error) && error.status === 429
+}
 
 function getOrgFromSlug(session: UserSession, orgSlug: string): Org | null {
     return Object.values(session.orgs).find((org) => org.slug === orgSlug) || null
@@ -37,6 +46,17 @@ function getOrgFromSlug(session: UserSession, orgSlug: string): Org | null {
 function redirectToDashboard(request: NextRequest, route: string, session: UserSession) {
     log.warn(`Blocking unauthorized ${route} route access to: `, request.url, `user: ${session.user.id}`)
     return NextResponse.redirect(new URL(Routes.dashboard, request.url))
+}
+
+const isMfaSetupPath = (pathname: string) =>
+    pathname === Routes.accountMfa || pathname.startsWith(`${Routes.accountMfa}/`)
+
+// Server actions get a 403, not a redirect: their fetch would follow it by replaying the POST.
+function refuseUnverifiedSession(req: NextRequest, clerkUserId: string | null) {
+    if (!req.headers.has('next-action')) return NextResponse.redirect(new URL(Routes.accountMfa, req.url))
+
+    log.warn(`Refusing a server action without a verified second factor on ${req.nextUrl.pathname}`, clerkUserId)
+    return new NextResponse(null, { status: 403 })
 }
 
 function sanitizeRedirectParam(req: NextRequest): NextResponse | null {
@@ -61,6 +81,7 @@ const SIGNIN_PARAM_VALIDATORS: Record<string, (value: string) => boolean> = {
     invite_not_found: (v) => v === '1',
     error: (v) => v === 'session',
     invite_id: (v) => UUID_RE.test(v),
+    mfa: (v) => v === 'verify',
 }
 
 // Next serializes every query param into the page's RSC payload, so DAST scanners report any value
@@ -86,10 +107,10 @@ export function continueWithNonce(req: NextRequest): NextResponse {
     // set, not append: a client-supplied value must never reach the key gate.
     headers.set(REQUEST_PATH_HEADER, req.nextUrl.pathname + req.nextUrl.search)
 
-    if (!isCspEnabled()) return NextResponse.next({ request: { headers } })
+    if (!isCspEnabled(env.NODE_ENV)) return NextResponse.next({ request: { headers } })
 
     const nonce = generateNonce()
-    const reportUrl = cspReportUrl()
+    const reportUrl = cspReportUrl(env.NEXT_PUBLIC_SENTRY_DSN || env.SENTRY_DSN, env)
     const policy = cspHeaderValue(nonce, reportUrl)
 
     // Do not collapse these two. Next learns the nonce only by parsing a `content-security-policy`
@@ -112,7 +133,7 @@ export const proxy = clerkMiddleware(async (auth, req) => {
     const signinSanitized = sanitizeSigninParams(req)
     if (signinSanitized) return signinSanitized
 
-    const { userId: clerkUserId, sessionClaims } = await auth()
+    const { userId: clerkUserId, sessionClaims, factorVerificationAge } = await auth()
 
     const isAnonRoute = ANON_ROUTES.some((r) => pathname.startsWith(r))
 
@@ -120,14 +141,20 @@ export const proxy = clerkMiddleware(async (auth, req) => {
     try {
         session = await marshalSession(clerkUserId, sessionClaims)
     } catch (error) {
-        log.error('Failed to marshal session:', error)
-        // marshalSession only throws for a user Clerk still considers authenticated, so stale
-        // metadata is recoverable: regenerate rather than bouncing them to signin.
-        try {
-            session = await marshalSession(clerkUserId, sessionClaims, { forceUpdate: true })
-        } catch (retryError) {
-            log.error('Failed to marshal session after forced metadata re-sync:', retryError)
-            // session stays null; the branch below falls back to BLANK_SESSION
+        if (isClerkRateLimit(error)) {
+            // The page builds the session again and reports the failure once; retrying now only
+            // spends another call against the limit (OTTER-1007).
+            log.info('Clerk rate-limited the session marshal: %O', error)
+        } else {
+            log.error('Failed to marshal session:', error)
+            // marshalSession only throws for a user Clerk still considers authenticated, so stale
+            // metadata is recoverable: regenerate rather than bouncing them to signin.
+            try {
+                session = await marshalSession(clerkUserId, sessionClaims, { forceUpdate: true })
+            } catch (retryError) {
+                log.error('Failed to marshal session after forced metadata re-sync:', retryError)
+                // session stays null; the branch below falls back to BLANK_SESSION
+            }
         }
     }
 
@@ -150,6 +177,11 @@ export const proxy = clerkMiddleware(async (auth, req) => {
             log.warn(`attempted to load ${pathname} while not logged in, redirecting to ${signInUrl}`)
             return NextResponse.redirect(signInUrl)
         }
+    }
+
+    // Signing in and accepting an invite run before the user has a second factor to verify.
+    if (!isAnonRoute && !isMfaSetupPath(pathname) && !hasVerifiedSecondFactor(factorVerificationAge)) {
+        return refuseUnverifiedSession(req, clerkUserId)
     }
 
     const currentOrgSlug = extractOrgSlugFromPath(pathname)

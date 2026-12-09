@@ -10,10 +10,6 @@ export type NavOrg = {
     isAdmin: boolean
 }
 
-// Which side nav rows carry the unread dot (OTTER-838). The query adds the user id, so writes that
-// change it invalidate by this prefix.
-export const NAV_UNREAD_QUERY_KEY = ['nav-unread']
-
 // My studies has one flag per tab, so either tab's table can patch its own half.
 export type NavUnread = { myStudies: Record<StudyRole, boolean>; orgSlugs: string[] }
 
@@ -66,7 +62,8 @@ export function orgSubnav(org: NavOrg): NavItem[] {
     return items
 }
 
-export function externalNavLinks(orgs: NavOrg[]): NavItem[] {
+// The docs sites open in new tabs; Support is a page of the app (OTTER-934).
+export function helpNavLinks(orgs: NavOrg[]): NavItem[] {
     const links: NavItem[] = []
     if (orgs.some(isResearchLab)) {
         links.push({ label: 'Data catalog', url: ExternalLinks.dataCatalog, icon: 'catalog' })
@@ -74,7 +71,7 @@ export function externalNavLinks(orgs: NavOrg[]): NavItem[] {
     if (orgs.some(isDataPartner)) {
         links.push({ label: 'Resource center', url: ExternalLinks.resourceCenter, icon: 'resources' })
     }
-    links.push({ label: 'Support', url: ExternalLinks.support, icon: 'support' })
+    links.push({ label: 'Support', url: Routes.support, icon: 'support' })
     return links
 }
 

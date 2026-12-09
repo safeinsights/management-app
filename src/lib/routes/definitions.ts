@@ -116,6 +116,8 @@ export const Routes = {
         StudyParams.extend({ userId: z.string().optional() }),
     ),
 
+    accountAgreements: '/account/agreements' as Route,
+
     accountKeys: '/account/keys' as Route,
 
     accountMfa: '/account/mfa' as Route,
@@ -127,6 +129,8 @@ export const Routes = {
     accountResetPassword: '/account/reset-password' as Route,
 
     accountSignin: '/account/signin' as Route,
+
+    accountInvitation: makeRoute(({ inviteId }) => `/account/invitation/${inviteId}`, InviteParams),
 
     accountInvitationSignup: makeRoute(({ inviteId }) => `/account/invitation/${inviteId}/signup`, InviteParams),
 
@@ -141,6 +145,13 @@ export const Routes = {
     userKey: '/user-key' as Route,
 
     legal: '/legal' as Route,
+
+    // Public, so an invitee can read them before an account exists.
+    termsOfService: '/terms-of-service' as Route,
+
+    privacyNotice: '/privacy-notice' as Route,
+
+    support: '/support' as Route,
 
     adminSettings: makeRoute(({ orgSlug }) => `/${orgSlug}/admin/settings`, OrgParams),
     adminTeam: makeRoute(({ orgSlug }) => `/${orgSlug}/admin/team`, OrgParams),
@@ -157,7 +168,6 @@ export const ExternalLinks = {
     // Empty-state links on the study tables (OTTER-617); reviewProcess shares resourceCenter's page today.
     studyLifecycle: 'https://dev-docs.sandbox.safeinsights.org/researchers/start-here/study-lifecycle/',
     reviewProcess: 'https://dev-docs.sandbox.safeinsights.org/data-organizations/',
-    support: 'https://r5fsm.share-na2.hsforms.com/2OY6Fbcx_SFCRNgC15mqqtg',
 } as const
 
 /**
