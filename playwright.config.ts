@@ -79,6 +79,9 @@ export default defineConfig({
         navigationTimeout: E2E_TIMEOUT,
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
+        // The theme respects reduced motion, so modals open without a transition. Under load
+        // Firefox drops a click that lands while a modal is still animating in.
+        contextOptions: { reducedMotion: 'reduce' },
     },
 
     timeout: E2E_TIMEOUT_LONG,
@@ -117,17 +120,14 @@ export default defineConfig({
             name: 'chromium',
             use: { ...devices['Desktop Chrome'] },
         },
-        // {
-        //     name: 'firefox',
-        //     use: { ...devices['Desktop Firefox'] },
-        //     dependencies: ['global setup'],
-        // },
-
-        // {
-        //     name: 'webkit',
-        //     use: { ...devices['Desktop Safari'] },
-        //     dependencies: ['global setup'],
-        // },
+        {
+            name: 'firefox',
+            use: { ...devices['Desktop Firefox'] },
+        },
+        {
+            name: 'webkit',
+            use: { ...devices['Desktop Safari'] },
+        },
 
         /* Test against mobile viewports. */
         // {

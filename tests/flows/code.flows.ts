@@ -60,6 +60,8 @@ export async function uploadCodeViaFileUpload(page: Page, mainCodeFile: string) 
         await expect(page.getByRole('radio', { name: `${mainFileName} is the main file`, exact: true })).toBeVisible()
     }).toPass()
 
+    // The main-file save re-renders the footer when it settles, and a click in flight then is lost.
+    await expect(page.getByText('All changes saved')).toBeVisible()
     const submitButton = page.getByRole('button', { name: /Submit code/i })
     await expect(submitButton).toBeEnabled()
     await submitButton.click()

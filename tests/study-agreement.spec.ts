@@ -26,6 +26,8 @@ test('a study with an unacknowledged Study Agreement is blocked until it is ackn
         // Declining has to lead somewhere: the modal covers the nav.
         await modal.getByRole('button', { name: 'Cancel' }).click()
         await page.waitForURL(/\/dashboard/)
+        // The dashboard has to finish arriving: Firefox aborts a goto issued while this navigation is in flight.
+        await expect(page.getByRole('row').filter({ hasText: studyTitle })).toBeVisible()
 
         // Cancelling settles nothing — re-entering asks again.
         await openStudy(page, studyTitle)

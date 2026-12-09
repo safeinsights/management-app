@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test'
 
+// The nav link's name gains "Updated" while the user has unseen study activity.
+export const myStudiesLink = (page: Page) => page.getByRole('link', { name: /^My studies( Updated)?$/ })
+
 export async function goto(page: Page, url: string) {
     await page.goto(url, { waitUntil: 'domcontentloaded' })
     // Set by HydrationMarker once the root Suspense boundary's content has hydrated. Segments with
@@ -14,6 +17,12 @@ export async function reload(page: Page) {
 
 // Navigate to a protected URL assuming the session is already restored from
 // storageState, then wait for hydration.
+// Safari on macOS tabs only to text fields unless Option is held, so plain Tab skips radios and buttons there.
+export async function pressTab(page: Page) {
+    const isMacWebKit = page.context().browser()?.browserType().name() === 'webkit' && process.platform === 'darwin'
+    await page.keyboard.press(isMacWebKit ? 'Alt+Tab' : 'Tab')
+}
+
 export const visitAsRole = async (page: Page, url: string) => {
     await goto(page, url)
 }

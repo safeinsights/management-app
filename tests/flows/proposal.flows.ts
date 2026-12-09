@@ -116,7 +116,10 @@ export async function fillAndSubmitProposal(page: Page, opts: { linkNotes?: bool
         await expect(linkCard).toBeHidden()
     }
 
+    // Centered first: at the viewport's bottom edge the dropdown opens below and then flips above,
+    // and Firefox lands the option click on the stale position, which closes the dropdown.
     const piSelect = page.getByRole('textbox', { name: 'Principal Investigator' })
+    await piSelect.evaluate((field) => field.scrollIntoView({ block: 'center' }))
     await piSelect.click()
     await page.getByRole('option').first().click()
 

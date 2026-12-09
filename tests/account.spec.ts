@@ -1,4 +1,4 @@
-import { authFileFor, expect, goto, test, TestingUsers, visitAsRole } from './e2e.helpers'
+import { authFileFor, expect, goto, myStudiesLink, test, TestingUsers, visitAsRole } from './e2e.helpers'
 import { testPublicKeyFingerprint, userPublicKeyFingerprint } from './e2e.seed'
 
 // The account pages outside the study flows: signing out, the security key, and a password reset.
@@ -60,6 +60,6 @@ test.describe('signed out', () => {
         await page.getByLabel('Confirm New password', { exact: true }).fill('TestPass1*')
         await page.getByRole('button', { name: 'Update password' }).click()
         await page.waitForURL('/dashboard')
-        await expect(page.getByRole('link', { name: 'My studies', exact: true })).toBeVisible()
+        await expect(myStudiesLink(page)).toBeVisible()
     })
 })

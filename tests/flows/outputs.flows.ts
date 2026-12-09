@@ -5,7 +5,7 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { visitAsRole } from './page'
+import { pressTab, visitAsRole } from './page'
 import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './dashboard.flows'
 
 // The two radios of the outputs decision (src/components/study/outputs-decision-section.tsx).
@@ -96,8 +96,10 @@ export async function reviewerSharesOutputs(
 
     await page.getByTestId(`outputs-decision-${decision}`).check()
 
+    // Opened from the keyboard: Safari does not focus a button on click, so only a keyboard
+    // open has a focused trigger to return to in every browser.
     const trigger = page.getByTestId('outputs-submit-decision')
-    await trigger.click()
+    await trigger.press('Enter')
 
     // Scope to the dialog: the page's own trigger and the modal's confirm share the label
     // "Submit decision", so an unscoped role query matches both once the modal is open.
@@ -114,7 +116,7 @@ export async function reviewerSharesOutputs(
     await expect(modal).toBeHidden()
     await expect(trigger).toBeFocused()
 
-    await trigger.click()
+    await trigger.press('Enter')
     await expect(modal).toBeVisible()
     await modal.getByRole('button', { name: 'Close' }).click()
     await expect(modal).toBeHidden()
@@ -153,7 +155,7 @@ export async function reviewerSeesValidationOnBlankSubmit(page: Page): Promise<v
     // handler returns early for want of a range selection and the assertion cannot fail.
     const typed = 'Checking the keyboard path.'
     await editor.fill(typed)
-    await page.keyboard.press('Tab')
+    await pressTab(page)
     await expect(editor).not.toBeFocused()
     // textContent(), not toHaveText: the latter normalizes whitespace, so it would pass on the very
     // tab character this asserts is absent.
@@ -168,7 +170,7 @@ export async function reviewerSeesValidationOnBlankSubmit(page: Page): Promise<v
     const firstOption = page.getByTestId('outputs-decision-share-outputs')
     const isFocused = () => firstOption.evaluate((el) => el === document.activeElement)
     for (let i = 0; i < 12 && !(await isFocused()); i++) {
-        await page.keyboard.press('Tab')
+        await pressTab(page)
     }
     await expect(firstOption).toBeFocused()
 }

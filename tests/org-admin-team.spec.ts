@@ -15,10 +15,13 @@ test("Org admin changes a member's permission but not their own", { tag: '@admin
     await expect(page.getByRole('heading', { name: 'Manage team', exact: true })).toBeVisible()
     await expect(roleOf(member.email)).toHaveValue('Contributor')
     await roleOf(member.email).click()
+    // No toast, so the action's response is the only signal that the write landed; a reload
+    // issued before it aborts the request in Firefox.
+    const saved = page.waitForResponse((response) => response.request().method() === 'POST' && response.ok())
     await page.getByRole('option', { name: 'Administrator' }).click()
     await expect(roleOf(member.email)).toHaveValue('Administrator')
+    await saved
 
-    // No toast: the refetch, and then a fresh load, are what show the write.
     await reload(page)
     await expect(roleOf(member.email)).toHaveValue('Administrator')
     // An admin cannot demote themselves by accident.

@@ -5,6 +5,7 @@ import {
     expectLegalLayoutToMatchDesign,
     LEGAL_DESIGN_VIEWPORT,
     goto,
+    pressTab,
     test,
     TestingUsers,
     visitAsRole,
@@ -31,11 +32,11 @@ test.describe('Organization Admin', () => {
         await page.getByRole('button', { name: /invite people/i }).click()
         await expect(page.getByRole('dialog', { name: /invite others to join your team/i })).toBeVisible()
         await page.getByLabel(/email/i).fill('not an email')
-        await page.keyboard.press('Tab')
+        await pressTab(page)
         await expect(page.getByText(/invalid email address/i)).toBeVisible()
 
         await page.getByLabel(/email/i).fill(email)
-        await page.keyboard.press('Tab')
+        await pressTab(page)
 
         await expect(page.getByText(/a permission must be selected/i)).toBeVisible()
 

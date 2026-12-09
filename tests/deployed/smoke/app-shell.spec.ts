@@ -1,3 +1,4 @@
+import { myStudiesLink } from '../../flows/page'
 import { expect, test } from '../fixtures'
 
 // The front door: CloudFront in front of the app Lambda, the static assets behind the /assets/*
@@ -31,7 +32,7 @@ test('client-side navigation reaches the app', async ({ roleContext }) => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
     // A React Server Components request (`_rsc`) is what a click costs; it must come back from the Lambda.
     const rsc = page.waitForResponse((response) => response.url().includes('_rsc=') && response.status() === 200)
-    await page.getByRole('link', { name: 'My studies', exact: true }).first().click()
+    await myStudiesLink(page).first().click()
     await rsc
-    await expect(page.getByRole('link', { name: 'My studies', exact: true }).first()).toBeVisible()
+    await expect(myStudiesLink(page).first()).toBeVisible()
 })

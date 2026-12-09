@@ -40,6 +40,10 @@ buildspec.e2e-deployed.yml                      the same run as a CodePipeline t
 - One UI surface is driven live by exactly one test; a seeded or API-driven state is used elsewhere.
 - Global legal documents are never published inside a spec; the `legal` role belongs to one spec.
 - Locators are roles and labels; `data-testid` only where the hermetic specs already use one.
+- The hermetic tier runs every spec on Chromium, Firefox and WebKit; the deployed tier runs on
+  Chrome only, because its accounts and enclave are shared. A browser difference is handled in a
+  flow helper (`pressTab` for Safari's Tab order), not with a per-browser skip, unless Playwright
+  itself cannot do the step there.
 
 ## Hermetic tier
 

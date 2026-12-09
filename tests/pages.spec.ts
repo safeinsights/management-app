@@ -1,4 +1,4 @@
-import { authFileFor, expect, goto, test } from './e2e.helpers'
+import { authFileFor, expect, goto, myStudiesLink, test } from './e2e.helpers'
 
 // The pages around the app: the root, the build information, and the not-found view.
 
@@ -7,7 +7,7 @@ test.use({ storageState: authFileFor('reviewer') })
 test('The root page sends a signed-in user to their studies', async ({ page }) => {
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     await page.waitForURL('/dashboard')
-    await expect(page.getByRole('link', { name: 'My studies', exact: true })).toBeVisible()
+    await expect(myStudiesLink(page)).toBeVisible()
 })
 
 test('The about page reports the build', async ({ page }) => {

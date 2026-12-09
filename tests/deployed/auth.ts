@@ -1,12 +1,13 @@
 import { expect, type Page } from '@playwright/test'
 import { fillPinInput } from '../flows/lexical'
+import { myStudiesLink } from '../flows/page'
 import { type Account, currentCode } from './env'
 
 // Real Clerk sign-in through the app's own form, as a person does it. Ported from
 // qa-review/src/engine/auth.ts; the selectors are the app's (src/app/account/signin/*).
 
 // The one marker every signed-in page shares.
-export const signedInMarker = (page: Page) => page.getByRole('link', { name: 'My studies', exact: true }).first()
+export const signedInMarker = (page: Page) => myStudiesLink(page).first()
 
 const alreadySignedInNotice = (page: Page) => page.getByText(/already signed in/i).first()
 

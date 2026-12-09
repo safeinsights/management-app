@@ -2,7 +2,13 @@ import { authFileFor, expect, fillPinInput as fillOtp, test, visitAsRole, Page }
 
 test.describe('MFA Setup Visibility', () => {
     // Copying the recovery codes must succeed, or leaving asks for a confirmation first.
-    test.use({ storageState: authFileFor('reviewer'), permissions: ['clipboard-read', 'clipboard-write'] })
+    // Only Chromium has clipboard permissions to grant; Firefox and WebKit allow a write from a click.
+    test.use({
+        storageState: authFileFor('reviewer'),
+        permissions: async ({ browserName }, provide) => {
+            await provide(browserName === 'chromium' ? ['clipboard-read', 'clipboard-write'] : [])
+        },
+    })
 
     // Enrollment runs to the end: the fake issues a fixed secret, accepts any code and hands back
     // three recovery codes. SMS stops at the code step (tested below) because the fake holds no phone numbers.

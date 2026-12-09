@@ -219,9 +219,10 @@ jobs:
                   if-no-files-found: ignore
 
     # E2E tests in their own job, parallel with `unit`. Needs Postgres + S3 + the prebuilt
-    # app server (faked Clerk) + Playwright chromium. Emits raw coverage for `coverage`.
+    # app server (faked Clerk) + Playwright chromium, firefox and webkit. Emits raw coverage for
+    # `coverage` (chromium only: V8 coverage is a Chromium API).
     e2e:
-        timeout-minutes: 20
+        timeout-minutes: 30
         runs-on: ubuntu-latest
         # SECURITY (OTTER-545): runs PR-controlled code; keep permissions minimal.
         permissions: {}
@@ -334,10 +335,10 @@ jobs:
             # zero-flake rule. The ~12s saving is not worth an intermittent CI hang.
             - name: install playwright dependencies
               if: steps.pw-cache.outputs.cache-hit != 'true'
-              run: pnpm exec playwright install --with-deps --only-shell chromium
+              run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
             - name: pnpm exec playwright install-deps (cached browser)
               if: steps.pw-cache.outputs.cache-hit == 'true'
-              run: pnpm exec playwright install-deps chromium
+              run: pnpm exec playwright install-deps chromium firefox webkit
             - name: pnpm run test:e2e
               run: pnpm run test:e2e
             - name: upload e2e coverage

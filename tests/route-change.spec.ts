@@ -1,4 +1,4 @@
-import { authFileFor, expect, goto, test } from './e2e.helpers'
+import { authFileFor, expect, goto, myStudiesLink, test } from './e2e.helpers'
 
 // OTTER-734. The title comes from Next's metadata and the focus move from the router's commit
 // order, neither of which the unit tests' router mock reproduces, so only a browser shows that a
@@ -10,7 +10,7 @@ test.describe('client-side navigation', () => {
         await goto(page, '/openstax/dashboard')
         await expect(page).toHaveTitle('Dashboard - SafeInsights')
 
-        await page.getByRole('link', { name: 'My studies', exact: true }).click()
+        await myStudiesLink(page).click()
 
         await expect(page).toHaveTitle('My studies - SafeInsights')
         await expect(page.locator('#main-content')).toBeFocused()
