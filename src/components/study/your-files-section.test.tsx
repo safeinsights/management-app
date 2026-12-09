@@ -80,7 +80,9 @@ describe('YourFilesSection', () => {
         it('carries no description unless one is given', () => {
             renderWithProviders(<YourFilesSection ide={createMockIde()} dataPartnerName="Test Data Partner" />)
 
-            expect(screen.getByTestId('your-files-section')).toHaveTextContent('Code files')
+            expect(
+                within(screen.getByTestId('your-files-section')).getByRole('heading', { name: 'Files' }),
+            ).toBeInTheDocument()
             expect(screen.queryByText(/View and manage your code files/)).not.toBeInTheDocument()
         })
     })
@@ -107,7 +109,7 @@ describe('YourFilesSection', () => {
             )
 
             const section = screen.getByTestId('your-files-section')
-            expect(section).toHaveTextContent('Code files')
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(section).toHaveTextContent('View and manage your code files.')
             expect(within(section).queryByTestId('your-files-divider')).not.toBeInTheDocument()
         })
