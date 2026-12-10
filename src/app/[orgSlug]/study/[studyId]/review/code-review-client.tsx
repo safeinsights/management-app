@@ -290,7 +290,6 @@ function CodeReviewContent({ orgSlug, study, job, nav, initiallyEditable }: Cont
                 decision={confirming}
                 labName={labName}
                 content={CODE_DECISION_MODAL_CONTENT}
-                isOpen={confirming !== null}
                 onClose={closeConfirm}
                 onConfirm={handleConfirmSubmit}
                 isPending={isSubmitting}
