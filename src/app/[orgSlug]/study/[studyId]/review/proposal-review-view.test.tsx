@@ -1,16 +1,15 @@
-import { HocuspocusProvider } from '@hocuspocus/provider'
-import type * as Y from 'yjs'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { isSubmittedStudy, type Submitted } from '@/schema/study'
 import {
-    act,
     actionResult,
     beforeAll,
+    editorProviderFor,
     insertTestStudyJobData,
     mockSessionWithTestData,
     preloadEditor,
     renderWithProviders,
     screen,
+    syncEditorProvider,
     userEvent,
     waitFor,
     type Mock,
@@ -23,32 +22,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
 import type { Decision } from '@/lib/review-decision'
 import { PROPOSAL_DECISION_MAP_NAME, ProposalReviewView } from './proposal-review-view'
-
-type FakeProvider = {
-    configuration: { name?: string }
-    document: Y.Doc
-    isSynced: boolean
-    __emit: (event: string) => void
-}
-
-// The editor creates the provider lazily, so wait for it by document name.
-async function feedbackProvider(docName: string) {
-    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeProvider[] }
-    let provider: FakeProvider | undefined
-    await waitFor(() => {
-        provider = __instances.findLast((instance) => instance.configuration.name === docName)
-        expect(provider).toBeDefined()
-    })
-    return provider!
-}
-
-// What a reload looks like: the editor service hands back the stored document on the first sync.
-function syncDocument(provider: FakeProvider) {
-    act(() => {
-        provider.isSynced = true
-        provider.__emit('synced')
-    })
-}
 
 beforeAll(preloadEditor)
 
@@ -136,14 +109,14 @@ describe('ProposalReviewView', () => {
             renderWithProviders(
                 <ProposalReviewView orgSlug="test-org" study={study} priorEntries={[]} reviewVersion={1} />,
             )
-            return feedbackProvider(reviewFeedbackDocNameForVersion(study.id, 1))
+            return editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 1))
         }
 
         it('restores the decision saved in the review document after a reload', async () => {
             const provider = await renderView()
             provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'reject')
 
-            syncDocument(provider)
+            syncEditorProvider(provider)
 
             await waitFor(() => expect(screen.getByRole('radio', { name: /Decline and end study/ })).toBeChecked())
             expect(screen.getByRole('radio', { name: /Request revision/ })).not.toBeChecked()
@@ -152,7 +125,7 @@ describe('ProposalReviewView', () => {
         it('writes the chosen decision into the review document', async () => {
             const user = userEvent.setup()
             const provider = await renderView()
-            syncDocument(provider)
+            syncEditorProvider(provider)
 
             await user.click(screen.getByRole('radio', { name: /Request revision/ }))
 
