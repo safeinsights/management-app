@@ -1,5 +1,8 @@
 import { vi } from 'vitest'
+import { HocuspocusProvider } from '@hocuspocus/provider'
+import type * as Y from 'yjs'
 import {
+    act,
     actionResult,
     beforeAll,
     db,
@@ -18,10 +21,12 @@ import {
     within,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
+import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import type { StepNav } from '@/lib/study-screen'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { latestJobForStudy } from '@/server/db/queries'
 import { CodeReviewClient } from './code-review-client'
+import { CODE_DECISION_MAP_NAME } from './code-review-feedback-section'
 
 // A recorded decision emails the lab. Spread the real module: mailer reads SI_EMAIL from it.
 vi.mock('@/server/mailgun', async (importOriginal) => ({
@@ -70,6 +75,33 @@ const firstRadioIn = (testId: string) => within(screen.getByTestId(testId)).getA
 async function visitAndLeave(user: ReturnType<typeof userEvent.setup>, testId: string) {
     firstRadioIn(testId).focus()
     await user.click(screen.getByTestId('code-evaluation-attention'))
+}
+
+type FakeProvider = {
+    configuration: { name?: string }
+    document: Y.Doc
+    isSynced: boolean
+    __emit: (event: string) => void
+}
+
+// The editor creates the provider lazily, so wait for it by document name.
+async function feedbackProvider(jobId: string) {
+    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeProvider[] }
+    const docName = codeReviewFeedbackDocName(jobId)
+    let provider: FakeProvider | undefined
+    await waitFor(() => {
+        provider = __instances.findLast((instance) => instance.configuration.name === docName)
+        expect(provider).toBeDefined()
+    })
+    return provider!
+}
+
+// What a reload looks like: the editor service hands back the stored document on the first sync.
+function syncDocument(provider: FakeProvider) {
+    act(() => {
+        provider.isSynced = true
+        provider.__emit('synced')
+    })
 }
 
 beforeAll(preloadEditor)
@@ -419,5 +451,62 @@ describe('CodeReviewClient decision selector', () => {
         expect(screen.getByTestId('code-review-closed-alert')).toBeInTheDocument()
         expect(screen.getByRole('link', { name: /previous step/i })).toHaveAttribute('href', previousHref)
         expect(screen.queryByTestId('code-review-submit')).not.toBeInTheDocument()
+    })
+})
+
+describe('CodeReviewClient decision draft (OTTER-947)', () => {
+    const renderClient = async () => {
+        const { study, job, orgSlug, nav } = await setupValidReviewableJob()
+        renderWithProviders(
+            <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
+        )
+        return { job, provider: await feedbackProvider(job.id) }
+    }
+
+    it('restores the decision saved in the review document after a reload', async () => {
+        const { provider } = await renderClient()
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
+
+        syncDocument(provider)
+
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-needs-clarification')).toBeChecked())
+        expect(screen.getByTestId('code-review-decision-approve')).not.toBeChecked()
+    })
+
+    it('writes the chosen decision into the review document', async () => {
+        const user = userEvent.setup()
+        const { provider } = await renderClient()
+        syncDocument(provider)
+
+        await user.click(screen.getByTestId('code-review-decision-approve'))
+
+        await waitFor(() => expect(provider.document.getMap(CODE_DECISION_MAP_NAME).get('decision')).toBe('approve'))
+    })
+
+    it('keeps the criteria and the decision apart in the document', async () => {
+        const { provider } = await renderClient()
+        provider.document.getMap('evaluationCriteria').set('proposalAlignment', 'no')
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
+
+        syncDocument(provider)
+
+        const row = screen.getByTestId('criteria-row-proposalAlignment')
+        await waitFor(() => expect(row.querySelector('input[type="radio"][value="no"]')).toBeChecked())
+        expect(screen.getByTestId('code-review-decision-approve')).toBeChecked()
+    })
+
+    it('submits the restored decision', async () => {
+        const user = userEvent.setup()
+        const { provider } = await renderClient()
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
+        syncDocument(provider)
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
+
+        await fillFeedback()
+        await fillAllCriteria(user)
+        await user.click(screen.getByTestId('code-review-submit'))
+
+        const dialog = await screen.findByRole('dialog')
+        expect(dialog).toHaveTextContent('Approve code?')
     })
 })
