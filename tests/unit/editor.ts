@@ -1,5 +1,6 @@
 import { HocuspocusProvider } from '@hocuspocus/provider'
-import { act } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
+import type * as Y from 'yjs'
 import { $createParagraphNode, $createTextNode, $getRoot, getNearestEditorFromDOMNode } from 'lexical'
 
 const lexicalTextNode = (text: string) => ({
@@ -81,6 +82,32 @@ export const simulateEditorSave = async (docName?: string) => {
 
     await act(async () => {
         provider.__simulateSave()
+    })
+}
+
+type FakeDocumentProvider = {
+    configuration: { name?: string }
+    document: Y.Doc
+    isSynced: boolean
+    __emit: (event: string) => void
+}
+
+/** The provider a collaborative editor created for `docName`, once the lazily loaded editor has mounted. */
+export const editorProviderFor = async (docName: string) => {
+    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeDocumentProvider[] }
+    let provider: FakeDocumentProvider | undefined
+    await waitFor(() => {
+        provider = __instances.findLast((instance) => instance.configuration.name === docName)
+        if (!provider) throw new Error(`No collaborative editor provider named "${docName}" has been created`)
+    })
+    return provider!
+}
+
+/** The first sync, which on a reload hands back the stored document. Set its content before calling this. */
+export const syncEditorProvider = (provider: FakeDocumentProvider) => {
+    act(() => {
+        provider.isSynced = true
+        provider.__emit('synced')
     })
 }
 

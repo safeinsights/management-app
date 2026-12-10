@@ -1,12 +1,10 @@
 import { vi } from 'vitest'
-import { HocuspocusProvider } from '@hocuspocus/provider'
-import type * as Y from 'yjs'
 import {
-    act,
     actionResult,
     beforeAll,
     db,
     describe,
+    editorProviderFor,
     expect,
     insertTestStudyJobData,
     it,
@@ -15,6 +13,7 @@ import {
     renderWithProviders,
     screen,
     setEditorText,
+    syncEditorProvider,
     userEvent,
     waitFor,
     waitForPendingMutations,
@@ -75,33 +74,6 @@ const firstRadioIn = (testId: string) => within(screen.getByTestId(testId)).getA
 async function visitAndLeave(user: ReturnType<typeof userEvent.setup>, testId: string) {
     firstRadioIn(testId).focus()
     await user.click(screen.getByTestId('code-evaluation-attention'))
-}
-
-type FakeProvider = {
-    configuration: { name?: string }
-    document: Y.Doc
-    isSynced: boolean
-    __emit: (event: string) => void
-}
-
-// The editor creates the provider lazily, so wait for it by document name.
-async function feedbackProvider(jobId: string) {
-    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeProvider[] }
-    const docName = codeReviewFeedbackDocName(jobId)
-    let provider: FakeProvider | undefined
-    await waitFor(() => {
-        provider = __instances.findLast((instance) => instance.configuration.name === docName)
-        expect(provider).toBeDefined()
-    })
-    return provider!
-}
-
-// What a reload looks like: the editor service hands back the stored document on the first sync.
-function syncDocument(provider: FakeProvider) {
-    act(() => {
-        provider.isSynced = true
-        provider.__emit('synced')
-    })
 }
 
 beforeAll(preloadEditor)
@@ -460,14 +432,14 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
         renderWithProviders(
             <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
         )
-        return { job, provider: await feedbackProvider(job.id) }
+        return { job, provider: await editorProviderFor(codeReviewFeedbackDocName(job.id)) }
     }
 
     it('restores the decision saved in the review document after a reload', async () => {
         const { provider } = await renderClient()
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
 
-        syncDocument(provider)
+        syncEditorProvider(provider)
 
         await waitFor(() => expect(screen.getByTestId('code-review-decision-needs-clarification')).toBeChecked())
         expect(screen.getByTestId('code-review-decision-approve')).not.toBeChecked()
@@ -476,7 +448,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
     it('writes the chosen decision into the review document', async () => {
         const user = userEvent.setup()
         const { provider } = await renderClient()
-        syncDocument(provider)
+        syncEditorProvider(provider)
 
         await user.click(screen.getByTestId('code-review-decision-approve'))
 
@@ -488,7 +460,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
         provider.document.getMap('evaluationCriteria').set('proposalAlignment', 'no')
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
 
-        syncDocument(provider)
+        syncEditorProvider(provider)
 
         const row = screen.getByTestId('criteria-row-proposalAlignment')
         await waitFor(() => expect(row.querySelector('input[type="radio"][value="no"]')).toBeChecked())
@@ -499,7 +471,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
         const user = userEvent.setup()
         const { provider } = await renderClient()
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
-        syncDocument(provider)
+        syncEditorProvider(provider)
         await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
 
         await fillFeedback()
