@@ -195,6 +195,7 @@ function EditableBody({
                 jobId={job.id}
                 decisionValue={decision.selected}
                 onDecisionChange={onDecisionChange}
+                onDecisionRestore={decision.restore}
                 onDecisionBlur={decision.onBlur}
                 decisionError={decision.error}
                 labName={labName}

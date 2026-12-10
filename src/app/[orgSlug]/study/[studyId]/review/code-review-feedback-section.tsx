@@ -7,14 +7,20 @@ import { RequiredIndicator } from '@/components/required-indicator'
 import { DecisionRadio } from '@/components/study/decision-radio'
 import { fieldErrorId, FieldErrorBox, radioGroupAria, useWidgetBlur } from '@/components/form-field'
 import { DecisionFeedbackEditor } from './decision-feedback-editor'
-import { usePublishCodeReviewFeedbackProvider } from '@/lib/realtime/code-review-feedback-provider-context'
+import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
+import {
+    useCodeReviewFeedbackProvider,
+    usePublishCodeReviewFeedbackProvider,
+} from '@/lib/realtime/code-review-feedback-provider-context'
 import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
-import type { CodeDecision } from '@/lib/review-decision'
+import { CODE_DECISIONS, type CodeDecision } from '@/lib/review-decision'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 const SECTION_HEADING_ID = 'code-review-decision-heading'
 export const FEEDBACK_INPUT_ID = 'code-review-feedback'
 export const DECISION_GROUP_ID = 'code-review-decision-group'
+// The draft decision rides the feedback document, and so its authorization and submit-time delete (OTTER-947).
+export const CODE_DECISION_MAP_NAME = 'codeReviewDecision'
 
 type CodeReviewFeedbackSectionProps = {
     feedback: ReturnType<typeof useReviewFeedback>
@@ -22,6 +28,7 @@ type CodeReviewFeedbackSectionProps = {
     jobId: string
     decisionValue: CodeDecision | null
     onDecisionChange: (next: CodeDecision) => void
+    onDecisionRestore: (next: CodeDecision | null) => void
     onDecisionBlur: () => void
     decisionError: ReactNode
     labName: string
@@ -141,16 +148,45 @@ function DecisionRadioGroup({
     )
 }
 
+function useCodeDecisionDraft({
+    value,
+    onChange,
+    onRestore,
+}: {
+    value: CodeDecision | null
+    onChange: (next: CodeDecision) => void
+    onRestore: (next: CodeDecision | null) => void
+}) {
+    const provider = useCodeReviewFeedbackProvider()
+    const { pushDecision } = useYjsDecisionMap({
+        provider,
+        mapName: CODE_DECISION_MAP_NAME,
+        decisions: CODE_DECISIONS,
+        selected: value,
+        onRestore,
+    })
+    return (next: CodeDecision) => {
+        onChange(next)
+        pushDecision(next)
+    }
+}
+
 export function CodeReviewFeedbackSection({
     feedback,
     studyId,
     jobId,
     decisionValue,
     onDecisionChange,
+    onDecisionRestore,
     onDecisionBlur,
     decisionError,
     labName,
 }: CodeReviewFeedbackSectionProps) {
+    const handleDecisionChange = useCodeDecisionDraft({
+        value: decisionValue,
+        onChange: onDecisionChange,
+        onRestore: onDecisionRestore,
+    })
     return (
         <Paper p="xxl" data-testid="code-review-section">
             <Stack gap="lg">
@@ -165,7 +201,7 @@ export function CodeReviewFeedbackSection({
                 <FeedbackEditor feedback={feedback} studyId={studyId} jobId={jobId} />
                 <DecisionRadioGroup
                     value={decisionValue}
-                    onChange={onDecisionChange}
+                    onChange={handleDecisionChange}
                     onBlur={onDecisionBlur}
                     error={decisionError}
                     labName={labName}
