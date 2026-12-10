@@ -190,8 +190,10 @@ function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion
 export function ProposalReviewView(props: ProposalReviewViewProps) {
     const isEditable = !isSubmittedProposalReviewStatus(props.study.status)
 
+    // A new version needs a fresh form, or the last round's decision would seed its draft.
     return (
         <StudyKickOutProvider
+            key={props.reviewVersion}
             studyId={props.study.id}
             orgSlug={props.orgSlug}
             editableStatuses={REVIEW_EDITABLE_STATUSES}
