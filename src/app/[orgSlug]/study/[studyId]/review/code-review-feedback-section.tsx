@@ -19,7 +19,8 @@ import { fontWeight, semanticColor } from '@/theme/tokens'
 const SECTION_HEADING_ID = 'code-review-decision-heading'
 export const FEEDBACK_INPUT_ID = 'code-review-feedback'
 export const DECISION_GROUP_ID = 'code-review-decision-group'
-// The draft decision rides the feedback document, and so its authorization and submit-time delete (OTTER-947).
+// The draft decision lives in the feedback document, so it gets that document's authorization and
+// submit-time delete (OTTER-947).
 export const CODE_DECISION_MAP_NAME = 'codeReviewDecision'
 
 type CodeReviewFeedbackSectionProps = {

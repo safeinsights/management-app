@@ -25,7 +25,8 @@ import { type StudyForReview } from './review-types'
 const REVIEW_EDITABLE_STATUSES = ['PENDING-REVIEW'] as const
 
 const FEEDBACK_INPUT_ID = 'review-feedback'
-// The draft decision rides the feedback document, and so its authorization and submit-time delete (OTTER-947).
+// The draft decision lives in the feedback document, so it gets that document's authorization and
+// submit-time delete (OTTER-947).
 export const PROPOSAL_DECISION_MAP_NAME = 'proposalReviewDecision'
 const ACTIONS_BAR_ID = 'review-actions-bar'
 
