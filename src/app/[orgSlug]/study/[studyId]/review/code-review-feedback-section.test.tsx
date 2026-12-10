@@ -42,6 +42,7 @@ function CodeFeedbackTestWrapper({ decisionError = null }: { decisionError?: str
                 jobId="test-job-id"
                 decisionValue={null}
                 onDecisionChange={vi.fn()}
+                onDecisionRestore={vi.fn()}
                 onDecisionBlur={vi.fn()}
                 decisionError={decisionError}
                 labName="Test Lab"

@@ -5,11 +5,16 @@ import { isSubmittedStudy, type Submitted } from '@/schema/study'
 import {
     actionResult,
     appendCodeResubmission,
+    beforeAll,
     db,
+    editorProviderFor,
     insertTestStudyJobData,
     mockSessionWithTestData,
+    preloadEditor,
+    renderRefreshable,
     renderWithProviders,
     screen,
+    syncEditorProvider,
     type Mock,
     userEvent,
     waitFor,
@@ -18,9 +23,13 @@ import dayjs from 'dayjs'
 import { useParams } from 'next/navigation'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { STATUS_ALERT_SEPARATOR } from '@/components/study/status-alert'
+import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { CodeReview } from './code-review'
+import { CODE_DECISION_MAP_NAME } from './code-review-feedback-section'
 
 const ORG_SLUG = 'test-org'
+
+beforeAll(preloadEditor)
 
 const ROUND_1_DATE = new Date('2026-04-02T10:00:00Z')
 const ROUND_2_DATE = new Date('2026-04-06T10:00:00Z')
@@ -40,6 +49,7 @@ const buildEntry = (overrides: Partial<CodeReviewFeedbackEntry> = {}): CodeRevie
 
 describe('CodeReview', () => {
     let study: Submitted<SelectedStudy>
+    let jobId: string
     let jobCreatedAt: Date
 
     beforeEach(async () => {
@@ -54,6 +64,7 @@ describe('CodeReview', () => {
         const loaded = actionResult(await getStudyAction({ studyId: dbStudy.id }))
         if (!isSubmittedStudy(loaded)) throw new Error('test fixture must be a submitted study')
         study = loaded
+        jobId = latestJobWithStatus.id
         jobCreatedAt = latestJobWithStatus.createdAt
         ;(useParams as Mock).mockReturnValue({ orgSlug: ORG_SLUG, studyId: study.id })
     })
@@ -305,6 +316,30 @@ describe('CodeReview', () => {
             expect(screen.getByTestId('security-scan-results')).toBeVisible()
             expect(screen.getByTestId('ai-summary')).not.toBeVisible()
             expect(screen.getByTestId('study-code-viewer')).not.toBeVisible()
+        })
+    })
+
+    describe('decision draft across rounds (OTTER-947)', () => {
+        it('starts the next round with no decision when the page refreshes into it', async () => {
+            const user = userEvent.setup()
+            const page = async () => CodeReview({ orgSlug: ORG_SLUG, study, entries: [], nav: {} })
+            const { refresh } = renderRefreshable(await page())
+            syncEditorProvider(await editorProviderFor(codeReviewFeedbackDocName(jobId)))
+            await user.click(screen.getByTestId('code-review-decision-approve'))
+
+            await appendCodeResubmission(jobId, jobCreatedAt)
+            const previous = await editorProviderFor(codeReviewFeedbackDocName(jobId))
+            refresh(await page())
+            // The round's document keeps its name, so wait for the remounted editor's own provider.
+            const next = await waitFor(async () => {
+                const provider = await editorProviderFor(codeReviewFeedbackDocName(jobId))
+                expect(provider).not.toBe(previous)
+                return provider
+            })
+            syncEditorProvider(next)
+
+            await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).not.toBeChecked())
+            expect(next.document.getMap(CODE_DECISION_MAP_NAME).size).toBe(0)
         })
     })
 })

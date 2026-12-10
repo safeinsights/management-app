@@ -1,9 +1,11 @@
 import { vi } from 'vitest'
 import {
+    act,
     actionResult,
     beforeAll,
     db,
     describe,
+    editorProviderFor,
     expect,
     insertTestStudyJobData,
     it,
@@ -12,16 +14,19 @@ import {
     renderWithProviders,
     screen,
     setEditorText,
+    syncEditorProvider,
     userEvent,
     waitFor,
     waitForPendingMutations,
     within,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
+import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import type { StepNav } from '@/lib/study-screen'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { latestJobForStudy } from '@/server/db/queries'
 import { CodeReviewClient } from './code-review-client'
+import { CODE_DECISION_MAP_NAME } from './code-review-feedback-section'
 
 // A recorded decision emails the lab. Spread the real module: mailer reads SI_EMAIL from it.
 vi.mock('@/server/mailgun', async (importOriginal) => ({
@@ -419,5 +424,96 @@ describe('CodeReviewClient decision selector', () => {
         expect(screen.getByTestId('code-review-closed-alert')).toBeInTheDocument()
         expect(screen.getByRole('link', { name: /previous step/i })).toHaveAttribute('href', previousHref)
         expect(screen.queryByTestId('code-review-submit')).not.toBeInTheDocument()
+    })
+})
+
+describe('CodeReviewClient decision draft (OTTER-947)', () => {
+    const renderClient = async () => {
+        const { study, job, orgSlug, nav } = await setupValidReviewableJob()
+        renderWithProviders(
+            <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
+        )
+        return { provider: await editorProviderFor(codeReviewFeedbackDocName(job.id)), studyId: study.id }
+    }
+
+    const recordedDecision = async (studyId: string) => {
+        const row = await db
+            .selectFrom('studyReviewComment')
+            .select('decision')
+            .where('studyId', '=', studyId)
+            .where('entryType', '=', 'DECISION')
+            .executeTakeFirstOrThrow()
+        return row.decision
+    }
+
+    const openDialogWithRestoredApprove = async () => {
+        const user = userEvent.setup()
+        const { provider, studyId } = await renderClient()
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
+        syncEditorProvider(provider)
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
+
+        await fillFeedback()
+        await fillAllCriteria(user)
+        await user.click(screen.getByTestId('code-review-submit'))
+        const dialog = await screen.findByRole('dialog')
+        return { user, provider, studyId, dialog }
+    }
+
+    it('restores the decision saved in the review document after a reload', async () => {
+        const { provider } = await renderClient()
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
+
+        syncEditorProvider(provider)
+
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-needs-clarification')).toBeChecked())
+        expect(screen.getByTestId('code-review-decision-approve')).not.toBeChecked()
+    })
+
+    it('writes the chosen decision into the review document', async () => {
+        const user = userEvent.setup()
+        const { provider } = await renderClient()
+        syncEditorProvider(provider)
+
+        await user.click(screen.getByTestId('code-review-decision-approve'))
+
+        await waitFor(() => expect(provider.document.getMap(CODE_DECISION_MAP_NAME).get('decision')).toBe('approve'))
+    })
+
+    it('keeps the criteria and the decision apart in the document', async () => {
+        const { provider } = await renderClient()
+        provider.document.getMap('evaluationCriteria').set('proposalAlignment', 'no')
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
+
+        syncEditorProvider(provider)
+
+        const row = screen.getByTestId('criteria-row-proposalAlignment')
+        await waitFor(() => expect(row.querySelector('input[type="radio"][value="no"]')).toBeChecked())
+        expect(screen.getByTestId('code-review-decision-approve')).toBeChecked()
+    })
+
+    it('submits the restored decision', async () => {
+        const { user, studyId, dialog } = await openDialogWithRestoredApprove()
+        expect(dialog).toHaveTextContent('Approve code?')
+
+        await user.click(within(dialog).getByRole('button', { name: 'Approve code' }))
+        await waitForPendingMutations()
+
+        expect(await recordedDecision(studyId)).toBe('APPROVE')
+    })
+
+    it('submits the decision the dialog opened with when a peer changes the draft', async () => {
+        const { user, provider, studyId, dialog } = await openDialogWithRestoredApprove()
+
+        act(() => {
+            provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
+        })
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-needs-clarification')).toBeChecked())
+
+        expect(dialog).toHaveTextContent('Approve code?')
+        await user.click(within(dialog).getByRole('button', { name: 'Approve code' }))
+        await waitForPendingMutations()
+
+        expect(await recordedDecision(studyId)).toBe('APPROVE')
     })
 })

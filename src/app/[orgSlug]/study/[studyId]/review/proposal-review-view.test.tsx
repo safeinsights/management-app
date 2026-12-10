@@ -1,22 +1,33 @@
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { isSubmittedStudy, type Submitted } from '@/schema/study'
 import {
+    act,
     actionResult,
+    beforeAll,
+    editorProviderFor,
     insertTestStudyJobData,
     mockSessionWithTestData,
+    preloadEditor,
+    renderRefreshable,
     renderWithProviders,
     screen,
+    setEditorText,
+    syncEditorProvider,
     userEvent,
     waitFor,
     type Mock,
 } from '@/tests/unit.helpers'
 import { lexicalJson } from '@/lib/lexical'
+import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { memoryRouter } from 'next-router-mock'
 import { useParams } from 'next/navigation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
 import type { Decision } from '@/lib/review-decision'
-import { ProposalReviewView } from './proposal-review-view'
+import { PROPOSAL_DECISION_MAP_NAME, ProposalReviewView } from './proposal-review-view'
+
+beforeAll(preloadEditor)
 
 describe('ProposalReviewView', () => {
     let study: Submitted<SelectedStudy>
@@ -97,6 +108,78 @@ describe('ProposalReviewView', () => {
         })
     })
 
+    describe('decision draft (OTTER-947)', () => {
+        const renderView = async () => {
+            renderWithProviders(
+                <ProposalReviewView orgSlug="test-org" study={study} priorEntries={[]} reviewVersion={1} />,
+            )
+            return editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 1))
+        }
+
+        it('starts the next version with no decision when the page refreshes into it', async () => {
+            const user = userEvent.setup()
+            const view = (reviewVersion: number) => (
+                <ProposalReviewView orgSlug="test-org" study={study} priorEntries={[]} reviewVersion={reviewVersion} />
+            )
+            const { refresh } = renderRefreshable(view(1))
+            syncEditorProvider(await editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 1)))
+            await user.click(screen.getByRole('radio', { name: /Request revision/ }))
+
+            refresh(view(2))
+            const next = await editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 2))
+            syncEditorProvider(next)
+
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Request revision/ })).not.toBeChecked())
+            expect(next.document.getMap(PROPOSAL_DECISION_MAP_NAME).size).toBe(0)
+        })
+
+        it('restores the decision saved in the review document after a reload', async () => {
+            const provider = await renderView()
+            provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'reject')
+
+            syncEditorProvider(provider)
+
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Decline and end study/ })).toBeChecked())
+            expect(screen.getByRole('radio', { name: /Request revision/ })).not.toBeChecked()
+        })
+
+        it('writes the chosen decision into the review document', async () => {
+            const user = userEvent.setup()
+            const provider = await renderView()
+            syncEditorProvider(provider)
+
+            await user.click(screen.getByRole('radio', { name: /Request revision/ }))
+
+            await waitFor(() =>
+                expect(provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).get('decision')).toBe(
+                    'needs-clarification',
+                ),
+            )
+        })
+
+        it('keeps the decision the dialog opened with when a peer changes the draft', async () => {
+            const user = userEvent.setup()
+            const provider = await renderView()
+            provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'approve')
+            syncEditorProvider(provider)
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Approve/ })).toBeChecked())
+            await setEditorText(
+                await screen.findByRole('textbox', { name: 'Initial request review feedback' }),
+                'sample feedback body',
+            )
+            await user.click(screen.getByRole('button', { name: 'Submit decision' }))
+            const dialog = await screen.findByRole('dialog')
+
+            act(() => {
+                provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'reject')
+            })
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Decline and end study/ })).toBeChecked())
+
+            expect(dialog).toHaveTextContent('Approve proposal?')
+            expect(dialog).not.toHaveTextContent('Decline proposal?')
+        })
+    })
+
     // Submit-wiring coverage lives in server/actions/study.actions.test.ts until OTTER-491
     // replaces the feedback Skeleton with a real editor.
 
@@ -153,7 +236,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="approve"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -173,7 +255,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="needs-clarification"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -194,7 +275,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="reject"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -214,7 +294,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision={null}
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -229,7 +308,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="approve"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending
@@ -249,7 +327,6 @@ describe('ProposalReviewView', () => {
                     <DecisionConfirmationModal
                         decision={decision}
                         labName={labName}
-                        isOpen
                         onClose={() => {}}
                         onConfirm={() => {}}
                         isPending={false}
@@ -259,6 +336,37 @@ describe('ProposalReviewView', () => {
                 expect(screen.getByRole('button', { name: expectedLabels[i] })).toBeInTheDocument()
                 unmount()
             })
+        })
+
+        // Mantine returns focus only from a modal that stays mounted through the close.
+        it.each([
+            ['Escape', () => userEvent.keyboard('{Escape}')],
+            ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+        ])('returns focus to Submit decision after closing with %s', async (_, close) => {
+            const Harness = () => {
+                const [confirming, setConfirming] = useState<Decision | null>(null)
+                return (
+                    <>
+                        <button onClick={() => setConfirming('approve')}>Submit decision</button>
+                        <DecisionConfirmationModal
+                            decision={confirming}
+                            labName={labName}
+                            onClose={() => setConfirming(null)}
+                            onConfirm={() => {}}
+                            isPending={false}
+                        />
+                    </>
+                )
+            }
+            renderWithProviders(<Harness />)
+            const trigger = screen.getByRole('button', { name: 'Submit decision' })
+
+            await userEvent.click(trigger)
+            await screen.findByRole('dialog')
+            await close()
+
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+            await waitFor(() => expect(trigger).toHaveFocus())
         })
     })
 
