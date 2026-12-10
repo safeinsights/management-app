@@ -3,9 +3,11 @@
 import { useProposalReviewMutation } from '@/hooks/use-proposal-review-mutation'
 import { useReviewDecision } from '@/hooks/use-review-decision'
 import { useReviewFeedback } from '@/hooks/use-review-feedback'
+import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
-import { ReviewFeedbackProviderShare } from '@/lib/realtime/review-feedback-provider-context'
+import { ReviewFeedbackProviderShare, useReviewFeedbackProvider } from '@/lib/realtime/review-feedback-provider-context'
+import { type Decision, PROPOSAL_DECISIONS } from '@/lib/review-decision'
 import { isSubmittedProposalReviewStatus } from '@/lib/proposal-review'
 import { ReviewSubmissionListener } from './review-submission-listener'
 import { ProposalReviewLayoutView } from './proposal-review-layout-view'
@@ -23,6 +25,8 @@ import { type StudyForReview } from './review-types'
 const REVIEW_EDITABLE_STATUSES = ['PENDING-REVIEW'] as const
 
 const FEEDBACK_INPUT_ID = 'review-feedback'
+// The draft decision rides the feedback document, and so its authorization and submit-time delete (OTTER-947).
+export const PROPOSAL_DECISION_MAP_NAME = 'proposalReviewDecision'
 const ACTIONS_BAR_ID = 'review-actions-bar'
 
 function scrollToFirstInvalidField(feedbackFlagged: boolean) {
@@ -56,6 +60,18 @@ function useProposalReview({
 }) {
     const feedback = useReviewFeedback(`Enter your decision for ${submittingLabName} before submitting.`)
     const decision = useReviewDecision()
+    const provider = useReviewFeedbackProvider()
+    const { pushDecision } = useYjsDecisionMap({
+        provider,
+        mapName: PROPOSAL_DECISION_MAP_NAME,
+        decisions: PROPOSAL_DECISIONS,
+        selected: decision.selected,
+        onRestore: decision.restore,
+    })
+    const onSelect = (next: Decision) => {
+        decision.onSelect(next)
+        pushDecision(next)
+    }
     const [modalOpen, { open: openModal, close: closeModal }] = useDisclosure(false)
 
     const { submitReview, isSubmitting } = useProposalReviewMutation({
@@ -93,7 +109,7 @@ function useProposalReview({
 
     return {
         feedback,
-        decision,
+        decision: { ...decision, onSelect },
         handleSubmit,
         modalOpen,
         closeModal,
@@ -121,8 +137,8 @@ const ReviewActionsBar: FC<ReviewActionsBarProps> = ({ study, isSubmitting, onSu
     )
 }
 
-// Lives inside <ReviewFeedbackProviderShare> so useProposalReviewMutation can reach the editor's
-// HocuspocusProvider; without the split it would call the hook above its provider and throw.
+// Lives inside <ReviewFeedbackProviderShare> so useProposalReview can reach the editor's HocuspocusProvider
+// for the decision draft; without the split it would call the hook above its provider and throw.
 function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion }: ProposalReviewViewProps) {
     const { feedback, decision, handleSubmit, modalOpen, closeModal, handleConfirmSubmit, isSubmitting } =
         useProposalReview({
