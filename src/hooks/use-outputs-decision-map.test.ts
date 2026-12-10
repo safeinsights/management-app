@@ -171,7 +171,7 @@ describe('useOutputsDecisionMap', () => {
         expect(onRestore).not.toHaveBeenCalled()
     })
 
-    it('keeps a decision this reviewer picked through a re-sync after a peer picked the other one', async () => {
+    it("keeps this reviewer's radio through a re-sync, without overwriting a peer's newer pick", async () => {
         const doc = new Y.Doc()
         const provider = createFakeYjsProvider(doc)
         const { hook, onRestore } = setupHook({ provider })
@@ -186,7 +186,7 @@ describe('useOutputsDecisionMap', () => {
         onRestore.mockClear()
         act(() => provider.triggerSynced())
 
-        expect(decisionMapOf(doc).get(DECISION_KEY)).toBe('share-feedback-only')
+        expect(decisionMapOf(doc).get(DECISION_KEY)).toBe('share-outputs')
         expect(onRestore).not.toHaveBeenCalledWith('share-outputs')
     })
 
