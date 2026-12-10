@@ -306,7 +306,8 @@ jobs:
               id: pw-cache
               with:
                   path: ~/.cache/ms-playwright
-                  key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}
+                  # The browser list is in the key so a cache saved with fewer browsers is not reused.
+                  key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-chromium-firefox-webkit
             - name: provision db
               run: pnpm run db:migrate
             - name: build and run server
