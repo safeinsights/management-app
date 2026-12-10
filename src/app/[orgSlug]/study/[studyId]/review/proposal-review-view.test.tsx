@@ -21,6 +21,7 @@ import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { memoryRouter } from 'next-router-mock'
 import { useParams } from 'next/navigation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
 import type { Decision } from '@/lib/review-decision'
 import { PROPOSAL_DECISION_MAP_NAME, ProposalReviewView } from './proposal-review-view'
@@ -217,7 +218,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="approve"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -237,7 +237,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="needs-clarification"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -258,7 +257,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="reject"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -278,7 +276,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision={null}
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending={false}
@@ -293,7 +290,6 @@ describe('ProposalReviewView', () => {
                 <DecisionConfirmationModal
                     decision="approve"
                     labName={labName}
-                    isOpen
                     onClose={() => {}}
                     onConfirm={() => {}}
                     isPending
@@ -313,7 +309,6 @@ describe('ProposalReviewView', () => {
                     <DecisionConfirmationModal
                         decision={decision}
                         labName={labName}
-                        isOpen
                         onClose={() => {}}
                         onConfirm={() => {}}
                         isPending={false}
@@ -323,6 +318,37 @@ describe('ProposalReviewView', () => {
                 expect(screen.getByRole('button', { name: expectedLabels[i] })).toBeInTheDocument()
                 unmount()
             })
+        })
+
+        // Mantine returns focus only from a modal that stays mounted through the close.
+        it.each([
+            ['Escape', () => userEvent.keyboard('{Escape}')],
+            ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+        ])('returns focus to Submit decision after closing with %s', async (_, close) => {
+            const Harness = () => {
+                const [confirming, setConfirming] = useState<Decision | null>(null)
+                return (
+                    <>
+                        <button onClick={() => setConfirming('approve')}>Submit decision</button>
+                        <DecisionConfirmationModal
+                            decision={confirming}
+                            labName={labName}
+                            onClose={() => setConfirming(null)}
+                            onConfirm={() => {}}
+                            isPending={false}
+                        />
+                    </>
+                )
+            }
+            renderWithProviders(<Harness />)
+            const trigger = screen.getByRole('button', { name: 'Submit decision' })
+
+            await userEvent.click(trigger)
+            await screen.findByRole('dialog')
+            await close()
+
+            await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+            await waitFor(() => expect(trigger).toHaveFocus())
         })
     })
 

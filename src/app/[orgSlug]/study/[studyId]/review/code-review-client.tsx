@@ -295,7 +295,6 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
                 decision={confirming}
                 labName={labName}
                 content={CODE_DECISION_MODAL_CONTENT}
-                isOpen={confirming !== null}
                 onClose={closeConfirm}
                 onConfirm={handleConfirmSubmit}
                 isPending={isSubmitting}

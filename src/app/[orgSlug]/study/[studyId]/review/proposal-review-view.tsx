@@ -178,7 +178,6 @@ function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion
                 <DecisionConfirmationModal
                     decision={confirming}
                     labName={study.submittingLabName}
-                    isOpen={confirming !== null}
                     onClose={closeModal}
                     onConfirm={handleConfirmSubmit}
                     isPending={isSubmitting}
