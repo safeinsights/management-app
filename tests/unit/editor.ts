@@ -63,7 +63,23 @@ export const preloadEditor = async () => {
     await import('@/components/editable-text/collaborative-editor')
 }
 
-type FakeCollaborativeProvider = { configuration: { name?: string }; __simulateSave: () => void }
+type FakeEditorProvider = {
+    configuration: { name?: string }
+    document: Y.Doc
+    isSynced: boolean
+    __emit: (event: string) => void
+    __simulateSave: () => void
+}
+
+// The newest provider the Hocuspocus mock created, so a remounted editor's provider wins over its predecessor.
+const latestEditorProvider = (docName?: string) => {
+    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeEditorProvider[] }
+    const provider = __instances.findLast((instance) => !docName || instance.configuration.name === docName)
+    if (!provider) {
+        throw new Error(`No collaborative editor provider${docName ? ` named "${docName}"` : ''} has been created`)
+    }
+    return provider
+}
 
 /**
  * Drives one autosave round trip so a save indicator reaches "All changes saved". Without it the
@@ -72,39 +88,17 @@ type FakeCollaborativeProvider = { configuration: { name?: string }; __simulateS
  * Call once the editor has mounted: it takes the newest provider. `docName` picks one of several.
  */
 export const simulateEditorSave = async (docName?: string) => {
-    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeCollaborativeProvider[] }
-    const matching = docName ? __instances.filter((p) => p.configuration.name === docName) : __instances
-    const provider = matching.at(-1)
-
-    if (!provider) {
-        throw new Error(`No collaborative editor provider${docName ? ` named "${docName}"` : ''} has been created`)
-    }
-
+    const provider = latestEditorProvider(docName)
     await act(async () => {
         provider.__simulateSave()
     })
 }
 
-type FakeDocumentProvider = {
-    configuration: { name?: string }
-    document: Y.Doc
-    isSynced: boolean
-    __emit: (event: string) => void
-}
-
 /** The provider a collaborative editor created for `docName`, once the lazily loaded editor has mounted. */
-export const editorProviderFor = async (docName: string) => {
-    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeDocumentProvider[] }
-    let provider: FakeDocumentProvider | undefined
-    await waitFor(() => {
-        provider = __instances.findLast((instance) => instance.configuration.name === docName)
-        if (!provider) throw new Error(`No collaborative editor provider named "${docName}" has been created`)
-    })
-    return provider!
-}
+export const editorProviderFor = (docName: string) => waitFor(() => latestEditorProvider(docName))
 
 /** The first sync, which on a reload hands back the stored document. Set its content before calling this. */
-export const syncEditorProvider = (provider: FakeDocumentProvider) => {
+export const syncEditorProvider = (provider: FakeEditorProvider) => {
     act(() => {
         provider.isSynced = true
         provider.__emit('synced')
