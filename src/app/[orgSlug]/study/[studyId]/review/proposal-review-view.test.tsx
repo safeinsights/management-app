@@ -8,6 +8,7 @@ import {
     insertTestStudyJobData,
     mockSessionWithTestData,
     preloadEditor,
+    renderRefreshable,
     renderWithProviders,
     screen,
     setEditorText,
@@ -114,6 +115,23 @@ describe('ProposalReviewView', () => {
             )
             return editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 1))
         }
+
+        it('starts the next version with no decision when the page refreshes into it', async () => {
+            const user = userEvent.setup()
+            const view = (reviewVersion: number) => (
+                <ProposalReviewView orgSlug="test-org" study={study} priorEntries={[]} reviewVersion={reviewVersion} />
+            )
+            const { refresh } = renderRefreshable(view(1))
+            syncEditorProvider(await editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 1)))
+            await user.click(screen.getByRole('radio', { name: /Request revision/ }))
+
+            refresh(view(2))
+            const next = await editorProviderFor(reviewFeedbackDocNameForVersion(study.id, 2))
+            syncEditorProvider(next)
+
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Request revision/ })).not.toBeChecked())
+            expect(next.document.getMap(PROPOSAL_DECISION_MAP_NAME).size).toBe(0)
+        })
 
         it('restores the decision saved in the review document after a reload', async () => {
             const provider = await renderView()
