@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import { Alert, Box, Button, Stack } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
 import { useForm } from '@/common'
 
 import { StepNavigation } from '@/components/study/step-navigation'
@@ -63,7 +62,9 @@ const flaggedFields = (
 function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId: string; labName: string }) {
     const feedback = useReviewFeedback(`Enter your feedback for ${labName}.`)
     const decision = useReviewDecision<CodeDecision>()
-    const [confirmOpen, { open: openConfirm, close: closeConfirm }] = useDisclosure(false)
+    // Captured when the dialog opens, so a peer's later pick cannot change what the reviewer confirms.
+    const [confirming, setConfirming] = useState<CodeDecision | null>(null)
+    const closeConfirm = () => setConfirming(null)
     // State (not a ref): must re-render so validateOnBlur and the gated decision blur see the flip.
     const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false)
 
@@ -106,16 +107,16 @@ function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId
             return
         }
 
-        openConfirm()
+        setConfirming(decision.selected)
     }
 
     const handleConfirmSubmit = () => {
-        if (decision.selected === null) return
+        if (confirming === null) return
         const criteriaDraft = evaluationForm.getValues().criteria
         if (!allCriteriaAnswered(criteriaDraft)) return
         submitReview(
             {
-                decision: decision.selected,
+                decision: confirming,
                 feedback: feedback.value,
                 criteria: criteriaDraft,
             },
@@ -139,7 +140,7 @@ function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId
         decision: { ...decision, onBlur: conditionalDecisionBlur },
         evaluationForm,
         handleSubmit,
-        confirmOpen,
+        confirming,
         closeConfirm,
         handleConfirmSubmit,
         isSubmitting,
@@ -249,7 +250,7 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
         decision,
         evaluationForm,
         handleSubmit,
-        confirmOpen,
+        confirming,
         closeConfirm,
         handleConfirmSubmit,
         isSubmitting,
@@ -291,10 +292,10 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
             </CodeReviewFeedbackProviderShare>
 
             <DecisionConfirmationModal
-                decision={decision.selected}
+                decision={confirming}
                 labName={labName}
                 content={CODE_DECISION_MODAL_CONTENT}
-                isOpen={confirmOpen}
+                isOpen={confirming !== null}
                 onClose={closeConfirm}
                 onConfirm={handleConfirmSubmit}
                 isPending={isSubmitting}

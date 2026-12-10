@@ -13,8 +13,7 @@ import { ReviewSubmissionListener } from './review-submission-listener'
 import { ProposalReviewLayoutView } from './proposal-review-layout-view'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
 import { Button, Group } from '@mantine/core'
-import { useDisclosure } from '@mantine/hooks'
-import { type FC } from 'react'
+import { type FC, useState } from 'react'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
 import { ProposalSection, proposalReviewStep } from './proposal-section'
@@ -73,7 +72,9 @@ function useProposalReview({
         decision.onSelect(next)
         pushDecision(next)
     }
-    const [modalOpen, { open: openModal, close: closeModal }] = useDisclosure(false)
+    // Captured when the dialog opens, so a peer's later pick cannot change what the reviewer confirms.
+    const [confirming, setConfirming] = useState<Decision | null>(null)
+    const closeModal = () => setConfirming(null)
 
     const { submitReview, isSubmitting } = useProposalReviewMutation({
         studyId,
@@ -90,15 +91,15 @@ function useProposalReview({
             return
         }
 
-        openModal()
+        setConfirming(decision.selected)
     }
 
     const handleConfirmSubmit = () => {
-        if (decision.selected === null) {
+        if (confirming === null) {
             return
         }
         submitReview(
-            { decision: decision.selected, feedback: feedback.value },
+            { decision: confirming, feedback: feedback.value },
             {
                 onError: () => {
                     closeModal()
@@ -112,7 +113,7 @@ function useProposalReview({
         feedback,
         decision: { ...decision, onSelect },
         handleSubmit,
-        modalOpen,
+        confirming,
         closeModal,
         handleConfirmSubmit,
         isSubmitting,
@@ -141,7 +142,7 @@ const ReviewActionsBar: FC<ReviewActionsBarProps> = ({ study, isSubmitting, onSu
 // Lives inside <ReviewFeedbackProviderShare> so useProposalReview can reach the editor's HocuspocusProvider
 // for the decision draft; without the split it would call the hook above its provider and throw.
 function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion }: ProposalReviewViewProps) {
-    const { feedback, decision, handleSubmit, modalOpen, closeModal, handleConfirmSubmit, isSubmitting } =
+    const { feedback, decision, handleSubmit, confirming, closeModal, handleConfirmSubmit, isSubmitting } =
         useProposalReview({
             orgSlug,
             studyId: study.id,
@@ -175,9 +176,9 @@ function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion
             actions={<ReviewActionsBar study={study} isSubmitting={isSubmitting} onSubmit={handleSubmit} />}
             modals={
                 <DecisionConfirmationModal
-                    decision={decision.selected}
+                    decision={confirming}
                     labName={study.submittingLabName}
-                    isOpen={modalOpen}
+                    isOpen={confirming !== null}
                     onClose={closeModal}
                     onConfirm={handleConfirmSubmit}
                     isPending={isSubmitting}

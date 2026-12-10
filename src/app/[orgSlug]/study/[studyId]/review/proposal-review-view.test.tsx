@@ -1,6 +1,7 @@
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { isSubmittedStudy, type Submitted } from '@/schema/study'
 import {
+    act,
     actionResult,
     beforeAll,
     editorProviderFor,
@@ -9,6 +10,7 @@ import {
     preloadEditor,
     renderWithProviders,
     screen,
+    setEditorText,
     syncEditorProvider,
     userEvent,
     waitFor,
@@ -134,6 +136,28 @@ describe('ProposalReviewView', () => {
                     'needs-clarification',
                 ),
             )
+        })
+
+        it('keeps the decision the dialog opened with when a peer changes the draft', async () => {
+            const user = userEvent.setup()
+            const provider = await renderView()
+            provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'approve')
+            syncEditorProvider(provider)
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Approve/ })).toBeChecked())
+            await setEditorText(
+                await screen.findByRole('textbox', { name: 'Initial request review feedback' }),
+                'sample feedback body',
+            )
+            await user.click(screen.getByRole('button', { name: 'Submit decision' }))
+            const dialog = await screen.findByRole('dialog')
+
+            act(() => {
+                provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'reject')
+            })
+            await waitFor(() => expect(screen.getByRole('radio', { name: /Decline and end study/ })).toBeChecked())
+
+            expect(dialog).toHaveTextContent('Approve proposal?')
+            expect(dialog).not.toHaveTextContent('Decline proposal?')
         })
     })
 

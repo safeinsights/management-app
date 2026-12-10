@@ -1,5 +1,6 @@
 import { vi } from 'vitest'
 import {
+    act,
     actionResult,
     beforeAll,
     db,
@@ -432,11 +433,35 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
         renderWithProviders(
             <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
         )
-        return editorProviderFor(codeReviewFeedbackDocName(job.id))
+        return { provider: await editorProviderFor(codeReviewFeedbackDocName(job.id)), studyId: study.id }
+    }
+
+    const recordedDecision = async (studyId: string) => {
+        const row = await db
+            .selectFrom('studyReviewComment')
+            .select('decision')
+            .where('studyId', '=', studyId)
+            .where('entryType', '=', 'DECISION')
+            .executeTakeFirstOrThrow()
+        return row.decision
+    }
+
+    const openDialogWithRestoredApprove = async () => {
+        const user = userEvent.setup()
+        const { provider, studyId } = await renderClient()
+        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
+        syncEditorProvider(provider)
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
+
+        await fillFeedback()
+        await fillAllCriteria(user)
+        await user.click(screen.getByTestId('code-review-submit'))
+        const dialog = await screen.findByRole('dialog')
+        return { user, provider, studyId, dialog }
     }
 
     it('restores the decision saved in the review document after a reload', async () => {
-        const provider = await renderClient()
+        const { provider } = await renderClient()
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
 
         syncEditorProvider(provider)
@@ -447,7 +472,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
 
     it('writes the chosen decision into the review document', async () => {
         const user = userEvent.setup()
-        const provider = await renderClient()
+        const { provider } = await renderClient()
         syncEditorProvider(provider)
 
         await user.click(screen.getByTestId('code-review-decision-approve'))
@@ -456,7 +481,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
     })
 
     it('keeps the criteria and the decision apart in the document', async () => {
-        const provider = await renderClient()
+        const { provider } = await renderClient()
         provider.document.getMap('evaluationCriteria').set('proposalAlignment', 'no')
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
 
@@ -468,17 +493,27 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
     })
 
     it('submits the restored decision', async () => {
-        const user = userEvent.setup()
-        const provider = await renderClient()
-        provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
-        syncEditorProvider(provider)
-        await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
-
-        await fillFeedback()
-        await fillAllCriteria(user)
-        await user.click(screen.getByTestId('code-review-submit'))
-
-        const dialog = await screen.findByRole('dialog')
+        const { user, studyId, dialog } = await openDialogWithRestoredApprove()
         expect(dialog).toHaveTextContent('Approve code?')
+
+        await user.click(within(dialog).getByRole('button', { name: 'Approve code' }))
+        await waitForPendingMutations()
+
+        expect(await recordedDecision(studyId)).toBe('APPROVE')
+    })
+
+    it('submits the decision the dialog opened with when a peer changes the draft', async () => {
+        const { user, provider, studyId, dialog } = await openDialogWithRestoredApprove()
+
+        act(() => {
+            provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
+        })
+        await waitFor(() => expect(screen.getByTestId('code-review-decision-needs-clarification')).toBeChecked())
+
+        expect(dialog).toHaveTextContent('Approve code?')
+        await user.click(within(dialog).getByRole('button', { name: 'Approve code' }))
+        await waitForPendingMutations()
+
+        expect(await recordedDecision(studyId)).toBe('APPROVE')
     })
 })
