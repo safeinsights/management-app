@@ -432,11 +432,11 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
         renderWithProviders(
             <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
         )
-        return { job, provider: await editorProviderFor(codeReviewFeedbackDocName(job.id)) }
+        return editorProviderFor(codeReviewFeedbackDocName(job.id))
     }
 
     it('restores the decision saved in the review document after a reload', async () => {
-        const { provider } = await renderClient()
+        const provider = await renderClient()
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'needs-clarification')
 
         syncEditorProvider(provider)
@@ -447,7 +447,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
 
     it('writes the chosen decision into the review document', async () => {
         const user = userEvent.setup()
-        const { provider } = await renderClient()
+        const provider = await renderClient()
         syncEditorProvider(provider)
 
         await user.click(screen.getByTestId('code-review-decision-approve'))
@@ -456,7 +456,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
     })
 
     it('keeps the criteria and the decision apart in the document', async () => {
-        const { provider } = await renderClient()
+        const provider = await renderClient()
         provider.document.getMap('evaluationCriteria').set('proposalAlignment', 'no')
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
 
@@ -469,7 +469,7 @@ describe('CodeReviewClient decision draft (OTTER-947)', () => {
 
     it('submits the restored decision', async () => {
         const user = userEvent.setup()
-        const { provider } = await renderClient()
+        const provider = await renderClient()
         provider.document.getMap(CODE_DECISION_MAP_NAME).set('decision', 'approve')
         syncEditorProvider(provider)
         await waitFor(() => expect(screen.getByTestId('code-review-decision-approve')).toBeChecked())
