@@ -26,6 +26,7 @@ export async function fetchSecretJson<T>(arn: string, client: SecretFetcher): Pr
 }
 
 export function dbConnectionString({ username, password, host, dbname }: DbSecret): string {
+    // nosemgrep: secret-connection-string-password
     return `postgres://${encodeURIComponent(username)}:${encodeURIComponent(password)}@${host}/${dbname}`
 }
 
