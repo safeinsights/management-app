@@ -562,6 +562,25 @@ describe('Org Actions', () => {
             ])
         })
 
+        it('orders Data Partners whose names differ only in case by slug', async () => {
+            const suffix = faker.string.alpha(8).toLowerCase()
+            // The test database sorts "acme" before "Acme", so SQL ordering would fail this; the slug tie-break must win.
+            for (const [slug, name] of [
+                [`a-${suffix}`, `Acme ${suffix}`],
+                [`b-${suffix}`, `acme ${suffix}`],
+            ]) {
+                const org = await insertTestOrg({ slug, name, type: 'enclave' })
+                await insertTestCodeEnv({ orgId: org.id, language: 'R', isTesting: false })
+            }
+
+            const result = actionResult(await getStudyCapableEnclaveOrgsAction())
+
+            expect(result.map((o) => o.slug).filter((slug) => slug.endsWith(suffix))).toEqual([
+                `a-${suffix}`,
+                `b-${suffix}`,
+            ])
+        })
+
         // A stale session can leave orgSlug empty; it must fail validation, not 500 the page.
         it('rejects an empty orgSlug with a validation error', async () => {
             const result = await getLanguagesForOrgAction({ orgSlug: '' })
