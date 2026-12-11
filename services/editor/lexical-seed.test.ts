@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
-import { SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed'
+import { NOTE_DRAFT_COLUMN, SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed'
 
 const SAMPLE_LEXICAL_JSON = JSON.stringify({
     root: {
@@ -87,6 +87,15 @@ describe('SLUG_TO_STUDY_COLUMN', () => {
             'project-summary': 'project_summary',
             impact: 'impact',
             'additional-notes': 'additional_notes',
+        })
+    })
+})
+
+describe('NOTE_DRAFT_COLUMN', () => {
+    it('maps both resubmission note kinds to their draft column', () => {
+        expect(NOTE_DRAFT_COLUMN).toEqual({
+            'proposal-resubmission-note': 'proposal_resubmission_note_draft',
+            'code-resubmission-note': 'code_resubmission_note_draft',
         })
     })
 })

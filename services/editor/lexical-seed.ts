@@ -32,6 +32,12 @@ export const SLUG_TO_STUDY_COLUMN: Record<ProposalTextSlug, string> = {
     'additional-notes': 'additional_notes',
 }
 
+// Note kind → its draft column, which seeds the shared note the first time it opens.
+export const NOTE_DRAFT_COLUMN = {
+    'proposal-resubmission-note': 'proposal_resubmission_note_draft',
+    'code-resubmission-note': 'code_resubmission_note_draft',
+} as const
+
 // The note draft column holds plain text (pre-OTTER-658 rows) or Lexical JSON;
 // normalize either into seedable Lexical JSON. Mirrors src/lib/lexical.ts's
 // isValidLexicalState/lexicalJson pair, duplicated per this service's policy.
