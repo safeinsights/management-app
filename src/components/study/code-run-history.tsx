@@ -207,14 +207,17 @@ export function usePriorRunOutputs(runs: PriorCodeRun[], role: CodeRunRole = 're
     }
 }
 
-// The topmost open row the reader can see, counting its body too, so a long open row whose header
-// has scrolled away is still the one held.
+// The topmost open row the reader is on: shown whole, or filling half the area below the header.
+// A sliver at the screen's edge does not count, or holding it would scroll the new outputs away.
 export function openRowOnScreen(rows: HTMLElement[]): HTMLElement | undefined {
+    const viewTop = APP_SHELL.headerHeight
+    const viewHeight = window.innerHeight - viewTop
     let topmost: { row: HTMLElement; top: number } | undefined
     for (const row of rows) {
         const { top, bottom } = row.getBoundingClientRect()
-        const isOnScreen = bottom > APP_SHELL.headerHeight && top < window.innerHeight
-        if (isOnScreen && (!topmost || top < topmost.top)) topmost = { row, top }
+        const shown = Math.min(bottom, window.innerHeight) - Math.max(top, viewTop)
+        const isRead = shown > 0 && shown >= Math.min(bottom - top, viewHeight / 2)
+        if (isRead && (!topmost || top < topmost.top)) topmost = { row, top }
     }
     return topmost?.row
 }

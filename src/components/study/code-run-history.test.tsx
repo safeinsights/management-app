@@ -558,10 +558,18 @@ describe('openRowOnScreen', () => {
         expect(openRowOnScreen([placedAt(600), upper])).toBe(upper)
     })
 
-    it('counts a row whose header scrolled away while its body is still on screen', () => {
+    it('counts a row whose header scrolled away while its body fills the screen', () => {
         window.innerHeight = 1024
-        const long = placedAt(-400, 600)
+        const long = placedAt(-400, 1200)
         expect(openRowOnScreen([placedAt(500), long])).toBe(long)
+    })
+
+    it('skips a row that only peeks in at the edge of the screen', () => {
+        window.innerHeight = 1024
+        const read = placedAt(400, 300)
+        expect(openRowOnScreen([placedAt(-500, 600), read, placedAt(1000, 300)])).toBe(read)
+        expect(openRowOnScreen([placedAt(1000, 300)])).toBeUndefined()
+        expect(openRowOnScreen([placedAt(-500, 600)])).toBeUndefined()
     })
 
     it('finds nothing when every open row is off screen', () => {

@@ -66,9 +66,19 @@ describe('holdScrollPosition', () => {
         expect(scrollBy).not.toHaveBeenCalled()
     })
 
-    it('releases on a scroll the hold did not cause', () => {
-        heldRow(300)
+    it('corrects a scroll the browser made before the observer saw the layout', () => {
+        const { moveTo } = heldRow(300)
         setScrollY(250)
+        moveTo(420)
+        window.dispatchEvent(new Event('scroll'))
+        expect(isScrollPositionHeld()).toBe(true)
+        expect(scrollBy).toHaveBeenCalledWith({ top: 120, behavior: 'instant' })
+    })
+
+    it('releases on a scroll the hold did not cause', () => {
+        const { moveTo } = heldRow(300)
+        setScrollY(250)
+        moveTo(50)
         window.dispatchEvent(new Event('scroll'))
         expect(isScrollPositionHeld()).toBe(false)
     })

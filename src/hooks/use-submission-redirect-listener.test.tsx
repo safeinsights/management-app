@@ -17,6 +17,7 @@ import {
 } from '@/tests/unit.helpers'
 import { YjsWebsocketProvider, __resetSharedYjsWebsocketForTests } from '@/lib/realtime/yjs-websocket-context'
 import { OUTPUTS_DECIDED_NOTICE } from '@/lib/outputs-review'
+import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
 import { StudyEventsProvider, useStudyEvents } from './use-study-events'
 import { useSubmissionRedirectListener, type SubmissionEventType } from './use-submission-redirect-listener'
 
@@ -146,6 +147,8 @@ describe('useSubmissionRedirectListener', () => {
         // the shared id keeps that from becoming a second notice.
         expect(lastToast().id).toBe(OUTPUTS_DECIDED_NOTICE.id)
         expect(memoryRouter.asPath).toBe(`/${ORG_SLUG}/study/${studyId}/review`)
+        // OTTER-1099: a failed submit of this tab must not stay on screen over the decided page.
+        expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('redirects once for two events', async () => {

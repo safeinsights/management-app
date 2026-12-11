@@ -41,8 +41,8 @@ export function showOutputsDecisionFailure({ error, isSaved }: { error: unknown;
     })
 }
 
-// Error notices never auto-close and the decided page keeps the same path, so nothing else would
-// take an earlier failure down once a retry starts.
+// Error notices never auto-close and the decided page keeps the same path, so an earlier failure
+// has to be taken down when a retry starts or when any tab's decision closes the round.
 export function hideOutputsDecisionFailure() {
     notifications.hide(FAILURE_NOTIFICATION_ID)
 }

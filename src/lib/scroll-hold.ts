@@ -13,26 +13,35 @@ export function holdScrollPosition(element: HTMLElement | undefined): void {
 
     const startTop = element.getBoundingClientRect().top
     let expectedY = window.scrollY
+    // Where the element sits in the page. Only layout moves it there; scrolling does not.
+    let pageTop = startTop + expectedY
 
-    // ResizeObserver runs after layout and before paint, so the shift is never painted.
-    const observer = new ResizeObserver(() => {
+    const correct = () => {
         if (!element.isConnected) {
             releaseScrollPosition()
             return
         }
-        const drift = element.getBoundingClientRect().top - startTop
-        if (Math.abs(drift) >= 1) window.scrollBy({ top: drift, behavior: 'instant' })
+        const top = element.getBoundingClientRect().top
+        pageTop = top + window.scrollY
+        if (Math.abs(top - startTop) >= 1) window.scrollBy({ top: top - startTop, behavior: 'instant' })
         // A scroll the browser made in this layout (scroll anchoring, clamping) is not the reader's.
         expectedY = window.scrollY
-    })
+    }
+
+    // ResizeObserver runs after layout and before paint, so the shift is never painted.
+    const observer = new ResizeObserver(correct)
     observer.observe(document.body)
     const main = document.getElementById(MAIN_CONTENT_ID)
     if (main) observer.observe(main)
 
     // Any input ends the hold, so the page never scrolls under a reviewer who is typing.
     const release = () => releaseScrollPosition()
+    // A browser scroll from a layout the observer has not seen yet arrives first, and the element
+    // has moved in the page; a reader's scroll leaves it where it was.
+    const movedInPage = () => Math.abs(element.getBoundingClientRect().top + window.scrollY - pageTop) >= 1
     const onScroll = () => {
-        if (Math.abs(window.scrollY - expectedY) > 1) releaseScrollPosition()
+        if (!element.isConnected || movedInPage()) correct()
+        else if (Math.abs(window.scrollY - expectedY) > 1) releaseScrollPosition()
     }
     const listenerOptions = { capture: true, passive: true }
     for (const type of RELEASE_EVENTS) window.addEventListener(type, release, listenerOptions)
