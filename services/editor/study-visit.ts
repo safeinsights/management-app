@@ -15,8 +15,9 @@ export function editorUserIds(contexts: unknown[]): string[] {
     return [...new Set(ids)]
 }
 
-// The side whose dashboard counts the document's edits, the same split as the app's ownEditsAtSql.
-// A save stamps only that side, so a dual-role editor's other side keeps its dot (OTTER-1078).
+// The side that edits the document: the Data Partner writes the feedback documents, the lab writes
+// the proposal and its code. A save stamps only that side, so a dual-role editor's other side keeps
+// its dot (OTTER-1078).
 export function audienceForDocument(parsed: ParsedDocumentName): StudySide | null {
     switch (parsed.kind) {
         case 'review-feedback':
