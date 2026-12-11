@@ -1,4 +1,15 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import {
+    BLANK_UUID,
+    describe,
+    expect,
+    it,
+    renderWithProviders,
+    screen,
+    syncProposalFieldsDoc,
+    userEvent,
+    waitFor,
+    within,
+} from '@/tests/unit.helpers'
 import { ProposalProvider, type ProposalDraftData } from '@/contexts/proposal'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { ProposalForm } from './form'
@@ -29,6 +40,12 @@ const renderForm = (data: ProposalDraftData = draftData, props: Partial<Paramete
             />
         </ProposalProvider>,
     )
+
+// The datasets and PI fields and Submit stay locked until the live draft syncs (OTTER-1066).
+const syncFieldsDoc = async (container: HTMLElement) => {
+    syncProposalFieldsDoc(STUDY_ID)
+    await waitFor(() => expect(container.querySelector('input#datasets')).not.toBeDisabled())
+}
 
 describe('ProposalForm study title removal (OTTER-690)', () => {
     it('does not render a Study title field', () => {
@@ -192,6 +209,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
     it('flags every empty required field at once, with the card wording', async () => {
         const user = userEvent.setup()
         renderForm(emptyDraft)
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -202,9 +220,29 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
         expect(screen.getByText('Select a Principal Investigator before continuing.')).toBeInTheDocument()
     })
 
+    // Until the sync the form holds values older than the saved draft, and Edit proposal would
+    // resubmit them (OTTER-1066).
+    it('does not submit before the saved values have loaded', async () => {
+        const user = userEvent.setup()
+        const { container } = renderForm(emptyDraft)
+        const submit = screen.getByRole('button', { name: 'Submit proposal' })
+        const piSelect = container.querySelector(`#${PI_SELECT_ID}`)
+
+        expect(submit).toBeDisabled()
+        expect(piSelect).toBeDisabled()
+        await user.click(submit)
+        expect(screen.queryByText('Select a dataset of interest before continuing.')).not.toBeInTheDocument()
+
+        syncProposalFieldsDoc(STUDY_ID)
+
+        expect(submit).toBeEnabled()
+        expect(piSelect).toBeEnabled()
+    })
+
     it('moves focus to the first flagged field in page order', async () => {
         const user = userEvent.setup()
-        renderForm(emptyDraft)
+        const { container } = renderForm(emptyDraft)
+        await syncFieldsDoc(container)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -214,6 +252,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
     it('flags only the fields that are actually empty', async () => {
         const user = userEvent.setup()
         renderForm({ ...emptyDraft, datasets: ['dataset-1'] })
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -235,6 +274,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
             piName: undefined,
             piUserId: undefined,
         })
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 

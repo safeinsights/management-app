@@ -11,6 +11,7 @@ import {
     mockSessionWithTestData,
     renderWithProviders,
     screen,
+    syncProposalFieldsDoc,
     userEvent,
     waitFor,
     within,
@@ -64,8 +65,8 @@ const renderFooter = ({
     draft = VALID_PROPOSAL_DRAFT,
     note = VALID_NOTE,
     studyId = STUDY_ID,
-}: { draft?: EditResubmitDraftData; note?: string; studyId?: string } = {}) =>
-    renderWithProviders(
+}: { draft?: EditResubmitDraftData; note?: string; studyId?: string } = {}) => {
+    const view = renderWithProviders(
         <EditResubmitProvider studyId={studyId} draftData={draft}>
             <NoteProbe note={note} />
             <NoteSection />
@@ -77,6 +78,10 @@ const renderFooter = ({
             />
         </EditResubmitProvider>,
     )
+    // Resubmit stays disabled until the live draft has synced (OTTER-1066).
+    syncProposalFieldsDoc(studyId)
+    return view
+}
 
 const resubmitButton = () => screen.getByRole('button', { name: 'Resubmit proposal' })
 

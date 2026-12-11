@@ -1,6 +1,7 @@
 import { HocuspocusProvider } from '@hocuspocus/provider'
 import { act } from '@testing-library/react'
 import { $createParagraphNode, $createTextNode, $getRoot, getNearestEditorFromDOMNode } from 'lexical'
+import { proposalFieldsDocName } from '@/lib/collaboration-documents'
 
 const lexicalTextNode = (text: string) => ({
     detail: 0,
@@ -81,6 +82,21 @@ export const simulateEditorSave = async (docName?: string) => {
 
     await act(async () => {
         provider.__simulateSave()
+    })
+}
+
+type FakeSyncableProvider = { configuration: { name?: string }; isSynced: boolean; __emit: (event: string) => void }
+
+/** Reports the first sync of a mounted proposal-fields document, which unlocks its fields and Submit. */
+export const syncProposalFieldsDoc = (studyId: string) => {
+    const docName = proposalFieldsDocName(studyId)
+    const { __instances } = HocuspocusProvider as unknown as { __instances: FakeSyncableProvider[] }
+    const provider = __instances.filter((p) => p.configuration.name === docName).at(-1)
+    if (!provider) throw new Error(`no HocuspocusProvider was created for ${docName}`)
+
+    act(() => {
+        provider.isSynced = true
+        provider.__emit('synced')
     })
 }
 
