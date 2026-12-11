@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { CompiledQuery } from 'kysely'
+import type { StudyStatus } from '../../src/database/types.ts'
+import { db, insertTestStudyJobData } from '../../tests/unit.helpers'
 
 import {
     authenticate,
@@ -22,6 +25,36 @@ import {
 
 const STUDY_ID = '019ddb2a-5f38-74ea-b401-94fd79839071'
 const JOB_ID = '019ddb2a-5f38-74ea-b401-94fd798390ff'
+
+// The editor service talks to Postgres through a bare pg-style query; run it on the test database.
+const pgQuery: DbQuery = {
+    async query<T extends Record<string, unknown>>(text: string, values?: unknown[]) {
+        const result = await db.executeQuery<T>(CompiledQuery.raw(text, values))
+        return { rows: result.rows, rowCount: Number(result.numAffectedRows ?? 0) }
+    },
+}
+
+const studyWithCodeNotes = async ({
+    status = 'APPROVED',
+    notes = 0,
+}: { status?: StudyStatus; notes?: number } = {}) => {
+    const { study, job } = await insertTestStudyJobData({ studyStatus: status, jobStatus: 'CODE-SUBMITTED' })
+    for (let round = 2; round < notes + 2; round++) {
+        await db
+            .insertInto('studyReviewComment')
+            .values({
+                studyId: study.id,
+                studyJobId: job.id,
+                authorId: study.researcherId,
+                body: { root: { type: 'root', children: [] } },
+                reviewKind: 'CODE',
+                entryType: 'RESUBMISSION-NOTE',
+                round,
+            })
+            .execute()
+    }
+    return { study, job }
+}
 
 describe('parseDocumentName', () => {
     it.each([1, 2, 17, 123])('parses versioned review-feedback documents (v%i)', (version) => {
@@ -617,26 +650,32 @@ describe('hasFilesDecision', () => {
 })
 
 describe('isCodeResubmissionNoteRoundOpen', () => {
-    const countDb = (count: number): DbQuery => ({
-        query: (async () => ({ rows: [{ count }], rowCount: 1 })) as DbQuery['query'],
-    })
-
     it('is open while the version is the next note to be submitted', async () => {
-        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, countDb(0))).resolves.toBe(true)
-        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 3, countDb(2))).resolves.toBe(true)
+        const { study: fresh } = await studyWithCodeNotes()
+        const { study: twoRounds } = await studyWithCodeNotes({ notes: 2 })
+        await expect(isCodeResubmissionNoteRoundOpen(fresh.id, 1, pgQuery)).resolves.toBe(true)
+        await expect(isCodeResubmissionNoteRoundOpen(twoRounds.id, 3, pgQuery)).resolves.toBe(true)
     })
 
     it('is closed once that note exists', async () => {
-        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, countDb(1))).resolves.toBe(false)
+        const { study } = await studyWithCodeNotes({ notes: 1 })
+        await expect(isCodeResubmissionNoteRoundOpen(study.id, 1, pgQuery)).resolves.toBe(false)
     })
 
     it('counts only the study CODE resubmission notes', async () => {
-        const query = vi.fn(async () => ({ rows: [{ count: 0 }], rowCount: 1 }))
-        await isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, { query } as unknown as DbQuery)
-        expect(query).toHaveBeenCalledWith(
-            expect.stringMatching(/review_kind = 'CODE'[\s\S]*entry_type = 'RESUBMISSION-NOTE'/),
-            [STUDY_ID],
-        )
+        const { study, job } = await studyWithCodeNotes()
+        const comment = { studyId: study.id, studyJobId: job.id, authorId: study.researcherId, round: 1 }
+        const body = { root: { type: 'root', children: [] } }
+        await db
+            .insertInto('studyReviewComment')
+            .values([
+                { ...comment, body, reviewKind: 'CODE', entryType: 'NOTE' },
+                { ...comment, body, reviewKind: 'RESULTS', entryType: 'RESUBMISSION-NOTE' },
+            ])
+            .execute()
+        await studyWithCodeNotes({ notes: 1 })
+
+        await expect(isCodeResubmissionNoteRoundOpen(study.id, 1, pgQuery)).resolves.toBe(true)
     })
 })
 
@@ -693,24 +732,21 @@ describe('shouldPersistDocument', () => {
     })
 
     describe('code-resubmission-note', () => {
-        const parsed = { kind: 'code-resubmission-note', studyId: STUDY_ID, version: 2 } as const
-        const codeNoteDb = (status: string, submittedNotes: number): DbQuery => ({
-            query: (async (text: string) =>
-                text.includes('study_review_comment')
-                    ? { rows: [{ count: submittedNotes }], rowCount: 1 }
-                    : { rows: [{ status }], rowCount: 1 }) as DbQuery['query'],
-        })
+        const secondRoundNote = (studyId: string) => ({ kind: 'code-resubmission-note', studyId, version: 2 }) as const
 
         it('persists while the study is APPROVED and the round is open', async () => {
-            await expect(shouldPersistDocument(parsed, codeNoteDb('APPROVED', 1))).resolves.toBe(true)
+            const { study } = await studyWithCodeNotes({ notes: 1 })
+            await expect(shouldPersistDocument(secondRoundNote(study.id), pgQuery)).resolves.toBe(true)
         })
 
         it('blocks persistence once the round note has been submitted', async () => {
-            await expect(shouldPersistDocument(parsed, codeNoteDb('APPROVED', 2))).resolves.toBe(false)
+            const { study } = await studyWithCodeNotes({ notes: 2 })
+            await expect(shouldPersistDocument(secondRoundNote(study.id), pgQuery)).resolves.toBe(false)
         })
 
         it('blocks persistence when the study is not APPROVED', async () => {
-            await expect(shouldPersistDocument(parsed, codeNoteDb('ARCHIVED', 1))).resolves.toBe(false)
+            const { study } = await studyWithCodeNotes({ status: 'ARCHIVED', notes: 1 })
+            await expect(shouldPersistDocument(secondRoundNote(study.id), pgQuery)).resolves.toBe(false)
         })
     })
 
