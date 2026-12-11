@@ -3,6 +3,7 @@ import { db } from '@/database'
 import {
     createFakeClerkOrgs,
     enableClerkOrgSync,
+    faker,
     insertTestJobStatus,
     insertTestOrg,
     insertTestStudyJobData,
@@ -20,6 +21,7 @@ import {
     ensureRoundJobForUpload,
     findOrCreateOrgMembership,
     getOrCreateCurrentRoundJob,
+    markStudyOpened,
     markStudyUpdated,
     syncUserOrgsToClerk,
 } from './mutations'
@@ -419,7 +421,12 @@ describe('markStudyUpdated (OTTER-937)', () => {
         const earlier = new Date(Date.now() - 60_000)
         await stampStudyOpened(study.id, [actor.id, other.id], earlier)
 
-        await markStudyUpdated(db, { studyId: study.id, userId: actor.id, set: { status: 'CHANGE-REQUESTED' } })
+        await markStudyUpdated(db, {
+            studyId: study.id,
+            userId: actor.id,
+            audience: 'reviewer',
+            set: { status: 'CHANGE-REQUESTED' },
+        })
 
         const updated = await db
             .selectFrom('study')
@@ -428,9 +435,45 @@ describe('markStudyUpdated (OTTER-937)', () => {
             .executeTakeFirstOrThrow()
         expect(updated.status).toBe('CHANGE-REQUESTED')
         expect(updated.lastUpdatedAt.getTime()).toBeGreaterThan(earlier.getTime())
-        expect((await studyOpenedAt(study.id, actor.id))!.getTime()).toBeGreaterThanOrEqual(
+        expect((await studyOpenedAt(study.id, actor.id, 'reviewer'))!.getTime()).toBeGreaterThanOrEqual(
             updated.lastUpdatedAt.getTime(),
         )
-        expect(await studyOpenedAt(study.id, other.id)).toEqual(earlier)
+        expect(await studyOpenedAt(study.id, other.id, 'reviewer')).toEqual(earlier)
+    })
+
+    // OTTER-1078: a dual-role actor's change counts as seen on the side they acted for only.
+    it("stamps only the actor's side of the study", async () => {
+        const lab = await insertTestOrg({ slug: faker.string.alpha(10), type: 'lab' })
+        const enclave = await insertTestOrg({ slug: faker.string.alpha(10), type: 'enclave' })
+        const { user: actor } = await insertTestUser({ org: lab })
+        const { study } = await insertTestStudyOnly({
+            org: enclave,
+            submittedByOrg: lab,
+            researcherId: actor.id,
+            status: 'PENDING-REVIEW',
+        })
+        const earlier = new Date(Date.now() - 60_000)
+        await stampStudyOpened(study.id, [actor.id], earlier)
+
+        await markStudyUpdated(db, { studyId: study.id, userId: actor.id, audience: 'reviewer' })
+
+        expect((await studyOpenedAt(study.id, actor.id, 'reviewer'))!.getTime()).toBeGreaterThan(earlier.getTime())
+        expect(await studyOpenedAt(study.id, actor.id, 'researcher')).toEqual(earlier)
+    })
+})
+
+describe('markStudyOpened (OTTER-1078)', () => {
+    it('never moves a side back, and leaves the other side alone', async () => {
+        const lab = await insertTestOrg({ slug: faker.string.alpha(10), type: 'lab' })
+        const enclave = await insertTestOrg({ slug: faker.string.alpha(10), type: 'enclave' })
+        const { user } = await insertTestUser({ org: lab })
+        const { study } = await insertTestStudyOnly({ org: enclave, submittedByOrg: lab, researcherId: user.id })
+        const later = new Date(Date.now() + 60 * 60 * 1000)
+        await stampStudyOpened(study.id, [user.id], later, ['researcher'])
+
+        await markStudyOpened(db, { studyId: study.id, userId: user.id, audience: 'researcher' })
+
+        expect(await studyOpenedAt(study.id, user.id, 'researcher')).toEqual(later)
+        expect(await studyOpenedAt(study.id, user.id, 'reviewer')).toBeNull()
     })
 })

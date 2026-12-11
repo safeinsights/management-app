@@ -148,7 +148,7 @@ async function insertLastOpened(db: Kysely<DB>, rows: StudyRows['lastOpened']) {
     await db
         .insertInto('studyLastOpened')
         .values(rows)
-        .onConflict((oc) => oc.constraint('study_last_opened_user_study_unique').doNothing())
+        .onConflict((oc) => oc.constraint('study_last_opened_user_study_org_unique').doNothing())
         .execute()
 }
 

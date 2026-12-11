@@ -2354,8 +2354,8 @@ describe('Request Study Actions', () => {
             const { user: teammate } = await insertTestUser({ org: lab })
 
             expect(await isUnreadOnOrgDashboard(lab.slug, studyId, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(studyId, user.id)).not.toBeNull()
-            expect(await studyOpenedAt(studyId, teammate.id)).toBeNull()
+            expect(await studyOpenedAt(studyId, user.id, 'researcher')).not.toBeNull()
+            expect(await studyOpenedAt(studyId, teammate.id, 'researcher')).toBeNull()
         })
 
         it('submitting a proposal leaves it read for the submitter, not for a co-author', async () => {
@@ -2372,7 +2372,8 @@ describe('Request Study Actions', () => {
                 myStudies: { researcher: false, reviewer: false },
                 orgSlugs: [],
             })
-            expect(await studyOpenedAt(studyId, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(studyId, coAuthor.id, 'researcher')).toEqual(earlier)
+            expect(await studyOpenedAt(studyId, user.id, 'reviewer')).toEqual(earlier)
         })
 
         it('submitting code leaves the study read for the submitter, not for a co-author', async () => {
@@ -2391,7 +2392,7 @@ describe('Request Study Actions', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
         })
 
         it('resubmitting code leaves the study read for the resubmitter, not for a co-author', async () => {
@@ -2419,7 +2420,7 @@ describe('Request Study Actions', () => {
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
         })
     })
 

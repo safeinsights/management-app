@@ -98,7 +98,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         await markCodeSubmitted(db, { studyJobId, userId })
         const round = await jobRound(studyJobId, db)
 
-        await markStudyUpdated(db, { studyId, userId })
+        await markStudyUpdated(db, { studyId, userId, audience: 'researcher' })
         await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
 
         if (status === 'APPROVED') {
@@ -147,7 +147,7 @@ export const saveCodeResubmissionNoteDraftAction = new Action('saveCodeResubmiss
         if (!saved) {
             throw new ActionFailure({ submission: 'Study is not editable or you do not have access' })
         }
-        await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher', seenAt: editedAt })
 
         return { studyId, savedAt: new Date().toISOString() }
     })
@@ -226,7 +226,12 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
             throw err
         }
 
-        await markStudyUpdated(db, { studyId, userId, set: { codeResubmissionNoteDraft: null } })
+        await markStudyUpdated(db, {
+            studyId,
+            userId,
+            audience: 'researcher',
+            set: { codeResubmissionNoteDraft: null },
+        })
         await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
 
         onStudyCodeSubmitted({ userId, studyId, studyJobId, isResubmission: true })

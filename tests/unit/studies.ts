@@ -9,6 +9,7 @@ import { isStudyUnread } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRole } from '@/lib/study-screen/state.types'
 import {
     fetchStudiesForCurrentResearcherUserAction,
+    fetchStudiesForCurrentReviewerAction,
     fetchStudiesForOrgAction,
 } from '@/server/actions/study-dashboard.actions'
 import type { StudyRow } from '@/components/dashboard/studies-table/types'
@@ -427,22 +428,39 @@ export const mockStudyRow = (overrides: Partial<StudyRow> = {}): StudyRow => ({
     ...overrides,
 })
 
-// A visit stamped before a change stands in for the client's enter stamp with no leave stamp, which is
-// what a reload or a typed URL leaves behind (OTTER-937).
-export const stampStudyOpened = (studyId: string, userIds: string[], openedAt: Date) =>
-    db
-        .insertInto('studyLastOpened')
-        .values(userIds.map((userId) => ({ studyId, userId, openedAt })))
-        .onConflict((oc) => oc.columns(['userId', 'studyId']).doUpdateSet({ openedAt }))
-        .execute()
+const sideOrgId = async (studyId: string, audience: StudyRole) => {
+    const study = await db
+        .selectFrom('study')
+        .select(['orgId', 'submittedByOrgId'])
+        .where('id', '=', studyId)
+        .executeTakeFirstOrThrow()
+    return audience === 'reviewer' ? study.orgId : study.submittedByOrgId
+}
 
-export const studyOpenedAt = async (studyId: string, userId: string) =>
+// A visit stamped before a change stands in for the client's enter stamp with no leave stamp, which is
+// what a reload or a typed URL leaves behind (OTTER-937). Both sides by default (OTTER-1078).
+export const stampStudyOpened = async (
+    studyId: string,
+    userIds: string[],
+    openedAt: Date,
+    audiences: StudyRole[] = ['researcher', 'reviewer'],
+) => {
+    const orgIds = [...new Set(await Promise.all(audiences.map((audience) => sideOrgId(studyId, audience))))]
+    await db
+        .insertInto('studyLastOpened')
+        .values(orgIds.flatMap((orgId) => userIds.map((userId) => ({ studyId, userId, orgId, openedAt }))))
+        .onConflict((oc) => oc.columns(['userId', 'studyId', 'orgId']).doUpdateSet({ openedAt }))
+        .execute()
+}
+
+export const studyOpenedAt = async (studyId: string, userId: string, audience: StudyRole) =>
     (
         await db
             .selectFrom('studyLastOpened')
             .select('openedAt')
             .where('studyId', '=', studyId)
             .where('userId', '=', userId)
+            .where('orgId', '=', await sideOrgId(studyId, audience))
             .executeTakeFirst()
     )?.openedAt ?? null
 
@@ -453,13 +471,16 @@ export const isUnreadOnOrgDashboard = async (orgSlug: string, studyId: string, a
     return isStudyUnread(row, audience)
 }
 
-// The same dot on the researcher's My studies (/dashboard), where QA reproduced OTTER-937.
-export const isUnreadOnMyStudies = async (studyId: string) => {
-    const row = actionResult(await fetchStudiesForCurrentResearcherUserAction()).find(
-        (candidate) => candidate.id === studyId,
+// The same dot on a My studies tab (/dashboard), where QA reproduced OTTER-937.
+export const isUnreadOnMyStudies = async (studyId: string, audience: StudyRole = 'researcher') => {
+    const rows = actionResult(
+        audience === 'reviewer'
+            ? await fetchStudiesForCurrentReviewerAction()
+            : await fetchStudiesForCurrentResearcherUserAction(),
     )
-    if (!row) throw new Error(`study ${studyId} is not on My studies`)
-    return isStudyUnread(row, 'researcher')
+    const row = rows.find((candidate) => candidate.id === studyId)
+    if (!row) throw new Error(`study ${studyId} is not on the ${audience} My studies tab`)
+    return isStudyUnread(row, audience)
 }
 
 export type PriorCodeRunOptions = {

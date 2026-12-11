@@ -213,14 +213,15 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
         let approvedJobId: string | undefined
         if (decision === 'approve') {
             approvedJobId = await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
-            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else if (decision === 'reject') {
             await performStudyProposalRejection({ db, studyId, userId })
-            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else {
             await markStudyUpdated(db, {
                 studyId,
                 userId,
+                audience: 'reviewer',
                 set: { status: 'CHANGE-REQUESTED', reviewerId: userId, approvedAt: null, rejectedAt: null },
             })
             onStudyNeedsClarification({ studyId, userId })
