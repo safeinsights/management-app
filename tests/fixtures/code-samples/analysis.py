@@ -29,12 +29,7 @@ response = requests.put(
     headers={"Content-Type": "application/json"}
 )
 
-try:
-    response_content = response.json()
-except ValueError:
-    response_content = response.text
-
-print("PUT Response:", response_content)
+print("PUT status code:", response.status_code)
 
 # --- 6. Send aggregate results (CSV) to Trusted Output App ---
 upload_url = f"{trusted_output_endpoint}/upload"
@@ -47,12 +42,7 @@ with open(csv_file_path, "rb") as file:
         auth=(username, password)
     )
 
-try:
-    response_content = response.json()
-except ValueError:
-    response_content = response.text
-
-print("POST Response:", response_content)
+print("POST status code:", response.status_code)
 
 # --- 7. Check the API response ---
 if response.status_code == 200:
