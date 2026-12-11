@@ -297,7 +297,8 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
         if (submittedJob) {
             const submittedAt = submittedJob.statusChanges.find((s) => s.status === 'CODE-SUBMITTED')?.createdAt
             const codeFiles = submittedJob.files.filter(
-                (f) => (f.fileType === 'MAIN-CODE' || f.fileType === 'SUPPLEMENTAL-CODE') && isStudyCodeFileName(f.name),
+                (f) =>
+                    (f.fileType === 'MAIN-CODE' || f.fileType === 'SUPPLEMENTAL-CODE') && isStudyCodeFileName(f.name),
             )
             return {
                 createdAt: new Date(submittedAt ?? submittedJob.createdAt).toISOString(),
