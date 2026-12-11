@@ -546,6 +546,22 @@ describe('Org Actions', () => {
             )
         })
 
+        it('sorts Data Partners by name without regard to case', async () => {
+            const suffix = faker.string.alpha(8).toLowerCase()
+            for (const name of [`Gamma ${suffix}`, `beta ${suffix}`, `Alpha ${suffix}`]) {
+                const org = await insertTestOrg({ slug: faker.string.alpha(10), name, type: 'enclave' })
+                await insertTestCodeEnv({ orgId: org.id, language: 'R', isTesting: false })
+            }
+
+            const result = actionResult(await getStudyCapableEnclaveOrgsAction())
+
+            expect(result.map((o) => o.name).filter((name) => name.endsWith(suffix))).toEqual([
+                `Alpha ${suffix}`,
+                `beta ${suffix}`,
+                `Gamma ${suffix}`,
+            ])
+        })
+
         // A stale session can leave orgSlug empty; it must fail validation, not 500 the page.
         it('rejects an empty orgSlug with a validation error', async () => {
             const result = await getLanguagesForOrgAction({ orgSlug: '' })
