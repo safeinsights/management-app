@@ -5,10 +5,15 @@ import { useRouter } from 'next/navigation'
 import { captureException } from '@sentry/nextjs'
 import { useMutation } from '@/common'
 import { DECISION_GROUP_ID, FEEDBACK_INPUT_ID } from '@/components/study/outputs-decision-section'
-import { showOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
+import {
+    hideOutputsDecisionFailure,
+    showOutputsDecisionFailure,
+} from '@/components/study/outputs-decision-failure-notice'
+import { showToast } from '@/components/toast-notifications'
 import { countCharactersFromLexical, hasLexicalContent } from '@/lib/lexical'
 import { focusFirstInvalid } from '@/lib/focus-first-invalid'
 import { buildSharedFiles } from '@/lib/re-wrap-results'
+import { DECISION_NOTICES } from '@/lib/review-decision'
 import { Routes } from '@/lib/routes'
 import { actionResult } from '@/lib/utils'
 import { useOutputsDecisionMap } from '@/hooks/use-outputs-decision-map'
@@ -88,6 +93,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
             )
         },
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
+        onMutate: hideOutputsDecisionFailure,
         onError: async (error) => {
             // Not reportMutationError: that appends a Sentry reference to copy the card specifies
             // exactly, and an action id is not something the reviewer can act on.
@@ -103,6 +109,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
             showOutputsDecisionFailure({ error, isSaved: isFeedbackSaved() })
         },
         onSuccess: () => {
+            showToast(DECISION_NOTICES.submitted)
             setConfirming(null)
 
             // The action's refresh() re-runs the server components in its own response, which
