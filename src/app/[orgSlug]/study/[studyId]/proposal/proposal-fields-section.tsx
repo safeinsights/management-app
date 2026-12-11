@@ -8,7 +8,7 @@ import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
-import { DatasetMultiSelect } from '@/components/dataset-multi-select'
+import { DatasetMultiSelect, useDatasetsLoadError } from '@/components/dataset-multi-select'
 import {
     SaveStatusAnnouncer,
     SaveStatusIndicator,
@@ -16,7 +16,7 @@ import {
     type SaveStatusValue,
 } from '@/components/save-status'
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
-import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
+import { useIsAwaitingSavedValues, type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
@@ -46,14 +46,20 @@ interface ProposalFieldsSectionProps {
     isDraftCreator?: boolean
 }
 
-function useDatasetsHandlers(form: UseFormReturnType<ProposalFormValues>, yjsForm: ReturnType<typeof useYjsFormMap>) {
+function useDatasetsField(
+    form: UseFormReturnType<ProposalFormValues>,
+    yjsForm: ReturnType<typeof useYjsFormMap>,
+    enclaveOrgSlug?: string,
+) {
     const onChange = (datasets: string[]) => {
         form.setFieldValue('datasets', datasets)
         yjsForm.pushField('datasets', datasets)
     }
     const onBlur = () => form.validateField('datasets')
 
-    return { onChange, onBlur }
+    const loadError = useDatasetsLoadError(enclaveOrgSlug)
+
+    return { onChange, onBlur, error: loadError ?? form.errors.datasets }
 }
 
 interface DatasetsOfInterestFieldProps {
@@ -62,6 +68,7 @@ interface DatasetsOfInterestFieldProps {
     orgName: string
     enclaveOrgSlug?: string
     saveStatus: SaveStatusValue
+    isAwaitingSavedValues: boolean
 }
 
 const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
@@ -70,8 +77,9 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     orgName,
     enclaveOrgSlug,
     saveStatus,
+    isAwaitingSavedValues,
 }) => {
-    const { onChange, onBlur } = useDatasetsHandlers(form, yjsForm)
+    const { onChange, onBlur, error } = useDatasetsField(form, yjsForm, enclaveOrgSlug)
 
     return (
         <FormField
@@ -79,7 +87,7 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
             label="Dataset(s) of interest"
             required
             description={datasetsDescription(orgName)}
-            error={form.errors.datasets}
+            error={error}
             validatesOnBlur
         >
             <Group align="center" gap="xxl">
@@ -90,9 +98,10 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
                         value={form.values.datasets}
                         onChange={onChange}
                         onBlur={onBlur}
-                        error={form.errors.datasets}
+                        error={error}
                         suppressOwnError
                         required
+                        isAwaitingValue={isAwaitingSavedValues}
                         orgSlug={enclaveOrgSlug}
                         // The card removes placeholder text from every input.
                         placeholder=""
@@ -143,6 +152,9 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     // once (OTTER-675); the editors keep their own regions.
     const fieldsAnnouncedStatus = announcedSaveStatus([datasetsSaveStatus, piSaveStatus])
 
+    // Datasets and PI share the one doc, so they unlock together.
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
+
     const intro = proposalIntroText(orgName)
 
     // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
@@ -170,6 +182,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                         orgName={orgName}
                         enclaveOrgSlug={enclaveOrgSlug}
                         saveStatus={datasetsSaveStatus}
+                        isAwaitingSavedValues={isAwaitingSavedValues}
                     />
                 </Stack>
             </ProposalStepHeader>
@@ -202,6 +215,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                                 searchable
                                 data={members}
                                 value={form.values.piUserId || null}
+                                disabled={isAwaitingSavedValues}
                                 onChange={handlePIChange}
                                 onBlur={() => form.validateField('piName')}
                                 {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
