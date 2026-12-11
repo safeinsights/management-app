@@ -4,6 +4,7 @@ import { getStudyFilesPath } from '@/server/workspace-files'
 import * as path from 'node:path'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
+import { CODE_RESUBMISSION_NOTE_PREFIX } from '@/lib/collaboration-documents'
 import { isPgUniqueViolation } from '@/lib/errors'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { Routes } from '@/lib/routes'
@@ -117,7 +118,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         return { studyJobId }
     })
 
-// Lab-shared draft note; last write wins, no CRDT merge (OTTER-558).
+// Seeds the shared note document and backs single-user mode (OTTER-1147).
 export const saveCodeResubmissionNoteDraftAction = new Action('saveCodeResubmissionNoteDraftAction', {
     performsMutations: true,
 })
@@ -227,6 +228,12 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         }
 
         await markStudyUpdated(db, { studyId, userId, set: { codeResubmissionNoteDraft: null } })
+        // A later round must open a fresh note, not this round's CRDT (OTTER-1147).
+        await db
+            .deleteFrom('yjsDocument')
+            .where('studyId', '=', studyId)
+            .where('name', 'like', `${CODE_RESUBMISSION_NOTE_PREFIX}${studyId}-%`)
+            .execute()
         await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
 
         onStudyCodeSubmitted({ userId, studyId, studyJobId, isResubmission: true })
