@@ -634,7 +634,7 @@ describe('isCodeResubmissionNoteRoundOpen', () => {
         const query = vi.fn(async () => ({ rows: [{ count: 0 }], rowCount: 1 }))
         await isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, { query } as unknown as DbQuery)
         expect(query).toHaveBeenCalledWith(
-            expect.stringMatching(/review_kind = 'CODE'.*entry_type = 'RESUBMISSION-NOTE'/s),
+            expect.stringMatching(/review_kind = 'CODE'[\s\S]*entry_type = 'RESUBMISSION-NOTE'/),
             [STUDY_ID],
         )
     })
