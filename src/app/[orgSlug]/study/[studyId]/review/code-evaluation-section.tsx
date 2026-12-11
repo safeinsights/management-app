@@ -216,7 +216,9 @@ export function CodeEvaluationSection({
                     <RequiredIndicator fz="xl" fw={fontWeight.bold} />
                 </Group>
                 <Divider />
+                {/* Not Mantine's default role="alert": it would talk over the route-title announcement on page load. */}
                 <Alert
+                    role="note"
                     bg={semanticColor('info.bg.light')}
                     icon={<InfoIcon size={20} weight="fill" color={semanticColor('info.text')} />}
                     data-testid="code-evaluation-attention"
