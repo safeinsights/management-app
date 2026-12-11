@@ -12,6 +12,7 @@ import noSelectAllWithoutArgs from './tests/no-select-all.mjs'
 import noBareRouteStrings from './tests/no-bare-route-strings.mjs'
 import noInvalidButtonVariant from './tests/no-invalid-button-variant.mjs'
 import noRawStyleValues from './tests/no-raw-style-values.mjs'
+import noInlineDeployedTimeouts from './tests/no-inline-deployed-timeouts.mjs'
 import noJobStatusWrites from './tests/no-job-status-writes.mjs'
 import noQueryKeyLiterals from './tests/no-query-key-literals.mjs'
 import noDirectInvalidation from './tests/no-direct-invalidation.mjs'
@@ -46,6 +47,14 @@ const indexOnlyZone = (folder) => ({
 })
 const awsIndexZone = indexOnlyZone('aws')
 const queriesIndexZone = indexOnlyZone('db/queries')
+
+// tests/flows holds the page flows both e2e tiers share, so nothing in it may reach the database, the
+// server, or the helpers only the local tier has (the DB seeds and the fake-auth session helpers).
+const flowsZone = {
+    target: './tests/flows',
+    from: ['./src/server', './src/database', './src/database.ts', './tests/e2e.seed.ts', './tests/e2e.helpers.ts'],
+    message: 'tests/flows must stay tier-agnostic: drive the page only, and seed from the spec.',
+}
 
 const noProcessEnv = {
     selector: "MemberExpression[object.name='process'][property.name='env']",
@@ -182,7 +191,10 @@ const eslintConfig = [
     {
         files: ['**/*.{ts,tsx,mjs}'],
         rules: {
-            'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone] }],
+            'import/no-restricted-paths': [
+                'error',
+                { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone, flowsZone] },
+            ],
         },
     },
     {
@@ -193,6 +205,61 @@ const eslintConfig = [
         files: ['src/server/db/queries/**'],
         rules: { 'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone] }] },
     },
+    // The deployed tier runs against a real environment: no database seeds, no fake-auth helpers,
+    // and every wait is a named constant (tests/deployed/config.ts).
+    {
+        files: ['tests/deployed/**/*.ts', 'playwright.deployed.config.ts'],
+        rules: {
+            'custom/noInlineDeployedTimeouts': 'error',
+            'import/no-restricted-paths': [
+                'error',
+                {
+                    zones: [
+                        serverBoundaryZone,
+                        awsIndexZone,
+                        queriesIndexZone,
+                        flowsZone,
+                        {
+                            target: './tests/deployed',
+                            from: [
+                                './src/server',
+                                './src/database',
+                                './src/database.ts',
+                                './tests/e2e.seed.ts',
+                                './tests/e2e.helpers.ts',
+                            ],
+                            message:
+                                'tests/deployed runs against a real environment: no seeds and no fake-auth helpers.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
+    // A flow takes its inputs as arguments: the deployed tier runs the same file against a real
+    // environment, where there is no shell and the environment is resolved by its own config.
+    {
+        files: ['tests/flows/**/*.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    paths: [
+                        ...restrictedImportPaths,
+                        { name: 'child_process', message: 'Flows drive the page; call services from tests/api.' },
+                        { name: 'node:child_process', message: 'Flows drive the page; call services from tests/api.' },
+                    ],
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "MemberExpression[object.name='process'][property.name='env']",
+                    message: 'Flows take their inputs as arguments; read the environment in the spec or the config.',
+                },
+            ],
+        },
+    },
     // Custom rules and project-specific configuration
     {
         plugins: {
@@ -202,6 +269,7 @@ const eslintConfig = [
                     noBareRouteStrings,
                     noInvalidButtonVariant,
                     noRawStyleValues,
+                    noInlineDeployedTimeouts,
                     noJobStatusWrites,
                     noQueryKeyLiterals,
                     noDirectInvalidation,

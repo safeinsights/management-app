@@ -3,7 +3,13 @@ import fs from 'fs'
 import path from 'path'
 import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, type TestingRole } from './e2e.helpers'
-import { ENCLAVE_SLUG, LAB_SLUG, REVIEWER_ADMIN_ORG_SLUG, seedLegalDocuments } from './e2e.seed'
+import {
+    ENCLAVE_SLUG,
+    LAB_SLUG,
+    REVIEWER_ADMIN_ORG_SLUG,
+    seedLegalDocuments,
+    seedRestoreTestPublicKey,
+} from './e2e.seed'
 
 const ROLES: TestingRole[] = ['researcher', 'reviewer', 'admin', 'legal']
 
@@ -44,6 +50,12 @@ export default async function globalSetup(config: FullConfig) {
         const file = authFileFor(role)
         await fs.promises.mkdir(path.dirname(file), { recursive: true })
         await fs.promises.writeFile(file, JSON.stringify(storageStateFor(role), null, 2))
+    }
+
+    // Every decrypt flow opens outputs with tests/support/private_key.pem, so a run that regenerated a
+    // fixture user's key (a spec, or a hand test against the same database) would strand the next one.
+    for (const role of ROLES) {
+        await seedRestoreTestPublicKey(role)
     }
 
     // Cannot happen in a spec: legal documents are global, so publishing one mid-run would
