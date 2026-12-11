@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { useParams } from 'next/navigation'
+import type { HocuspocusProvider } from '@hocuspocus/provider'
 import { type Mock, describe, expect, it, vi } from 'vitest'
 import { notifications } from '@mantine/notifications'
 import {
@@ -8,6 +10,7 @@ import {
     codeResubmissionNoteDraftOf,
     createTestQueryClient,
     createWorkspaceDir,
+    db,
     fakeTimeouts,
     fireEvent,
     insertTestJobStatuses,
@@ -51,8 +54,21 @@ const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
 
 const workspaceRoots: string[] = []
 
-function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) {
-    const { noteForm, saveDraft, resubmit } = useEditCodeResubmit()
+// Stands in for the note editor's provider, which these tests do not mount.
+const noteProviderStub = (isSynced: boolean) => ({ isSynced, on() {}, off() {} }) as unknown as HocuspocusProvider
+const SYNCED_NOTE_PROVIDER = noteProviderStub(true)
+
+function Harness({
+    onSaveResult,
+    noteProvider = SYNCED_NOTE_PROVIDER,
+}: {
+    onSaveResult: (result: boolean) => void
+    noteProvider?: HocuspocusProvider
+}) {
+    const { noteForm, saveDraft, resubmit, publishNoteProvider } = useEditCodeResubmit()
+    useEffect(() => {
+        publishNoteProvider(noteProvider)
+    }, [publishNoteProvider, noteProvider])
 
     return (
         <>
@@ -224,6 +240,33 @@ describe('EditCodeResubmitProvider', () => {
             submittedBy: { name: expect.stringMatching(/.+/) },
             originTabId: expect.any(String),
         })
+    })
+
+    // A note that never synced holds the draft column, not the shared draft other researchers wrote.
+    it('refuses to resubmit in collaborative mode until the note has synced', async () => {
+        stubJobQueue()
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const events = captureStudyEvents()
+        const root = await createWorkspaceDir('resubmit-unsynced')
+        workspaceRoots.push(root)
+        await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="stale draft column">
+                <Harness onSaveResult={vi.fn()} noteProvider={noteProviderStub(false)} />
+            </EditCodeResubmitProvider>,
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))
+
+        await waitForPendingMutations()
+        expect(events.events).toHaveLength(0)
+        const notes = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('entryType', '=', 'RESUBMISSION-NOTE')
+            .execute()
+        expect(notes).toHaveLength(0)
     })
 
     it('marks the cached previews of the resubmitted round stale, since the round keeps its job id', async () => {

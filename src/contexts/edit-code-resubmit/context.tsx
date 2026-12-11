@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { type UseFormReturnType } from '@mantine/form'
-import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
+import { type HocuspocusProvider, type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { showToast } from '@/components/toast-notifications'
 import { useForm, useMutation, zodResolver } from '@/common'
 import { reportMutationError } from '@/components/errors'
@@ -25,6 +25,7 @@ import { resubmitStudyCodeAction, saveCodeResubmissionNoteDraftAction } from '@/
 import { useCodeSubmissionPresence, type CodeSubmissionPresence } from '@/hooks/use-code-submission-presence'
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { useSingleUserEditing, useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
+import { useProviderSynced } from '@/lib/realtime/use-provider-synced'
 
 interface EditCodeResubmitContextValue {
     studyId: string
@@ -33,8 +34,12 @@ interface EditCodeResubmitContextValue {
     saveDraft: () => Promise<boolean>
     isSaving: boolean
     lastSavedAt: Date | null
-    resubmit: (args: { mainFileName: string; fileNames: string[] }) => void
+    /** False when the submit did not start: the note is invalid or not synced with the shared draft. */
+    resubmit: (args: { mainFileName: string; fileNames: string[] }) => boolean
     isSubmitting: boolean
+    /** True until the note holds the shared draft; a submit before that would send a stale note. */
+    isAwaitingSavedNote: boolean
+    publishNoteProvider: (provider: HocuspocusProvider | null) => void
     presence: CodeSubmissionPresence
     websocketProvider: HocuspocusProviderWebsocket | null
 }
@@ -63,6 +68,9 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { tabId } = useStudyEvents()
     const websocketProvider = useYjsWebsocket()
     const singleUserEditing = useSingleUserEditing()
+    const [noteProvider, setNoteProvider] = useState<HocuspocusProvider | null>(null)
+    const isNoteSynced = useProviderSynced(noteProvider)
+    const isAwaitingSavedNote = !singleUserEditing && !isNoteSynced
 
     // Legacy plain-text drafts are normalized up front so dirty-tracking and submit see one shape.
     const normalizedInitialNote = resubmissionNoteToLexicalJson(initialNote)
@@ -177,11 +185,13 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
 
     const resubmit = useCallback(
         (args: { mainFileName: string; fileNames: string[] }) => {
-            const validation = noteForm.validate()
-            if (validation.hasErrors) return
+            // Read live: the connection can drop while the confirmation is open.
+            if (!singleUserEditing && !noteProvider?.isSynced) return false
+            if (noteForm.validate().hasErrors) return false
             submitMutation.mutate(args)
+            return true
         },
-        [noteForm, submitMutation],
+        [singleUserEditing, noteProvider, noteForm, submitMutation],
     )
 
     const value = useMemo<EditCodeResubmitContextValue>(
@@ -194,6 +204,8 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             lastSavedAt,
             resubmit,
             isSubmitting: submitMutation.isPending,
+            isAwaitingSavedNote,
+            publishNoteProvider: setNoteProvider,
             presence,
             websocketProvider,
         }),
@@ -206,6 +218,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             lastSavedAt,
             resubmit,
             submitMutation.isPending,
+            isAwaitingSavedNote,
             presence,
             websocketProvider,
         ],

@@ -2,7 +2,7 @@
 
 import { FC } from 'react'
 import { type UseFormReturnType } from '@mantine/form'
-import type { HocuspocusProviderWebsocket } from '@hocuspocus/provider'
+import type { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { Editor } from '@/components/editable-text/editor'
 import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
 import { resubmissionNoteToLexicalJson, type ResubmitNoteValue } from '@/schema/resubmission-note'
@@ -22,6 +22,7 @@ interface CollaborativeResubmissionNoteSectionProps {
     initialNote: string
     websocketProvider: HocuspocusProviderWebsocket | null
     autosaveStatus: ResubmissionNoteAutosaveStatus
+    onProviderReady?: (provider: HocuspocusProvider | null) => void
 }
 
 export const CollaborativeResubmissionNoteSection: FC<CollaborativeResubmissionNoteSectionProps> = ({
@@ -32,6 +33,7 @@ export const CollaborativeResubmissionNoteSection: FC<CollaborativeResubmissionN
     initialNote,
     websocketProvider,
     autosaveStatus,
+    onProviderReady,
 }) => {
     const singleUserEditing = useSingleUserEditing()
 
@@ -50,6 +52,7 @@ export const CollaborativeResubmissionNoteSection: FC<CollaborativeResubmissionN
                     initialValue={resubmissionNoteToLexicalJson(initialNote) || undefined}
                     websocketProvider={websocketProvider}
                     onBlur={() => validateNoteUnlessBlank(noteForm)}
+                    onProviderReady={onProviderReady}
                 />
             )}
         </ResubmissionNoteCard>
