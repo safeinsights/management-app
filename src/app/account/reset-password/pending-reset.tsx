@@ -2,18 +2,12 @@
 
 import { ClerkErrorAlert } from '@/components/clerk-errors'
 import { InputError } from '@/components/errors'
-import type { SignInResource } from '@clerk/nextjs/types'
 import { Button, Paper, PasswordInput, Stack, TextInput, Title } from '@mantine/core'
 import { RequestMFA } from '../signin/mfa'
 import { fontWeight, semanticColor } from '@/theme/tokens'
-import { usePendingReset } from './use-pending-reset'
+import { type ResetAttempt, usePendingReset } from './use-pending-reset'
 
-interface PendingResetProps {
-    pendingReset: SignInResource
-    onResetUpdate?: (updated: SignInResource) => void
-}
-
-export function PendingReset({ pendingReset, onResetUpdate }: PendingResetProps) {
+export function PendingReset({ attempt }: { attempt: ResetAttempt }) {
     const {
         needsMFA,
         verificationForm,
@@ -25,7 +19,7 @@ export function PendingReset({ pendingReset, onResetUpdate }: PendingResetProps)
         onSubmitVerification,
         resendCode,
         markPasswordTouched,
-    } = usePendingReset(pendingReset, onResetUpdate)
+    } = usePendingReset(attempt)
 
     if (needsMFA) return <RequestMFA mfa={needsMFA} />
 
@@ -53,7 +47,7 @@ export function PendingReset({ pendingReset, onResetUpdate }: PendingResetProps)
                         p={0}
                         loading={isResending}
                         onClick={resendCode}
-                        disabled={isResending || !canResend}
+                        disabled={isResending || isPending || !canResend}
                     >
                         Resend verification code
                     </Button>
@@ -93,7 +87,12 @@ export function PendingReset({ pendingReset, onResetUpdate }: PendingResetProps)
                         onClose={() => verificationForm.clearFieldError('form')}
                         error={verificationForm.errors.form}
                     />
-                    <Button type="submit" size="lg" loading={isPending} disabled={!verificationForm.isValid()}>
+                    <Button
+                        type="submit"
+                        size="lg"
+                        loading={isPending}
+                        disabled={!verificationForm.isValid() || isResending}
+                    >
                         Update password
                     </Button>
                 </Stack>
