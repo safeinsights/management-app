@@ -24,6 +24,7 @@ import { copyStarterCodeIntoDevWorkspace, initializeDevWorkspaceFiles } from '@/
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { type DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
+import { isCodeFileType } from '@/lib/file-type-helpers'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
 // Mirrors listWorkspaceFilesAction's filtering, so "has files" matches what the table shows and
@@ -297,8 +298,7 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
         if (submittedJob) {
             const submittedAt = submittedJob.statusChanges.find((s) => s.status === 'CODE-SUBMITTED')?.createdAt
             const codeFiles = submittedJob.files.filter(
-                (f) =>
-                    (f.fileType === 'MAIN-CODE' || f.fileType === 'SUPPLEMENTAL-CODE') && isStudyCodeFileName(f.name),
+                (f) => isCodeFileType(f.fileType) && isStudyCodeFileName(f.name),
             )
             return {
                 createdAt: new Date(submittedAt ?? submittedJob.createdAt).toISOString(),
