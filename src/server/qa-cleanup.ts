@@ -15,6 +15,7 @@ import { env } from '@/server/config'
 import { type DB } from '@/database/types'
 import { type SessionUser } from '@/lib/types'
 import { clerkClient, verifyToken } from '@clerk/nextjs/server'
+import { TokenVerificationError, TokenVerificationErrorReason as Reason } from '@clerk/backend/errors'
 import { headers } from 'next/headers'
 import { marshalSession } from '@/server/session'
 import { deleteFolderContents } from '@/server/aws'
@@ -46,6 +47,22 @@ export function assertQaEmail(email: string | null, context: string) {
     }
 }
 
+// A token that fails these checks is the caller's mistake, already answered with a 401. Key and
+// JWKS failures are ours and stay Sentry events.
+const CALLER_TOKEN_FAULTS = new Set<string>([
+    Reason.TokenExpired,
+    Reason.TokenInvalid,
+    Reason.TokenInvalidAlgorithm,
+    Reason.TokenInvalidAuthorizedParties,
+    Reason.TokenInvalidIssuer,
+    Reason.TokenInvalidSignature,
+    Reason.TokenNotActiveYet,
+    Reason.TokenIatInTheFuture,
+])
+
+const isCallerTokenFault = (error: unknown): error is TokenVerificationError =>
+    error instanceof TokenVerificationError && CALLER_TOKEN_FAULTS.has(error.reason)
+
 /**
  * Authenticate a QA route caller. Authorization is a separate step: every caller must
  * then pass the resolved auth to requireAdminOfOrgs with the org(s) the request
@@ -71,7 +88,11 @@ export async function requireQaAuth(): Promise<QaAuthResult> {
         // JWK resolution fails and the guard rejects every request, so pass the secret explicitly.
         claims = await verifyToken(token, { secretKey: env.CLERK_SECRET_KEY })
     } catch (error) {
-        logger.warn('QA cleanup token verification failed', error)
+        if (isCallerTokenFault(error)) {
+            logger.info('QA cleanup token rejected:', error.reason)
+        } else {
+            logger.warn('QA cleanup token verification failed', error)
+        }
         return { ok: false, status: 401, message: 'Authentication required' }
     }
 
