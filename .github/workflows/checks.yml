@@ -143,7 +143,7 @@ jobs:
                 # faster polling must not shrink the tolerance for a slow cold start.
                 options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 25
         env:
-            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test'
+            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test' # nosemgrep: secret-connection-string-password
             SIMULATE_CODE_BUILD: 't'
             # db:migrate runs seed-environment, which provisions Clerk users unless told not
             # to; the unit suite has no Clerk server, so skip that (orgs-only seed).
@@ -221,7 +221,7 @@ jobs:
                 # faster polling must not shrink the tolerance for a slow cold start.
                 options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 25
         env:
-            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test'
+            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test' # nosemgrep: secret-connection-string-password
             SIMULATE_CODE_BUILD: 't'
             # E2E runs against the in-app Clerk fake (src/lib/clerk-fake), so NO real Clerk
             # secrets are needed. E2E_FAKE_CLERK aliases @clerk/nextjs[/server] to the fake
