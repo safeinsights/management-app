@@ -233,6 +233,29 @@ describe('buildRowModel', () => {
             expect(row.reviewedBy.lines).toEqual(lines)
         })
 
+        it.each(['FILES-REJECTED', 'FILES-APPROVED'] as const)(
+            'credits the outputs reviewer once they decide on an errored run with %s',
+            (decision) => {
+                const row = model(
+                    {
+                        ...earlierDeciders,
+                        jobStatusChanges: changes(
+                            'INITIATED',
+                            'CODE-SUBMITTED',
+                            'CODE-APPROVED',
+                            'JOB-PACKAGING',
+                            'JOB-RUNNING',
+                            'JOB-ERRORED',
+                            decision,
+                        ),
+                    },
+                    'reviewer',
+                )
+                expect(row.status.label).toBe('Code errored')
+                expect(row.reviewedBy.lines).toEqual(['Proposal: Dana', 'Code: Eli', 'Outputs: Fran'])
+            },
+        )
+
         it('reads Belongs to as the lab for researchers and the data partner for reviewers', () => {
             const overrides = { submittingLabName: 'Kinetic', orgName: 'OpenStax', submittedByOrgSlug: 'kinetic' }
             expect(model(overrides).belongsTo).toBe('Kinetic')

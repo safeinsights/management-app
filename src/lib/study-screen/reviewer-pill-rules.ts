@@ -1,14 +1,14 @@
 import type { PillRuleEntry } from './pill'
-import { awaitingFilesDecisionOnError, isAwaitingOutputsReviewOutcome, isOutputsDecided } from './state'
+import { isAwaitingOutputsReviewOutcome, isOutputsDecided } from './state'
 
 // Reviewer pill rules. Order = display precedence. First match wins. The live contract is the
 // reviewer table in docs/study-screens-logic.md.
 
 export const REVIEWER_PILL_RULES = [
-    // A failed run the reviewer still has to triage and share feedback on.
-    ['code-errored', { when: awaitingFilesDecisionOnError }],
+    // A failed run stays a failed run once the reviewer shares feedback or logs, as it does for the
+    // researcher (OTTER-1100), so only a clean run reads as reviewed.
+    ['code-errored', { when: (s) => s.resultsErrored }],
     ['outputs-need-review', { when: isAwaitingOutputsReviewOutcome }],
-    // The reviewer has submitted their decision, on a clean run or an errored one, so nothing is owed.
     ['outputs-reviewed', { when: isOutputsDecided }],
 
     // Enclave stages. Every job with results is claimed above, so these see only a live run.

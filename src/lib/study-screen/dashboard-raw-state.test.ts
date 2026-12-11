@@ -128,14 +128,14 @@ describe('lastBadgeChangeAt', () => {
         expect(changedAt('reviewer', complete)).toEqual(at(5))
     })
 
-    it('counts an errored run, and then its released decision, for both audiences', () => {
+    it('counts an errored run for both audiences, and its released decision for the researcher only', () => {
         const errored = history('CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-PACKAGING', 'JOB-RUNNING', 'JOB-ERRORED')
         expect(changedAt('researcher', errored)).toEqual(at(5))
         expect(changedAt('reviewer', errored)).toEqual(at(5))
 
         const decided = [...errored, { status: 'FILES-REJECTED' as const, createdAt: at(6).toISOString() }]
         expect(changedAt('researcher', decided)).toEqual(at(6))
-        expect(changedAt('reviewer', decided)).toEqual(at(6))
+        expect(changedAt('reviewer', decided)).toEqual(at(5))
     })
 
     it('counts the lab opening released outputs for the researcher only', () => {
