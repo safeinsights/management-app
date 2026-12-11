@@ -4,6 +4,7 @@ import {
     authenticate,
     AuthFailureError,
     hasFilesDecision,
+    isCodeResubmissionNoteRoundOpen,
     isDocumentEditable,
     isReadOnlyDocument,
     parseDocumentName,
@@ -29,6 +30,24 @@ describe('parseDocumentName', () => {
             studyId: STUDY_ID,
             version,
         })
+    })
+
+    it.each([1, 2, 42])('parses versioned code-resubmission-note documents (v%i)', (version) => {
+        expect(parseDocumentName(`code-resubmission-note-${STUDY_ID}-v${version}`)).toEqual({
+            kind: 'code-resubmission-note',
+            studyId: STUDY_ID,
+            version,
+        })
+    })
+
+    it.each([
+        `code-resubmission-note-${STUDY_ID}`,
+        `code-resubmission-note-${STUDY_ID}-v0`,
+        `code-resubmission-note-${STUDY_ID}-v01`,
+        `code-resubmission-note-${STUDY_ID}-v`,
+        `code-resubmission-note-not-a-uuid-v1`,
+    ])('rejects malformed code-resubmission-note name "%s"', (name) => {
+        expect(parseDocumentName(name)).toBeNull()
     })
 
     it('parses code-review-feedback documents', () => {
@@ -124,6 +143,12 @@ describe('requiredOrgIdsForDocument', () => {
 
     it('returns lab org for proposal-fields', () => {
         expect(requiredOrgIdsForDocument({ kind: 'proposal-fields', studyId: STUDY_ID }, study)).toEqual(['lab-org'])
+    })
+
+    it('returns lab org for code-resubmission-note', () => {
+        expect(
+            requiredOrgIdsForDocument({ kind: 'code-resubmission-note', studyId: STUDY_ID, version: 1 }, study),
+        ).toEqual(['lab-org'])
     })
 
     it('returns lab org for proposal-text', () => {
@@ -335,6 +360,45 @@ describe('authenticate', () => {
         ).rejects.toThrow(/study is not editable.*PENDING-REVIEW/)
     })
 
+    describe('code-resubmission-note', () => {
+        const codeNoteDb = (status: string, submittedNotes: number) =>
+            dbFromScripts(async (text) => {
+                if (text.includes('FROM "user"')) return { rows: [{ id: 'lab-user' }], rowCount: 1 }
+                if (text.includes('FROM study_review_comment'))
+                    return { rows: [{ count: submittedNotes }], rowCount: 1 }
+                if (text.includes('FROM study'))
+                    return { rows: [{ org_id: 'do-org', submitted_by_org_id: 'lab-org', status }], rowCount: 1 }
+                return { rows: [{}], rowCount: 1 }
+            })
+
+        it('passes a lab member while the round is open', async () => {
+            await expect(
+                authenticate(
+                    { token: 'tok', documentName: `code-resubmission-note-${STUDY_ID}-v2` },
+                    baseDeps({ db: codeNoteDb('APPROVED', 1) }),
+                ),
+            ).resolves.toEqual({ user: { id: 'lab-user', clerkId: 'clerk-user-1' }, studyId: STUDY_ID })
+        })
+
+        it('rejects once the round note has been submitted', async () => {
+            const result = authenticate(
+                { token: 'tok', documentName: `code-resubmission-note-${STUDY_ID}-v2` },
+                baseDeps({ db: codeNoteDb('APPROVED', 2) }),
+            )
+            await expect(result).rejects.toMatchObject({ code: 'STUDY_NOT_EDITABLE' })
+            await expect(result).rejects.toThrow(/round closed \(version 2\)/)
+        })
+
+        it('rejects when the study is not APPROVED', async () => {
+            await expect(
+                authenticate(
+                    { token: 'tok', documentName: `code-resubmission-note-${STUDY_ID}-v1` },
+                    baseDeps({ db: codeNoteDb('ARCHIVED', 0) }),
+                ),
+            ).rejects.toMatchObject({ code: 'STUDY_NOT_EDITABLE' })
+        })
+    })
+
     it('rejects a review-feedback connection after the study has been decided', async () => {
         const db = dbFromScripts(async (text) => {
             if (text.includes('FROM "user"')) return { rows: [{ id: 'do-user' }], rowCount: 1 }
@@ -506,6 +570,14 @@ describe('isDocumentEditable', () => {
         }
     })
 
+    it('allows the code resubmission note only while APPROVED', () => {
+        const parsed = { kind: 'code-resubmission-note', studyId: STUDY_ID, version: 1 } as const
+        expect(isDocumentEditable(parsed, { status: 'APPROVED' })).toBe(true)
+        for (const status of ['DRAFT', 'PENDING-REVIEW', 'CHANGE-REQUESTED', 'REJECTED', 'ARCHIVED'] as const) {
+            expect(isDocumentEditable(parsed, { status })).toBe(false)
+        }
+    })
+
     it('always allows code-review-feedback regardless of study status (editor is not the enforcer)', () => {
         for (const status of ['DRAFT', 'PENDING-REVIEW', 'APPROVED', 'CHANGE-REQUESTED', 'REJECTED'] as const) {
             expect(isDocumentEditable({ kind: 'code-review-feedback', jobId: JOB_ID }, { status })).toBe(true)
@@ -541,6 +613,30 @@ describe('hasFilesDecision', () => {
             JOB_ID,
             [...ROUND_CLOSING_JOB_STATUSES],
         ])
+    })
+})
+
+describe('isCodeResubmissionNoteRoundOpen', () => {
+    const countDb = (count: number): DbQuery => ({
+        query: (async () => ({ rows: [{ count }], rowCount: 1 })) as DbQuery['query'],
+    })
+
+    it('is open while the version is the next note to be submitted', async () => {
+        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, countDb(0))).resolves.toBe(true)
+        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 3, countDb(2))).resolves.toBe(true)
+    })
+
+    it('is closed once that note exists', async () => {
+        await expect(isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, countDb(1))).resolves.toBe(false)
+    })
+
+    it('counts only the study CODE resubmission notes', async () => {
+        const query = vi.fn(async () => ({ rows: [{ count: 0 }], rowCount: 1 }))
+        await isCodeResubmissionNoteRoundOpen(STUDY_ID, 1, { query } as unknown as DbQuery)
+        expect(query).toHaveBeenCalledWith(
+            expect.stringMatching(/review_kind = 'CODE'.*entry_type = 'RESUBMISSION-NOTE'/s),
+            [STUDY_ID],
+        )
     })
 })
 
@@ -594,6 +690,28 @@ describe('shouldPersistDocument', () => {
                 shouldPersistDocument({ kind: 'review-feedback', studyId: STUDY_ID, version: 1 }, fakeDb([{ status }])),
             ).resolves.toBe(false)
         }
+    })
+
+    describe('code-resubmission-note', () => {
+        const parsed = { kind: 'code-resubmission-note', studyId: STUDY_ID, version: 2 } as const
+        const codeNoteDb = (status: string, submittedNotes: number): DbQuery => ({
+            query: (async (text: string) =>
+                text.includes('study_review_comment')
+                    ? { rows: [{ count: submittedNotes }], rowCount: 1 }
+                    : { rows: [{ status }], rowCount: 1 }) as DbQuery['query'],
+        })
+
+        it('persists while the study is APPROVED and the round is open', async () => {
+            await expect(shouldPersistDocument(parsed, codeNoteDb('APPROVED', 1))).resolves.toBe(true)
+        })
+
+        it('blocks persistence once the round note has been submitted', async () => {
+            await expect(shouldPersistDocument(parsed, codeNoteDb('APPROVED', 2))).resolves.toBe(false)
+        })
+
+        it('blocks persistence when the study is not APPROVED', async () => {
+            await expect(shouldPersistDocument(parsed, codeNoteDb('ARCHIVED', 1))).resolves.toBe(false)
+        })
     })
 
     it('blocks persistence when the study row has been deleted', async () => {
