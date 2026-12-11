@@ -3,7 +3,9 @@
 import { cssVariablesResolver, theme } from '@/theme'
 import { MantineProvider } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
-import { type FC, type ReactNode } from 'react'
+import { type FC, type ReactNode, useEffect } from 'react'
+import { captureError } from '@/components/errors'
+import { isStaleDeploymentError } from '@/lib/errors'
 // QueryClientProvider relies on useContext, hence 'use client':
 // https://tanstack.com/query/latest/docs/framework/react/guides/advanced-ssr
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -35,6 +37,18 @@ function makeQueryClient() {
         },
     })
 }
+// Clerk posts its own server action before each setActive and never catches it, so after a deploy
+// sign-in hangs on a rejection only the window sees. That tab needs the same reload notice.
+function useStaleDeploymentRejections() {
+    useEffect(() => {
+        const onRejection = (event: PromiseRejectionEvent) => {
+            if (isStaleDeploymentError(event.reason)) captureError(event.reason)
+        }
+        window.addEventListener('unhandledrejection', onRejection)
+        return () => window.removeEventListener('unhandledrejection', onRejection)
+    }, [])
+}
+
 let browserQueryClient: QueryClient | undefined = undefined
 type Props = {
     children: ReactNode
@@ -62,6 +76,7 @@ export const Providers: FC<Props> = ({
 }) => {
     const queryClient = getQueryClient()
     usePostHogInit(posthogProjectToken)
+    useStaleDeploymentRejections()
 
     return (
         <QueryClientProvider client={queryClient}>

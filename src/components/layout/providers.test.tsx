@@ -87,6 +87,38 @@ describe('the shared query client', () => {
     })
 })
 
+const rejectUnhandled = (reason: unknown) =>
+    window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason }))
+
+// Clerk's invalidateCacheAction runs before every setActive with no catch, so a tab left open across
+// a deploy hung on the MFA form with nothing on screen (MANAGEMENT-APP-455).
+describe('an unhandled rejection', () => {
+    beforeEach(() => {
+        showMock.mockClear()
+        mockClerkSession(null)
+    })
+
+    it('offers a reload when it carries an action id this build no longer holds', async () => {
+        render(<Providers singleUserEditing>page</Providers>)
+
+        rejectUnhandled(staleActionError())
+
+        await waitFor(() =>
+            expect(showMock).toHaveBeenCalledWith(
+                expect.objectContaining({ id: STALE_DEPLOYMENT_NOTIFICATION_ID, title: STALE_DEPLOYMENT_TITLE }),
+            ),
+        )
+    })
+
+    it('leaves any other rejection to the global handler', () => {
+        render(<Providers singleUserEditing>page</Providers>)
+
+        rejectUnhandled(new TypeError('Failed to fetch'))
+
+        expect(showMock).not.toHaveBeenCalled()
+    })
+})
+
 function BreakablePage() {
     const [broken, setBroken] = useState(false)
     if (broken) throw new Error('render failed')

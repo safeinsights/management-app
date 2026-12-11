@@ -11,6 +11,8 @@ import {
     qaEmail,
 } from '@/tests/unit.helpers'
 import { verifyToken } from '@clerk/nextjs/server'
+import { TokenVerificationError, TokenVerificationErrorReason } from '@clerk/backend/errors'
+import logger from '@/lib/logger'
 import { headers } from 'next/headers'
 import { deleteFolderContents } from '@/server/aws'
 import { UNEXPECTED_ERROR_MESSAGE } from '@/lib/errors'
@@ -84,6 +86,39 @@ describe('requireQaAuth', () => {
         const result = await requireQaAuth()
         expect(result.ok).toBe(false)
         if (!result.ok) expect(result.status).toBe(401)
+    })
+
+    // A QA tool holding another environment's token got 108 Sentry events for its own 401s.
+    it('does not report a token signed by another Clerk instance to Sentry', async () => {
+        const warnSpy = vi.spyOn(logger, 'warn')
+        ;(verifyToken as Mock).mockRejectedValue(
+            new TokenVerificationError({
+                reason: TokenVerificationErrorReason.TokenInvalidSignature,
+                message: 'JWT signature is invalid.',
+            }),
+        )
+        ;(await headers()).set('Authorization', 'Bearer other-instance-token')
+
+        const result = await requireQaAuth()
+
+        expect(result).toMatchObject({ ok: false, status: 401 })
+        expect(warnSpy).not.toHaveBeenCalled()
+    })
+
+    it('still reports a failure to load the signing keys', async () => {
+        const warnSpy = vi.spyOn(logger, 'warn')
+        ;(verifyToken as Mock).mockRejectedValue(
+            new TokenVerificationError({
+                reason: TokenVerificationErrorReason.RemoteJWKFailedToLoad,
+                message: 'Failed to load JWKS from Clerk Backend or Frontend API.',
+            }),
+        )
+        ;(await headers()).set('Authorization', 'Bearer some-token')
+
+        const result = await requireQaAuth()
+
+        expect(result).toMatchObject({ ok: false, status: 401 })
+        expect(warnSpy).toHaveBeenCalled()
     })
 
     it.each([
