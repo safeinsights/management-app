@@ -5,7 +5,7 @@ import * as path from 'node:path'
 import type { DBExecutor } from '@/database'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { getStudyFilesPath } from '@/server/workspace-files'
+import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
 import { requireChangeableCodeFiles } from '@/server/study-code-gate'
@@ -22,6 +22,13 @@ const stampLabEdit = async (db: DBExecutor, studyId: string, userId: string) => 
     const editedAt = new Date()
     await db.updateTable('study').set({ labEditedAt: editedAt }).where('id', '=', studyId).execute()
     await markStudyOpened(db, { studyId, userId, seenAt: editedAt })
+}
+
+// OTTER-1126: a tab loaded before CLAUDE.md was hidden still shows its row, so the actions refuse it.
+const studyCodeFileNameOrFail = (fileName: string) => {
+    const sanitized = sanitizeFileName(fileName)
+    if (!isStudyCodeFileName(sanitized)) throw new ActionFailure(`${sanitized} is not a study code file`)
+    return sanitized
 }
 
 export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction', { performsMutations: true })
@@ -76,7 +83,12 @@ export const recordWorkspaceFileEditAction = new Action('recordWorkspaceFileEdit
     .handler(async ({ db, params: { studyId, fileName }, session }) => {
         await db
             .insertInto('workspaceFileActivity')
-            .values({ studyId, fileName: sanitizeFileName(fileName), userId: session.user.id, action: 'EDITED_IN_IDE' })
+            .values({
+                studyId,
+                fileName: studyCodeFileNameOrFail(fileName),
+                userId: session.user.id,
+                action: 'EDITED_IN_IDE',
+            })
             .execute()
     })
 
@@ -94,7 +106,7 @@ export const setMainCodeFileAction = new Action('setMainCodeFileAction', { perfo
         const editedAt = new Date()
         await db
             .updateTable('study')
-            .set({ mainCodeFileName: sanitizeFileName(fileName), labEditedAt: editedAt })
+            .set({ mainCodeFileName: studyCodeFileNameOrFail(fileName), labEditedAt: editedAt })
             .where('id', '=', studyId)
             .execute()
         await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
@@ -120,7 +132,7 @@ export const readWorkspaceFileAction = new Action('readWorkspaceFileAction', {})
     .requireAbilityTo('load', 'IDE')
     .handler(async ({ params: { studyId, fileName } }) => {
         const coderFilesPath = await getStudyFilesPath(studyId)
-        const sanitized = sanitizeFileName(fileName)
+        const sanitized = studyCodeFileNameOrFail(fileName)
         const filePath = path.join(coderFilesPath, sanitized)
         // Raw bytes, not utf-8: workspace files include binary artifacts like png plots (OTTER-516).
         const contents = await fs.readFile(filePath)
@@ -134,7 +146,7 @@ export const deleteWorkspaceFileAction = new Action('deleteWorkspaceFileAction',
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, fileName }, session }) => {
         const coderFilesPath = await getStudyFilesPath(studyId)
-        const sanitized = sanitizeFileName(fileName)
+        const sanitized = studyCodeFileNameOrFail(fileName)
         const filePath = path.join(coderFilesPath, sanitized)
 
         // Server-side so both files tables get the rule: /code disables the button, /resubmit's

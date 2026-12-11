@@ -7,10 +7,10 @@ import { errorToString, isActionError } from '@/lib/errors'
 import { generateDataSourcesContextString } from '@/server/utils'
 import logger from '@/lib/logger'
 import { currentDb } from '@/server/request-context'
+import { AGENT_CONTEXT_FILE_NAME as CONTEXT_FILE_NAME } from '@/server/workspace-files'
 
-const CONTEXT_FILE_NAME = 'CLAUDE.md'
-// Holds the hash of the last generated content, so a user-edited CLAUDE.md is distinguishable.
-// Dotfiles are excluded from the file list and the Submit gate, so it stays invisible.
+// Hash of the last generated content, so a user-edited CLAUDE.md is distinguishable.
+// A dotfile, so isStudyCodeFileName keeps it out of the file list and submissions.
 const SENTINEL_FILE_NAME = '.claude-context-hash'
 
 const sha256 = (content: string): string => createHash('sha256').update(content).digest('hex')

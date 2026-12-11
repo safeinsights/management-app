@@ -115,6 +115,26 @@ describe('Workspace Actions', () => {
         expect(result.files[0]).toHaveProperty('mtime')
     })
 
+    test('listWorkspaceFilesAction leaves out the IDE assistant files (OTTER-1126)', async () => {
+        process.env.CODER_FILES = TEST_CODER_FILES
+
+        const { org, user } = await mockSessionWithTestData()
+        const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
+
+        const studyDir = path.join(TEST_CODER_FILES, study.id)
+        await fs.mkdir(path.join(studyDir, '.claude'), { recursive: true })
+        await fs.writeFile(path.join(studyDir, 'main.py'), 'print("hello")')
+        await fs.writeFile(path.join(studyDir, 'README.md'), '# readme')
+        await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+        await fs.writeFile(path.join(studyDir, '.claude-context-hash'), 'abc123')
+
+        const { listWorkspaceFilesAction } = await import('./workspaces.actions')
+
+        const result = actionResult(await listWorkspaceFilesAction({ studyId: study.id }))
+
+        expect(result.files.map((f: { name: string }) => f.name).sort()).toEqual(['README.md', 'main.py'])
+    })
+
     describe('listWorkspaceFileActivityAction (OTTER-778)', () => {
         const recordActivity = (
             studyId: string,
@@ -252,6 +272,35 @@ describe('Workspace Actions', () => {
             expect(result?.fileNames.sort()).toEqual(['helper.r', 'main.r'])
         })
 
+        test('leaves CLAUDE.md out of a submission that included it (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'PENDING-REVIEW',
+                jobStatus: 'INITIATED',
+            })
+            await db
+                .insertInto('studyJobFile')
+                .values([
+                    { studyJobId: job.id, name: 'main.r', path: `p/${job.id}/main.r`, fileType: 'MAIN-CODE' },
+                    {
+                        studyJobId: job.id,
+                        name: 'CLAUDE.md',
+                        path: `p/${job.id}/CLAUDE.md`,
+                        fileType: 'SUPPLEMENTAL-CODE',
+                    },
+                ])
+                .execute()
+            await insertTestJobStatus(job.id, 'CODE-SUBMITTED', { at: new Date('2026-01-01T00:00:00.000Z') })
+
+            const { getLastSubmissionInfoAction } = await import('./workspaces.actions')
+            const result = actionResult(await getLastSubmissionInfoAction({ studyId: study.id }))
+
+            expect(result?.mainFileName).toBe('main.r')
+            expect(result?.fileNames).toEqual(['main.r'])
+        })
+
         test('ignores a newer INITIATED round job and keeps the prior submission as the baseline', async () => {
             const { org, user } = await mockSessionWithTestData()
             const { study, job } = await insertTestStudyJobData({
@@ -324,6 +373,31 @@ describe('Workspace Actions', () => {
 
             const backdated = new Date(Date.now() - 60_000)
             await db.updateTable('studyJob').set({ createdAt: backdated }).where('id', '=', job.id).execute()
+
+            const { ensureWorkspaceAction } = await import('./workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect((await jobCreatedAt(job.id)).getTime()).toBeGreaterThan(backdated.getTime())
+        })
+
+        test('still re-anchors createdAt when the workspace holds only CLAUDE.md (OTTER-1126)', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'INITIATED',
+            })
+
+            const backdated = new Date(Date.now() - 60_000)
+            await db.updateTable('studyJob').set({ createdAt: backdated }).where('id', '=', job.id).execute()
+
+            const studyDir = path.join(TEST_CODER_FILES, study.id)
+            await fs.mkdir(studyDir, { recursive: true })
+            await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
 
             const { ensureWorkspaceAction } = await import('./workspaces.actions')
             actionResult(await ensureWorkspaceAction({ studyId: study.id }))
@@ -450,6 +524,53 @@ describe('Workspace Actions', () => {
 
             actionResult(await deleteWorkspaceFileAction({ studyId: study.id, fileName: 'helper.r' }))
             await expect(fs.readFile(path.join(studyDir, 'helper.r'), 'utf8')).rejects.toThrow()
+        })
+
+        // OTTER-1126: a tab loaded before CLAUDE.md was hidden still offers its row.
+        test('refuses to star, read, edit or delete CLAUDE.md', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            const { study } = await approvedStudy()
+
+            const studyDir = path.join(TEST_CODER_FILES, study.id)
+            await fs.mkdir(studyDir, { recursive: true })
+            await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+
+            const {
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            } = await import('./workspace-files.actions')
+            const fileName = 'CLAUDE.md'
+            const before = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+
+            for (const call of [
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            ]) {
+                expect((await call({ studyId: study.id, fileName })) ?? {}).toHaveProperty('error')
+            }
+
+            await expect(fs.readFile(path.join(studyDir, 'CLAUDE.md'), 'utf8')).resolves.toBe('# assistant context')
+            const after = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+            expect(after.mainCodeFileName).toBe(before.mainCodeFileName)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .where('fileName', '=', fileName)
+                .execute()
+            expect(activity).toHaveLength(0)
         })
 
         test('stamps the lab edit time on upload, set-main and delete without touching last_updated_at', async () => {
