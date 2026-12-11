@@ -245,8 +245,7 @@ describe('useOutputsDecision retried after a failure', () => {
         )
         const show = vi.mocked(notifications.show)
         const hide = vi.mocked(notifications.hide)
-        const shownWith = (title: string) =>
-            show.mock.calls.findIndex(([notification]) => notification.title === title)
+        const shownWith = (title: string) => show.mock.calls.findIndex(([notification]) => notification.title === title)
 
         act(() => result.current.onFeedbackChange(lexicalJson('Outputs look clean, no PII observed.')))
         act(() => result.current.onSelect('share-feedback-only'))

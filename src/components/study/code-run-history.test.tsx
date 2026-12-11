@@ -12,6 +12,7 @@ import {
     readTestSupportFile,
     renderWithProviders,
     screen,
+    spyOnInstantScrolls,
     stubResizeObserver,
     userEvent,
     vi,
@@ -573,7 +574,7 @@ describe('openRowOnScreen', () => {
 describe('CodeRunHistory decryption keeps an open row in place', () => {
     it('holds the open row when the outputs above it change height, and focuses without scrolling', async () => {
         const { fireBodyResize } = stubResizeObserver()
-        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        const instantScrolls = spyOnInstantScrolls()
         const focus = vi.spyOn(HTMLElement.prototype, 'focus')
         const { container } = await setupRuns()
         await openHistory(container)
@@ -591,8 +592,7 @@ describe('CodeRunHistory decryption keeps an open row in place', () => {
         await screen.findByText(/^Outputs decrypted\./)
         fireBodyResize()
 
-        const instantScrolls = scrollBy.mock.calls.filter(([options]) => options?.behavior === 'instant')
-        expect(instantScrolls).toEqual([[{ top: -134, behavior: 'instant' }]])
+        expect(instantScrolls()).toEqual([{ top: -134, behavior: 'instant' }])
         expect(outputsTitleIn(latestOutputs()!)).toHaveFocus()
         expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })

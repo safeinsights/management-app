@@ -20,6 +20,7 @@ import {
     renderWithProviders,
     requireRawState,
     screen,
+    spyOnInstantScrolls,
     stubResizeObserver,
     type PriorCodeRunOptions,
     type ScreenInputs,
@@ -394,7 +395,7 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
     // OTTER-1099: the outputs table and the Decision card mount above the open row.
     it('keeps an open row in place when decrypting mounts the Decision card above it', async () => {
         const { fireBodyResize } = stubResizeObserver()
-        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        const instantScrolls = spyOnInstantScrolls()
         const focus = vi.spyOn(HTMLElement.prototype, 'focus')
         const { container, toggle } = await renderWithHistory()
         fireEvent.click(toggle)
@@ -408,15 +409,14 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         await unlockAndSettle(container)
         fireBodyResize()
 
-        const instantScrolls = scrollBy.mock.calls.filter(([options]) => options?.behavior === 'instant')
-        expect(instantScrolls).toEqual([[{ top: 830, behavior: 'instant' }]])
+        expect(instantScrolls()).toEqual([{ top: 830, behavior: 'instant' }])
         expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
         expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })
 
     it('lets focus scroll to the decrypted outputs when no row is open', async () => {
         const { fireBodyResize } = stubResizeObserver()
-        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        const instantScrolls = spyOnInstantScrolls()
         const focus = vi.spyOn(HTMLElement.prototype, 'focus')
         const { container } = await renderWithHistory()
         window.innerHeight = 1024
@@ -424,7 +424,7 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         await unlockAndSettle(container)
         fireBodyResize()
 
-        expect(scrollBy.mock.calls.filter(([options]) => options?.behavior === 'instant')).toEqual([])
+        expect(instantScrolls()).toEqual([])
         expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
         expect(focus).toHaveBeenCalledWith({ preventScroll: false })
     })

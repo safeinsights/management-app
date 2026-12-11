@@ -34,3 +34,12 @@ export const stubResizeObserver = () => {
         },
     }
 }
+
+// Only the scroll hold scrolls with 'instant'; revealing a row uses 'smooth' or 'auto'.
+export const spyOnInstantScrolls = () => {
+    const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+    return () =>
+        scrollBy.mock.calls
+            .map(([options]) => options as ScrollToOptions | undefined)
+            .filter((options) => options?.behavior === 'instant')
+}
