@@ -328,45 +328,6 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         expect(screen.queryByTestId('code-run-history')).toBeNull()
     })
 
-    it('sits below the key card, then stays open, opened row included, below the Decision card once the outputs are decrypted', async () => {
-        const { org, study, job, raw } = await setupAvailable('RUN-COMPLETE', [
-            { ranAt: dayjs().subtract(3, 'day').toDate() },
-            { ranAt: dayjs().subtract(6, 'day').toDate(), outcome: 'JOB-ERRORED', decision: 'FILES-REJECTED' },
-        ])
-        await seedEncryptedArtifact(job.id, {
-            fileType: 'ENCRYPTED-RESULT',
-            files: [{ name: 'results.csv', content: 'a,b\n1,2' }],
-        })
-        const { container } = await renderScreen({ study, raw }, org.slug)
-        const view = within(container)
-        await within(view.getByTestId('security-key-form')).findByRole('button', { name: 'View files' })
-
-        const history = view.getByTestId('code-run-history')
-        expect(within(history).getByRole('heading', { name: 'Code run history (2)' })).toBeInTheDocument()
-        expect(isBefore(view.getByTestId('security-key-form'), history)).toBe(true)
-        fireEvent.click(within(history).getByRole('button', { name: 'View code run history' }))
-        const [row] = await within(history).findAllByRole('button', { name: /^Code run / })
-        fireEvent.click(row)
-        expect(row).toHaveAttribute('aria-expanded', 'true')
-
-        await unlock(container)
-        await waitFor(() => expect(latestRunOutputs()).toBeInTheDocument())
-        await waitFor(() => expect(screen.getAllByText('No activity yet').length).toBeGreaterThan(0))
-
-        // The table takes the focus the key form held, and one polite message covers every run.
-        expect(within(latestRunOutputs()).getByText('Output files')).toHaveFocus()
-        expect(await screen.findByText('Outputs decrypted.')).toBeInTheDocument()
-
-        // The same node, still open: decrypting must not remount the history.
-        expect(screen.getByTestId('code-run-history')).toBe(history)
-        expect(within(history).getByRole('button', { name: 'Hide code run history' })).toBeInTheDocument()
-        expect(row).toHaveAttribute('aria-expanded', 'true')
-        // OTTER-1062: Code run card, Decision card, history, then Previous step.
-        expect(isBefore(screen.getByTestId('code-run-card'), screen.getByTestId('outputs-decision-section'))).toBe(true)
-        expect(isBefore(screen.getByTestId('outputs-decision-section'), history)).toBe(true)
-        expect(isBefore(history, screen.getByTestId('step-navigation'))).toBe(true)
-    })
-
     const renderWithHistory = async () => {
         const { org, study, job, raw } = await setupAvailable('RUN-COMPLETE', [
             { ranAt: dayjs().subtract(3, 'day').toDate() },
@@ -382,7 +343,7 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         const history = view.getByTestId('code-run-history')
         fireEvent.click(within(history).getByRole('button', { name: 'View code run history' }))
         const [toggle] = await within(history).findAllByRole('button', { name: /^Code run / })
-        return { container, toggle }
+        return { container, history, toggle }
     }
 
     const unlockAndSettle = async (container: HTMLElement) => {
@@ -391,6 +352,29 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         await waitFor(() => expect(screen.getAllByText('No activity yet').length).toBeGreaterThan(0))
         await screen.findByText('Outputs decrypted.')
     }
+
+    it('sits below the key card, then stays open, opened row included, below the Decision card once the outputs are decrypted', async () => {
+        const { container, history, toggle: row } = await renderWithHistory()
+        expect(within(history).getByRole('heading', { name: 'Code run history (2)' })).toBeInTheDocument()
+        expect(isBefore(within(container).getByTestId('security-key-form'), history)).toBe(true)
+        fireEvent.click(row)
+        expect(row).toHaveAttribute('aria-expanded', 'true')
+
+        await unlockAndSettle(container)
+
+        // The table takes the focus the key form held, and one polite message covers every run.
+        expect(within(latestRunOutputs()).getByText('Output files')).toHaveFocus()
+        expect(screen.getByText('Outputs decrypted.')).toBeInTheDocument()
+
+        // The same node, still open: decrypting must not remount the history.
+        expect(screen.getByTestId('code-run-history')).toBe(history)
+        expect(within(history).getByRole('button', { name: 'Hide code run history' })).toBeInTheDocument()
+        expect(row).toHaveAttribute('aria-expanded', 'true')
+        // OTTER-1062: Code run card, Decision card, history, then Previous step.
+        expect(isBefore(screen.getByTestId('code-run-card'), screen.getByTestId('outputs-decision-section'))).toBe(true)
+        expect(isBefore(screen.getByTestId('outputs-decision-section'), history)).toBe(true)
+        expect(isBefore(history, screen.getByTestId('step-navigation'))).toBe(true)
+    })
 
     // OTTER-1099: the outputs table and the Decision card mount above the open row.
     it('keeps an open row in place when decrypting mounts the Decision card above it', async () => {

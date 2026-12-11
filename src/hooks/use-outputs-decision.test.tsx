@@ -35,9 +35,14 @@ const LAB = 'Rice Lab'
 
 // The hook reads the outputs editor's provider to tell whether the feedback has reached the editor
 // service, so its share has to be mounted above it.
-const renderDecision = () => {
+const renderDecision = (
     // Fixed per render, not per call, as a page holds them.
-    const ids = { studyId: faker.string.uuid(), jobId: faker.string.uuid() }
+    ids: { orgSlug: string; studyId: string; jobId: string } = {
+        orgSlug: 'openstax',
+        studyId: faker.string.uuid(),
+        jobId: faker.string.uuid(),
+    },
+) => {
     const QueryWrapper = createTestQueryWrapper()
     const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryWrapper>
@@ -48,7 +53,6 @@ const renderDecision = () => {
     return renderHook(
         () =>
             useOutputsDecision({
-                orgSlug: 'openstax',
                 labName: LAB,
                 decryptedFiles: [],
                 ...ids,
@@ -226,23 +230,7 @@ describe('useOutputsDecision retried after a failure', () => {
         memoryRouter.setCurrentUrl('/start')
         const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
         const { study, job } = await insertTestStudyJobData({ org })
-        const QueryWrapper = createTestQueryWrapper()
-        const wrapper = ({ children }: { children: ReactNode }) => (
-            <QueryWrapper>
-                <OutputsReviewFeedbackProviderShare>{children}</OutputsReviewFeedbackProviderShare>
-            </QueryWrapper>
-        )
-        const { result } = renderHook(
-            () =>
-                useOutputsDecision({
-                    orgSlug: org.slug,
-                    studyId: study.id,
-                    jobId: job.id,
-                    labName: LAB,
-                    decryptedFiles: [],
-                }),
-            { wrapper },
-        )
+        const { result } = renderDecision({ orgSlug: org.slug, studyId: study.id, jobId: job.id })
         const show = vi.mocked(notifications.show)
         const hide = vi.mocked(notifications.hide)
         const shownWith = (title: string) => show.mock.calls.findIndex(([notification]) => notification.title === title)
@@ -267,10 +255,11 @@ describe('useOutputsDecision retried after a failure', () => {
             expect.objectContaining({ title: 'Decision submitted', 'data-toast-kind': 'success' }),
         )
         const successShown = show.mock.invocationCallOrder[shownWith('Decision submitted')]
-        const retryHid = hide.mock.calls
-            .map(([id], index) => ({ id, order: hide.mock.invocationCallOrder[index] }))
-            .find(({ id, order }) => id === FAILURE_NOTIFICATION_ID && order > failureShown)
-        expect(retryHid?.order).toBeLessThan(successShown)
+        // Only onMutate hides notices here, so the last hide is the retry's own.
+        expect(hide).toHaveBeenLastCalledWith(FAILURE_NOTIFICATION_ID)
+        const retryHid = hide.mock.invocationCallOrder.at(-1)!
+        expect(retryHid).toBeGreaterThan(failureShown)
+        expect(retryHid).toBeLessThan(successShown)
     })
 })
 
