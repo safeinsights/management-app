@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { render, renderWithProviders, screen, userEvent, waitFor } from '@/tests/unit.helpers'
-import { MantineProvider } from '@mantine/core'
-import { ModalsProvider } from '@mantine/modals'
-import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
+import { renderWithProviders, screen, userEvent, waitFor } from '@/tests/unit.helpers'
 import { fieldErrorId } from '@/components/form-field'
-import { theme } from '@/theme'
 import { useForm, zodResolver } from '@/common'
 import {
     REQUIRED_NOTE_ERROR,
@@ -15,13 +11,25 @@ import {
     type ResubmitNoteValue,
 } from '@/schema/resubmission-note'
 import { CollaborativeResubmissionNoteSection } from './collaborative-resubmission-note-section'
+import type { ResubmissionNoteAutosaveStatus } from './resubmission-note-card'
 import { overCharacterLimitError } from '@/lib/field-limits'
 
 const STUDY_ID = '11111111-1111-4111-8111-111111111111'
+const SAVED = { isSaving: false, lastSavedAt: new Date('2026-05-20T10:15:00Z') }
 
 // Mirrors EditResubmitProvider: no validateInputOnChange, so the section itself owns the live
 // over-limit rule (OTTER-762).
-function Harness({ initialNote = '', initialError }: { initialNote?: string; initialError?: string }) {
+function Harness({
+    initialNote = '',
+    initialError,
+    // lastSavedAt is non-null by default so the saved indicator WOULD render were it not for the
+    // collaborative-mode gate, which keeps the absence assertion meaningful.
+    autosaveStatus = SAVED,
+}: {
+    initialNote?: string
+    initialError?: string
+    autosaveStatus?: ResubmissionNoteAutosaveStatus
+}) {
     const noteForm = useForm<ResubmitNoteValue>({
         validate: zodResolver(resubmitNoteSchema),
         initialValues: {
@@ -32,21 +40,19 @@ function Harness({ initialNote = '', initialError }: { initialNote?: string; ini
         initialErrors: initialError ? { resubmissionNote: initialError } : {},
     })
 
-    // lastSavedAt is non-null so the saved indicator WOULD render were it not for the
-    // collaborative-mode gate, which keeps the absence assertion meaningful.
-    const savedAutosaveStatus = { isSaving: false, lastSavedAt: new Date('2026-05-20T10:15:00Z') }
-
     return (
         <>
             <CollaborativeResubmissionNoteSection
                 studyId={STUDY_ID}
-                noteVersion={2}
+                docName={`proposal-${STUDY_ID}-resubmission-note-v2`}
                 noteForm={noteForm}
                 orgName="Rice University"
                 initialNote={initialNote}
                 websocketProvider={null}
-                autosaveStatus={savedAutosaveStatus}
+                autosaveStatus={autosaveStatus}
             />
+            {/* Stands in for the footer's Resubmit, which validates the whole form on click. */}
+            <button onClick={() => noteForm.validate()}>Resubmit probe</button>
             {/* The editor reports a blur only when focus lands outside the whole widget, so the
                 test needs somewhere else to put it. */}
             <button type="button">Elsewhere</button>
@@ -57,17 +63,15 @@ function Harness({ initialNote = '', initialError }: { initialNote?: string; ini
 const renderSection = (props: Partial<React.ComponentProps<typeof Harness>> = {}) =>
     renderWithProviders(<Harness {...props} />)
 
-// renderWithProviders hard-codes collaborative mode; single-user mode needs its own provider tree.
 const renderSingleUserSection = (props: Partial<React.ComponentProps<typeof Harness>> = {}) =>
-    render(
-        <MantineProvider theme={theme}>
-            <YjsWebsocketProvider singleUserEditing>
-                <ModalsProvider>
-                    <Harness {...props} />
-                </ModalsProvider>
-            </YjsWebsocketProvider>
-        </MantineProvider>,
-    )
+    renderWithProviders(<Harness {...props} />, { singleUserEditing: true })
+
+const findEditor = () => screen.findByLabelText('Resubmission note')
+
+const clickResubmit = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Resubmit probe' }))
+
+const blur = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('button', { name: 'Elsewhere' }))
 
 describe('CollaborativeResubmissionNoteSection', () => {
     it('renders the section title with the required indicator', () => {
@@ -225,5 +229,99 @@ describe('CollaborativeResubmissionNoteSection placeholder and required rule (OT
         await user.paste('Addressed the feedback.')
 
         await waitFor(() => expect(screen.queryByText(REQUIRED_NOTE_ERROR)).not.toBeInTheDocument())
+    })
+})
+
+describe('CollaborativeResubmissionNoteSection in single-user mode', () => {
+    const OVER_LIMIT_ERROR = overCharacterLimitError('Resubmission note', RESUBMIT_NOTE_MAX_CHARACTERS)
+
+    it('renders the rich-text toolbar (OTTER-778)', async () => {
+        renderSingleUserSection()
+        await findEditor()
+        expect(screen.getByRole('button', { name: 'Bold' })).toBeInTheDocument()
+    })
+
+    it('does not surface a validation error on first paint, before the user interacts', () => {
+        renderSingleUserSection()
+        expect(screen.queryByText(REQUIRED_NOTE_ERROR)).not.toBeInTheDocument()
+        expect(screen.queryByText(/character limit/i)).not.toBeInTheDocument()
+    })
+
+    it('updates the character counter live as the user types', async () => {
+        const user = userEvent.setup()
+        renderSingleUserSection()
+        await user.click(await findEditor())
+        await user.paste('one two three')
+        expect(await screen.findByText(`13/${RESUBMIT_NOTE_MAX_CHARACTERS}`)).toBeInTheDocument()
+    })
+
+    it('raises the required error on a Resubmit click and clears it once the researcher types', async () => {
+        const user = userEvent.setup()
+        renderSingleUserSection()
+
+        await clickResubmit(user)
+        expect(screen.getByText(REQUIRED_NOTE_ERROR)).toBeInTheDocument()
+
+        await user.click(await findEditor())
+        // Focusing the empty root is not an edit, so the error must survive it (OTTER-762).
+        expect(screen.getByText(REQUIRED_NOTE_ERROR)).toBeInTheDocument()
+
+        await user.paste('Addressed the feedback.')
+        await waitFor(() => expect(screen.queryByText(REQUIRED_NOTE_ERROR)).not.toBeInTheDocument())
+    })
+
+    it('keeps the over-limit error after blur', async () => {
+        const user = userEvent.setup()
+        renderSingleUserSection()
+        await user.click(await findEditor())
+        await user.paste('x'.repeat(RESUBMIT_NOTE_MAX_CHARACTERS + 1))
+        await blur(user)
+
+        expect(await screen.findByText(OVER_LIMIT_ERROR)).toBeInTheDocument()
+    })
+
+    it('excludes whitespace at either end from validation', async () => {
+        renderSingleUserSection({ initialNote: `  ${'x'.repeat(RESUBMIT_NOTE_MAX_CHARACTERS)}  ` })
+        await findEditor()
+
+        expect(screen.getByText(`${RESUBMIT_NOTE_MAX_CHARACTERS}/${RESUBMIT_NOTE_MAX_CHARACTERS}`)).toBeInTheDocument()
+        expect(screen.queryByText(OVER_LIMIT_ERROR)).not.toBeInTheDocument()
+    })
+
+    // Drafts saved before the editor became rich text are plain strings.
+    it('seeds the editor from a plain-text draft', async () => {
+        renderSingleUserSection({ initialNote: 'a pre-existing draft note' })
+        expect(await screen.findByText('a pre-existing draft note')).toBeInTheDocument()
+    })
+
+    it('renders "Saving…" while autosave is in flight', () => {
+        renderSingleUserSection({ autosaveStatus: { isSaving: true, lastSavedAt: null } })
+        expect(screen.getByTestId('autosave-status')).toHaveTextContent('Saving…')
+    })
+
+    it('renders the "All changes saved" label without a timestamp', () => {
+        renderSingleUserSection()
+        const status = screen.getByTestId('autosave-status')
+        expect(status).toHaveTextContent('All changes saved')
+        expect(status).not.toHaveTextContent(/\d/)
+    })
+
+    it('yields "All changes saved" to the error on a Resubmit click (OTTER-674)', async () => {
+        const user = userEvent.setup()
+        renderSingleUserSection()
+        expect(screen.getByTestId('autosave-status')).toHaveTextContent('All changes saved')
+
+        await clickResubmit(user)
+        expect(screen.getByText(REQUIRED_NOTE_ERROR)).toBeInTheDocument()
+        expect(screen.queryByTestId('autosave-status')).not.toBeInTheDocument()
+    })
+
+    // A live region inside the error node would fold "All changes saved" into the field's
+    // description and re-read it on every refocus.
+    it('keeps the live region out of the editor description (OTTER-675)', () => {
+        renderSingleUserSection()
+        const errorNode = document.getElementById(fieldErrorId('resubmissionNote'))
+        expect(errorNode).toBeInTheDocument()
+        expect(errorNode!.querySelector('[aria-live]')).toBeNull()
     })
 })

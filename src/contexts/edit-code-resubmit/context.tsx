@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { type UseFormReturnType } from '@mantine/form'
+import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { showToast } from '@/components/toast-notifications'
 import { useForm, useMutation, zodResolver } from '@/common'
 import { reportMutationError } from '@/components/errors'
@@ -16,12 +17,14 @@ import { Routes } from '@/lib/routes'
 import {
     initialResubmitNoteValue,
     RESUBMIT_CODE_BUTTON_ID,
+    resubmissionNoteToLexicalJson,
     resubmitNoteSchema,
     type ResubmitNoteValue,
 } from '@/schema/resubmission-note'
 import { resubmitStudyCodeAction, saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
 import { useCodeSubmissionPresence, type CodeSubmissionPresence } from '@/hooks/use-code-submission-presence'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSingleUserEditing, useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 
 interface EditCodeResubmitContextValue {
     studyId: string
@@ -33,6 +36,7 @@ interface EditCodeResubmitContextValue {
     resubmit: (args: { mainFileName: string; fileNames: string[] }) => void
     isSubmitting: boolean
     presence: CodeSubmissionPresence
+    websocketProvider: HocuspocusProviderWebsocket | null
 }
 
 const EditCodeResubmitContext = createContext<EditCodeResubmitContextValue | null>(null)
@@ -57,15 +61,20 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { orgSlug } = useParams<{ orgSlug: string }>()
     const presence = useCodeSubmissionPresence(studyId)
     const { tabId } = useStudyEvents()
+    const websocketProvider = useYjsWebsocket()
+    const singleUserEditing = useSingleUserEditing()
+
+    // Legacy plain-text drafts are normalized up front so dirty-tracking and submit see one shape.
+    const normalizedInitialNote = resubmissionNoteToLexicalJson(initialNote)
 
     const noteForm = useForm<ResubmitNoteValue>({
         validate: zodResolver(resubmitNoteSchema),
-        initialValues: { ...initialResubmitNoteValue, resubmissionNote: initialNote },
+        initialValues: { ...initialResubmitNoteValue, resubmissionNote: normalizedInitialNote },
     })
 
     const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
-    const lastSavedValueRef = useRef<string>(initialNote)
-    const pendingValueRef = useRef<string>(initialNote)
+    const lastSavedValueRef = useRef<string>(normalizedInitialNote)
+    const pendingValueRef = useRef<string>(normalizedInitialNote)
     const savingValueRef = useRef<string | null>(null)
     const inFlightSaveRef = useRef<Promise<boolean> | null>(null)
 
@@ -127,14 +136,17 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
 
     const currentNote = noteForm.values.resubmissionNote
 
+    // In collaborative mode the Yjs doc is the live persistence; in single-user mode this debounce
+    // is the only persistence.
     useEffect(() => {
         pendingValueRef.current = currentNote
+        if (!singleUserEditing) return
         if (currentNote === lastSavedValueRef.current) return
         const handle = setTimeout(() => {
             void flushSave(currentNote)
         }, AUTOSAVE_DEBOUNCE_MS)
         return () => clearTimeout(handle)
-    }, [currentNote, flushSave])
+    }, [currentNote, singleUserEditing, flushSave])
 
     const saveDraft = useCallback(async () => {
         return flushSave(pendingValueRef.current)
@@ -183,6 +195,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             resubmit,
             isSubmitting: submitMutation.isPending,
             presence,
+            websocketProvider,
         }),
         [
             studyId,
@@ -194,6 +207,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             resubmit,
             submitMutation.isPending,
             presence,
+            websocketProvider,
         ],
     )
 

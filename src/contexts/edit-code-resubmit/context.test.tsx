@@ -23,6 +23,7 @@ import {
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { queryKeys } from '@/lib/query-keys'
+import { lexicalJson } from '@/lib/lexical'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from './context'
 import { saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
 
@@ -40,6 +41,7 @@ vi.mock('@/server/mailgun', async (importOriginal) => ({
 }))
 
 const STUDY_ID = '11111111-1111-4111-8111-111111111111'
+const SINGLE_USER = { singleUserEditing: true }
 
 const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
     const { org: lab, user } = await mockSessionWithTestData({ orgType: 'lab' })
@@ -95,6 +97,7 @@ describe('EditCodeResubmitProvider', () => {
             <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote="">
                 <Harness onSaveResult={onSaveResult} />
             </EditCodeResubmitProvider>,
+            SINGLE_USER,
         )
 
         const note = 'typed right before navigating away'
@@ -133,6 +136,68 @@ describe('EditCodeResubmitProvider', () => {
         await waitFor(() => expect(onSaveResult).toHaveBeenCalledWith(true))
 
         expect(await codeResubmissionNoteDraftOf(study.id)).toBe(note)
+    })
+
+    // OTTER-1147: each page autosaving its own copy into the column was the last-write-wins bug;
+    // the shared Yjs document persists the note instead.
+    it('does not autosave the note into the draft column in collaborative mode', async () => {
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+
+        fakeTimeouts()
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        fireEvent.change(screen.getByLabelText('Resubmission note'), { target: { value: 'typed in a shared note' } })
+        await advanceTimers(800)
+        await waitForPendingMutations()
+
+        expect(await codeResubmissionNoteDraftOf(study.id)).toBeNull()
+    })
+
+    // Previous step and View outputs flush the note, so the column stays a current seed.
+    it('still writes the draft column on an explicit save in collaborative mode', async () => {
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const onSaveResult = vi.fn()
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="">
+                <Harness onSaveResult={onSaveResult} />
+            </EditCodeResubmitProvider>,
+        )
+
+        fireEvent.change(screen.getByLabelText('Resubmission note'), { target: { value: 'flushed on leave' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+        await waitFor(() => expect(onSaveResult).toHaveBeenCalledWith(true))
+        expect(await codeResubmissionNoteDraftOf(study.id)).toBe('flushed on leave')
+    })
+
+    it('initializes the form from initialNote, normalized to Lexical JSON', () => {
+        ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote="previously saved draft">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        expect(screen.getByLabelText('Resubmission note')).toHaveValue(lexicalJson('previously saved draft'))
+    })
+
+    it('initializes the form verbatim when the draft is already Lexical JSON', () => {
+        ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
+        const draft = lexicalJson('draft saved by the collaborative editor')
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote={draft}>
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        expect(screen.getByLabelText('Resubmission note')).toHaveValue(draft)
     })
 
     // OTTER-753: the second researcher is only kicked out if the resubmit publishes the event.

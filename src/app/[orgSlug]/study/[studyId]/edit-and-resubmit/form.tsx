@@ -4,6 +4,7 @@ import { FC, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
 import type { NavAction } from '@/lib/study-screen'
+import { proposalResubmissionNoteDocNameForVersion } from '@/lib/collaboration-documents'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
@@ -82,7 +83,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
 
                 <CollaborativeResubmissionNoteSection
                     studyId={studyId}
-                    noteVersion={noteVersion}
+                    docName={proposalResubmissionNoteDocNameForVersion(studyId, noteVersion)}
                     noteForm={noteForm}
                     orgName={orgName}
                     initialNote={initialNote}
