@@ -16,7 +16,7 @@ import { currentDb } from '@/server/request-context'
 import { Routes } from '@/lib/routes'
 import { PageLayout } from '@/components/page-layout'
 
-export const metadata: Metadata = { title: 'Edit study code' }
+export const metadata: Metadata = { title: EDIT_CODE_STEP.heading }
 
 export default async function ResubmitStudyCodePage(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params

@@ -3,10 +3,11 @@
 import { FC } from 'react'
 import { useParams } from 'next/navigation'
 import { Stack } from '@mantine/core'
+import type { Language } from '@/database/types'
 import { useProposal } from '@/contexts/proposal'
 import { useSubmissionRedirectListener } from '@/hooks/use-submission-redirect-listener'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
-import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { DraftProposalFooter } from './footer'
 import { ProposalFieldsSection, type MemberOption } from './proposal-fields-section'
 
@@ -15,6 +16,7 @@ const PROPOSAL_EDITABLE_STATUSES = ['DRAFT', 'CHANGE-REQUESTED'] as const
 interface ProposalFormProps {
     members?: MemberOption[]
     orgName?: string
+    language: Language
     researcherName?: string
     researcherId?: string
     enclaveOrgSlug?: string
@@ -30,6 +32,7 @@ interface ProposalFormProps {
 export const ProposalForm: FC<ProposalFormProps> = ({
     members = [],
     orgName = '',
+    language,
     researcherName = '',
     researcherId = '',
     enclaveOrgSlug,
@@ -48,14 +51,15 @@ export const ProposalForm: FC<ProposalFormProps> = ({
             editableStatuses={PROPOSAL_EDITABLE_STATUSES}
             redirectTarget="studySubmitted"
         >
-            <Stack gap="xxl">
+            <Stack gap="xl">
                 <ProposalFieldsSection
                     studyId={studyId}
                     form={form}
                     yjsForm={yjsForm}
                     websocketProvider={websocketProvider}
-                    step={STUDY_PROPOSAL_STEP}
+                    step={SUBMIT_PROPOSAL_STEP}
                     orgName={orgName}
+                    language={language}
                     members={members}
                     researcherName={researcherName}
                     enclaveOrgSlug={enclaveOrgSlug}
