@@ -63,12 +63,28 @@ describe('resolvePillId', () => {
             state({
                 executionStage: 'JOB-RUNNING',
                 hasResults: true,
-                resultsErrored: true,
                 resultsRejected: true,
                 codeDecision: 'CODE-APPROVED',
             }),
         )
         expect(id).toBe('outputs-reviewed')
+    })
+    // OTTER-1100: deciding on an errored run does not make it a reviewed one, whichever decision it was.
+    it.each([
+        ['feedback only', { resultsRejected: true }],
+        ['logs and feedback', { resultsApproved: true }],
+    ])('reviewer keeps an errored run errored after sharing %s', (_, decision) => {
+        const id = resolvePillId(
+            'reviewer',
+            state({
+                executionStage: 'JOB-RUNNING',
+                hasResults: true,
+                resultsErrored: true,
+                codeDecision: 'CODE-APPROVED',
+                ...decision,
+            }),
+        )
+        expect(id).toBe('code-errored')
     })
     it('researcher collapses every enclave stage into one processing label', () => {
         const id = resolvePillId(
