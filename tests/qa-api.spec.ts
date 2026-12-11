@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { expect, goto, readTestSupportFile, test, visitAsRole, withRole } from './e2e.helpers'
 import {
     resolveUserId,
@@ -9,7 +10,7 @@ import {
     userExists,
 } from './e2e.seed'
 import { createQaClient } from './api/qa-client'
-import { REVIEWER_DASHBOARD } from './flows/dashboard.flows'
+import { REVIEWER_DASHBOARD } from './study.helpers'
 
 // The QA provisioning routes, which the deployed-environment suite relies on to seed and clean up.
 // Under the fake Clerk every bearer is the SI admin, so authorization is not what these test; the
@@ -25,7 +26,7 @@ test('an invite can be minted and its link opens the invitation', { tag: '@api' 
     expect(created.status(), await created.text()).toBe(201)
     const invite = JSON.parse(await created.text()) as { inviteId: string; inviteUrl: string; alreadyInvited: boolean }
     expect(invite).toMatchObject({ email, orgSlug: 'openstax-lab', isAdmin: false, alreadyInvited: false })
-    expect(invite.inviteUrl).toContain(`/account/invitation/${invite.inviteId}`)
+    expect(invite.inviteUrl).toContain(Routes.accountInvitation({ inviteId: invite.inviteId }))
 
     // Minting again hands back the open invite rather than a second one.
     const repeated = await qa.invite({ email, orgSlug: 'openstax-lab' })
@@ -42,7 +43,7 @@ test('an invite can be minted and its link opens the invitation', { tag: '@api' 
     const context = await browser.newContext()
     try {
         const page = await context.newPage()
-        await goto(page, `/account/invitation/${invite.inviteId}`)
+        await goto(page, Routes.accountInvitation({ inviteId: invite.inviteId }))
         await expect(page.getByText('You’ve been invited to join SafeInsights!')).toBeVisible()
         await expect(page.getByRole('link', { name: 'Create New Account' })).toBeVisible()
         await expect(page.getByRole('link', { name: 'Login with existing account' })).toBeVisible()

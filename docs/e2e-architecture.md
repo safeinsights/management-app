@@ -22,7 +22,7 @@ tests/
   deployed/     config (every timeout constant, target resolution), env (qa-review's account
                 variables), totp, auth (real Clerk sign-in), fixtures, mail.tm, sign-up, lifecycle
                 helpers, smoke/ and full/ specs, README
-  e2e-coverage.ts, e2e-coverage.exceptions.ts   the route coverage map (docs/e2e-coverage.md)
+  e2e-coverage.ts, e2e-coverage.exceptions.ts   the route coverage check and map
   no-inline-deployed-timeouts.mjs               the lint rule behind "no inline timeouts" (deployed tier)
 bin/app-test, bin/ci-server, bin/test-e2e-up    the hermetic harness
 bin/e2e-deployed                                the deployed wrapper CI and laptops use
@@ -40,8 +40,10 @@ buildspec.e2e-deployed.yml                      the same run as a CodePipeline t
 - One UI surface is driven live by exactly one test; a seeded or API-driven state is used elsewhere.
 - Global legal documents are never published inside a spec; the `legal` role belongs to one spec.
 - Locators are roles and labels; `data-testid` only where the hermetic specs already use one.
-- The hermetic tier runs every spec on Chromium, Firefox and WebKit in CI and on a host run;
-  `./bin/docker-e2e` runs Chromium only, the one browser its image carries (`E2E_CHROMIUM_ONLY`).
+- The hermetic tier runs one desktop browser per run (`E2E_BROWSER`, default `chromium`). PR checks
+  and `./bin/docker-e2e` run Chromium; `.github/workflows/e2e-browsers.yml` runs Firefox and WebKit
+  nightly, one run each. Browsers do not share a run because they would race on global state (Terms
+  of Service drafts, the `legal` user's acknowledgement), which global setup reseeds per run.
   The deployed tier runs on Chrome only, because its accounts and enclave are shared. A browser difference is handled in a
   flow helper (`pressTab` for Safari's Tab order), not with a per-browser skip, unless Playwright
   itself cannot do the step there.
@@ -56,9 +58,9 @@ webhook specs sign with `CODEBUILD_WEBHOOK_SECRET`. The enclave side of the job 
 in-process (`tests/api/enclave-client.ts` signs with `tests/support/private_key.pem`, which every
 fixture user also holds as their public key, so the decrypt flows work on both sides).
 
-`docs/e2e-coverage.md` maps every route in `src/lib/routes/definitions.ts` and every
-`src/app/api/**` route to the test that drives it; `pnpm run checks` fails when a route has neither
-a test nor an entry in `tests/e2e-coverage.exceptions.ts`.
+`pnpm run checks` fails when a route in `src/lib/routes/definitions.ts` or under `src/app/api/**`
+has neither a test nor an entry in `tests/e2e-coverage.exceptions.ts`. `pnpm run e2e:coverage-map`
+writes the full route-to-test map to `docs/e2e-coverage.md`, which is not checked in.
 
 Not yet covered here: the collaborative editor itself. The default run sets `SINGLE_USER_EDITING`,
 so the editor service never starts. Running `services/editor` locally against the Clerk fake needs

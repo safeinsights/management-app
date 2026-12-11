@@ -1,5 +1,8 @@
-import { expect, goto, test, visitAsRole, withRole } from './e2e.helpers'
+import { Routes } from '@/lib/routes/definitions'
+import { expect, goto, onStudyPage, onAnyStudyPage, test, visitAsRole, withRole } from './e2e.helpers'
 import {
+    ENCLAVE_SLUG,
+    LAB_SLUG,
     seedApprovedNoCode,
     seedCodeSubmitted,
     seedDraft,
@@ -7,9 +10,15 @@ import {
     seedProposalPendingReview,
     type SeededJobStage,
 } from './e2e.seed'
-import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, clickViewLink, viewStudyDetails } from './flows/dashboard.flows'
-import { navigateToCodeUpload, uploadAndExpectFiles } from './flows/code.flows'
-import { confirmStep1 } from './flows/proposal.flows'
+import {
+    RESEARCHER_DASHBOARD,
+    REVIEWER_DASHBOARD,
+    clickViewLink,
+    viewStudyDetails,
+    navigateToCodeUpload,
+    uploadAndExpectFiles,
+    confirmStep1,
+} from './study.helpers'
 
 // The study lifecycle's variants: the states and branches tests/study-flow.spec.ts does not drive.
 // Same rule as there: one live test per surface, everything else seeded.
@@ -41,7 +50,7 @@ test('Researcher submits a Python study and the reviewer opens the file', async 
     })
 
     await withRole(browser, 'reviewer', async (page) => {
-        await goto(page, `/openstax/study/${studyId}/review`)
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId }))
         await expect(page.getByRole('tab', { name: 'analysis.py' })).toBeVisible()
         await expect(page.getByTestId('study-code-body')).toContainText('import pandas as pd')
     })
@@ -54,7 +63,7 @@ test('Step 1 settles the language for a single-language Data Partner', async ({ 
     await withRole(browser, 'researcher', async (page) => {
         await visitAsRole(page, RESEARCHER_DASHBOARD)
         await page.getByTestId('new-study').first().click()
-        await page.waitForURL(/\/study\/request$/)
+        await page.waitForURL(Routes.studyRequest({ orgSlug: LAB_SLUG }))
 
         await page.getByLabel(/Study title/).fill(studyTitle)
         const orgSelect = page.getByTestId('org-select')
@@ -69,7 +78,7 @@ test('Step 1 settles the language for a single-language Data Partner', async ({ 
         await expect(page.getByRole('radio', { name: 'Python', exact: true })).toHaveCount(0)
 
         await confirmStep1(page)
-        await page.waitForURL(/\/proposal$/)
+        await page.waitForURL(onStudyPage(LAB_SLUG, Routes.studyProposal))
         await expect(page.getByText('Step 2', { exact: true })).toBeVisible()
     })
 })
@@ -99,7 +108,7 @@ test('The code record opens once code is submitted and not before', async ({ bro
     const proposalOnly = await seedProposalPendingReview(studyFeatures.uniqueTitle('view-code-early'))
 
     await withRole(browser, 'researcher', async (page) => {
-        await goto(page, `/openstax-lab/study/${submitted.studyId}/view/code`)
+        await goto(page, Routes.studyViewCode({ orgSlug: LAB_SLUG, studyId: submitted.studyId }))
         await expect(page.getByRole('heading', { name: 'Submit code', level: 2 })).toBeVisible()
         await expect(page.getByTestId('status-alert')).toContainText('Code submitted to OpenStax')
         await expect(page.getByRole('radio', { name: 'analysis.r is the main file', exact: true })).toBeVisible()
@@ -108,7 +117,9 @@ test('The code record opens once code is submitted and not before', async ({ bro
         await expect(page.getByRole('link', { name: /Back to my studies/i })).toBeVisible()
 
         // No code stage yet: the route resolves to no screen, which is the not-found page.
-        await page.goto(`/openstax-lab/study/${proposalOnly.studyId}/view/code`, { waitUntil: 'domcontentloaded' })
+        await page.goto(Routes.studyViewCode({ orgSlug: LAB_SLUG, studyId: proposalOnly.studyId }), {
+            waitUntil: 'domcontentloaded',
+        })
         await expect(page.getByRole('heading', { name: 'Page Not Found', level: 1 })).toBeVisible()
     })
 })
@@ -161,7 +172,7 @@ test('Opening a study clears its unread marker', async ({ browser, studyFeatures
         await expect(page.getByRole('link', { name: /My studies\s*Updated/ })).toBeAttached()
 
         await clickViewLink(page, studyRow)
-        await page.waitForURL(/\/study\//)
+        await page.waitForURL(onAnyStudyPage)
 
         // The write is fired on mount rather than awaited by the page, so re-read the dashboard.
         await expect(async () => {

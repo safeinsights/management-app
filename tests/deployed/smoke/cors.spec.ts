@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { expect, test } from '../fixtures'
 
 // Uploads are presigned POSTs straight from the browser to the bucket, so the bucket's CORS policy
@@ -5,7 +6,7 @@ import { expect, test } from '../fixtures'
 // surfaced as a bare "Failed to fetch" on every upload (RUNBOOK-slot-cutover.md, Phase 3 check 4).
 
 test('the app bucket accepts uploads from this origin', async ({ page, request, target }) => {
-    await page.goto('/about', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.about, { waitUntil: 'domcontentloaded' })
     const bucket = (
         await page.getByText('S3 Bucket:', { exact: true }).locator('xpath=following-sibling::*[1]').innerText()
     ).trim()

@@ -1,7 +1,8 @@
+import { Routes } from '@/lib/routes/definitions'
 import type { Locator } from '@playwright/test'
 import { authFileFor, expect, goto, test, TestingUsers, withRole, type Page } from './e2e.helpers'
 import { seedApprovedAwaitingStudyAgreement, seedClearUnpublishedLegalDrafts, seedOrg } from './e2e.seed'
-import { openStudy } from './flows/dashboard.flows'
+import { openStudy } from './study.helpers'
 
 // The SI admin's legal page: the global documents (drafted but never published here, since a
 // published Terms of Service blocks every user of the database until they acknowledge it), the
@@ -16,7 +17,7 @@ const SIGNED_ON_SHOWN = 'Jan 15, 2026'
 test('SI admin saves a Terms of Service draft without publishing it', { tag: '@admin' }, async ({ page }) => {
     // The draft this test saves would otherwise greet the next run on the review step.
     await seedClearUnpublishedLegalDrafts('TOS')
-    await goto(page, '/admin/safeinsights/legal')
+    await goto(page, Routes.adminSafeinsightsLegal)
     await expect(page.getByRole('heading', { name: 'SafeInsights Legal', level: 1 })).toBeVisible()
     await page.getByRole('tab', { name: 'Terms of Service' }).click()
     const panel = page.getByRole('tabpanel')
@@ -103,7 +104,7 @@ test('SI admin publishes participation agreements for new organizations', { tag:
     const enclave = await seedOrg({ type: 'enclave' })
     const lab = await seedOrg({ type: 'lab' })
 
-    await goto(page, '/admin/safeinsights/legal')
+    await goto(page, Routes.adminSafeinsightsLegal)
     await publishParticipationAgreement(page, {
         tab: 'DOPA',
         signatory: 'Data Partner',
@@ -118,7 +119,7 @@ test('SI admin publishes participation agreements for new organizations', { tag:
     })
 
     // The org's own legal center now carries it.
-    await goto(page, `/${enclave.slug}/admin/legal`)
+    await goto(page, Routes.adminLegal({ orgSlug: enclave.slug }))
     await page.getByRole('tab', { name: 'Data Organization Participation Agreement' }).click()
     await expect(page.getByText(`Effective on: ${SIGNED_ON_SHOWN}`)).toBeVisible()
     await expect(page.getByRole('tabpanel').getByRole('link', { name: 'PDF' })).toBeVisible()
@@ -131,7 +132,7 @@ test(
         const studyTitle = studyFeatures.uniqueTitle('sla-publish')
         await seedApprovedAwaitingStudyAgreement(studyTitle)
 
-        await goto(page, '/admin/safeinsights/legal')
+        await goto(page, Routes.adminSafeinsightsLegal)
         await page.getByRole('tab', { name: 'Study Agreement', exact: true }).click()
         await page.getByRole('button', { name: 'Upload a signed Study Agreement' }).click()
         const dialog = page.getByRole('dialog', { name: 'Upload a signed study agreement' })

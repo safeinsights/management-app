@@ -5,8 +5,9 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { pressTab, visitAsRole } from './page'
-import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './dashboard.flows'
+import { Routes } from '@/lib/routes/definitions'
+import { onStudyPage, pressTab, researcherDashboard, reviewerDashboard, visitAsRole, type StudyOrgs } from './page'
+import { viewStudyDetails } from './dashboard.flows'
 
 // The two radios of the outputs decision (src/components/study/outputs-decision-section.tsx).
 export type OutputsDecision = 'share-outputs' | 'share-feedback-only'
@@ -22,18 +23,19 @@ const DECISION_MODAL_COPY: Record<OutputsDecision, RegExp> = {
 // decryption is client-side, so the swap is a local phase flip, not a navigation.
 export async function reviewerDecryptsAvailableOutputs(
     page: Page,
+    orgs: StudyOrgs,
     studyTitle: string,
     privateKey: string,
 ): Promise<void> {
-    await reviewerOpensAvailableOutputs(page, studyTitle)
+    await reviewerOpensAvailableOutputs(page, orgs, studyTitle)
     await reviewerDecryptsOpenOutputs(page, privateKey)
 }
 
-export async function reviewerOpensAvailableOutputs(page: Page, studyTitle: string): Promise<void> {
-    await visitAsRole(page, REVIEWER_DASHBOARD)
+export async function reviewerOpensAvailableOutputs(page: Page, orgs: StudyOrgs, studyTitle: string): Promise<void> {
+    await visitAsRole(page, reviewerDashboard(orgs))
     await expect(page.getByText('Studies for review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
-    await page.waitForURL(/\/review$/)
+    await page.waitForURL(onStudyPage(orgs.enclaveSlug, Routes.studyReview))
 
     await expect(page.getByText(/Outputs are available for review/)).toBeVisible()
     await expect(page.getByRole('heading', { name: /^Code run / })).toBeVisible()
@@ -59,7 +61,8 @@ export async function reviewerClicksViewFilesWithBlankKey(page: Page): Promise<v
     expect((await viewButton.boundingBox())?.y).toBeCloseTo(before.y, 0)
 }
 
-export async function reviewerDecryptsOpenOutputs(page: Page, privateKey: string): Promise<void> {
+// Decryption is client-side and does not survive a reload: the key is entered on every visit.
+export async function decryptOpenOutputs(page: Page, privateKey: string): Promise<void> {
     const privateKeyTextarea = page.getByRole('textbox', { name: 'Security key', exact: true })
     await expect(privateKeyTextarea).toBeVisible()
     await privateKeyTextarea.fill(privateKey)
@@ -69,6 +72,10 @@ export async function reviewerDecryptsOpenOutputs(page: Page, privateKey: string
     await viewButton.click()
 
     await expect(page.getByTestId('code-run-card').getByTestId('code-run-outputs')).toBeVisible()
+}
+
+export async function reviewerDecryptsOpenOutputs(page: Page, privateKey: string): Promise<void> {
+    await decryptOpenOutputs(page, privateKey)
     await expect(page.getByText('Review the outputs before sharing')).toBeVisible()
 }
 
@@ -87,11 +94,16 @@ export async function reviewerPreviewsCsvOutput(page: Page): Promise<void> {
 // OTTER-667 + OTTER-675: the errored outputs screen, both phases. The key form gives way to
 // the outputs table and Decision section without a navigation, because decryption is client-side, so
 // the swap is a local phase flip on the same URL.
-export async function reviewerDecryptsErrorLogs(page: Page, studyTitle: string, privateKey: string): Promise<void> {
-    await visitAsRole(page, REVIEWER_DASHBOARD)
+export async function reviewerDecryptsErrorLogs(
+    page: Page,
+    orgs: StudyOrgs,
+    studyTitle: string,
+    privateKey: string,
+): Promise<void> {
+    await visitAsRole(page, reviewerDashboard(orgs))
     await expect(page.getByText('Studies for review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
-    await page.waitForURL(/\/review$/)
+    await page.waitForURL(onStudyPage(orgs.enclaveSlug, Routes.studyReview))
 
     await expect(page.getByRole('heading', { name: /^Code run / })).toBeVisible()
     await reviewerDecryptsOpenOutputs(page, privateKey)
@@ -199,8 +211,12 @@ export async function reviewerSeesValidationOnBlankSubmit(page: Page): Promise<v
 // panel — they decrypt with their own key to diagnose the failure, then edit and resubmit.
 // Asserts the pre-decryption landing only: the decrypt phase needs researcher-wrapped keys that
 // this seed does not provision, and is covered by shared-outputs-panel.test.tsx.
-export async function verifyErroredOutputsSharedDisplay(page: Page, studyTitle: string): Promise<void> {
-    await visitAsRole(page, RESEARCHER_DASHBOARD)
+export async function verifyErroredOutputsSharedDisplay(
+    page: Page,
+    orgs: StudyOrgs,
+    studyTitle: string,
+): Promise<void> {
+    await visitAsRole(page, researcherDashboard(orgs))
 
     const studyRow = page.getByRole('row').filter({ hasText: studyTitle })
     await expect(studyRow.getByText(/Errored/i)).toBeVisible()
@@ -219,8 +235,13 @@ export async function verifyErroredOutputsSharedDisplay(page: Page, studyTitle: 
 
 // The only end-to-end check of the server/client boundary on this screen: the reviewer leg shares
 // for real, so private_key.pem genuinely opens the wrapped keys (OTTER-688).
-export async function verifyOutputsSharedDisplay(page: Page, studyTitle: string, privateKey: string): Promise<void> {
-    await visitAsRole(page, RESEARCHER_DASHBOARD)
+export async function verifyOutputsSharedDisplay(
+    page: Page,
+    orgs: StudyOrgs,
+    studyTitle: string,
+    privateKey: string,
+): Promise<void> {
+    await visitAsRole(page, researcherDashboard(orgs))
     // Released but unread, so the badge still asks the researcher to look (OTTER-698).
     await expect(page.getByRole('row').filter({ hasText: studyTitle }).getByText('Outputs need review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
@@ -261,9 +282,9 @@ export async function verifyOutputsSharedDisplay(page: Page, studyTitle: string,
 // Reloaded inside toPass because the write is fired on mount rather than awaited by the page, so a
 // dashboard loaded in the same instant can legitimately still read the row as unread. The dashboard
 // does not poll a decided study, so retrying the assertion alone would never see the new value.
-export async function verifyOutputsViewedBadge(page: Page, studyTitle: string): Promise<void> {
+export async function verifyOutputsViewedBadge(page: Page, orgs: StudyOrgs, studyTitle: string): Promise<void> {
     await expect(async () => {
-        await visitAsRole(page, RESEARCHER_DASHBOARD)
+        await visitAsRole(page, researcherDashboard(orgs))
         await expect(page.getByRole('row').filter({ hasText: studyTitle }).getByText('Outputs reviewed')).toBeVisible()
     }).toPass()
 }

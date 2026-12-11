@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { expect, type Page } from '@playwright/test'
 import { fillPinInput } from '../flows/lexical'
 import { myStudiesLink } from '../flows/page'
@@ -14,7 +15,7 @@ const alreadySignedInNotice = (page: Page) => page.getByText(/already signed in/
 // Reaches a hydrated email/password form from any prior state: a leftover session is signed out
 // first, and the "already signed in" interstitial dismissed if it still wins the race.
 async function reachSignInForm(page: Page) {
-    await page.goto('/account/signin', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.accountSignin, { waitUntil: 'domcontentloaded' })
     const signedOut = await page
         .evaluate(async () => {
             const clerk = (window as unknown as { Clerk?: { signOut?: () => Promise<void> } }).Clerk
@@ -23,7 +24,7 @@ async function reachSignInForm(page: Page) {
             return true
         })
         .catch(() => false)
-    if (signedOut) await page.goto('/account/signin', { waitUntil: 'domcontentloaded' })
+    if (signedOut) await page.goto(Routes.accountSignin, { waitUntil: 'domcontentloaded' })
 
     const emailField = page.getByRole('textbox', { name: 'Email' })
     const differentAccount = page.getByRole('button', { name: /sign in with a different account/i })
@@ -101,10 +102,10 @@ export async function signIn(page: Page, account: Account) {
     }
 
     // The gates the app puts before its pages, named so a new environment's setup is actionable.
-    if (page.url().includes('/account/mfa')) {
+    if (page.url().includes(Routes.accountMfa)) {
         throw new Error(`${account.email} has no second factor enrolled; the app requires one before any page.`)
     }
-    if (page.url().includes('/account/keys')) {
+    if (page.url().includes(Routes.accountKeys)) {
         throw new Error(
             `${account.email} has no security key; set one with PATCH /api/qa/users/${account.email} {publicKey} (qar fix-account).`,
         )

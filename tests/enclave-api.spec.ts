@@ -3,7 +3,7 @@ import { expect, readTestSupportFile, test, visitAsRole, withRole } from './e2e.
 import { jobFileTypes, jobStatusRows, seedCodeApprovedJobReady } from './e2e.seed'
 import { ENCLAVE_PRIVATE_KEY_FILE, createEnclaveClient } from './api/enclave-client'
 import { createWebhookClient } from './api/webhook-client'
-import { REVIEWER_DASHBOARD } from './flows/dashboard.flows'
+import { REVIEWER_DASHBOARD } from './study.helpers'
 
 // The contract the enclave's Setup App and Trusted Output App rely on, driven in-process with the
 // test key the seeds give the openstax org. Statuses are append-only, so each run owns one job and

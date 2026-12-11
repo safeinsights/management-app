@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, readTestSupportFile, reload, test } from './e2e.helpers'
 
 // The SI admin's organization table and the AI assistant's context, on /admin/safeinsights.
@@ -11,7 +12,7 @@ test('SI admin creates, edits and deletes an organization', { tag: '@admin' }, a
     const name = `E2E UI Org ${suffix}`
     const row = () => page.getByRole('row').filter({ hasText: slug })
 
-    await goto(page, '/admin/safeinsights')
+    await goto(page, Routes.adminSafeinsights)
     await expect(page.getByRole('heading', { name: 'Organizations', level: 1 })).toBeVisible()
 
     // The table's own refetch can re-render the button under the click, so retry until the modal opens.
@@ -44,13 +45,13 @@ test('SI admin creates, edits and deletes an organization', { tag: '@admin' }, a
 
     // The row links out to the org's own admin pages.
     await row().getByLabel(`Settings for ${renamed}`, { exact: true }).click()
-    await page.waitForURL(`/${slug}/admin/settings`)
+    await page.waitForURL(Routes.adminSettings({ orgSlug: slug }))
     await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
-    await goto(page, '/admin/safeinsights')
+    await goto(page, Routes.adminSafeinsights)
     await row().getByLabel(`View users for ${renamed}`, { exact: true }).click()
-    await page.waitForURL(`/${slug}/admin/team`)
+    await page.waitForURL(Routes.adminTeam({ orgSlug: slug }))
     await expect(page.getByRole('heading', { name: 'Manage team', exact: true })).toBeVisible()
-    await goto(page, '/admin/safeinsights')
+    await goto(page, Routes.adminSafeinsights)
 
     await row().getByLabel(`Delete ${renamed}`, { exact: true }).click()
     await expect(page.getByText('Are you sure? This cannot be undone.')).toBeVisible()
@@ -65,7 +66,7 @@ test('SI admin saves the AI assistant context', { tag: '@admin' }, async ({ page
     const stamp = Date.now().toString(36)
     const valueFor = (label: string) => `${label} written by the e2e suite ${stamp}`
 
-    await goto(page, '/admin/safeinsights')
+    await goto(page, Routes.adminSafeinsights)
     for (const label of CONTEXT_LABELS) {
         // Three forms, three "Submit" buttons: scope to the form that owns the textarea.
         const form = page.locator('form', { has: page.getByLabel(label, { exact: true }) })

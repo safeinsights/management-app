@@ -1,7 +1,7 @@
 // Maps every page route (src/lib/routes/definitions.ts) and API route (src/app/api/**/route.ts) to
 // the e2e specs that drive it, so "complete" is a number rather than a feeling.
 //
-//   pnpm exec tsx tests/e2e-coverage.ts --write   regenerates docs/e2e-coverage.md
+//   pnpm exec tsx tests/e2e-coverage.ts --write   writes docs/e2e-coverage.md (not checked in)
 //   pnpm exec tsx tests/e2e-coverage.ts --check   fails on an uncovered route with no exception, or a
 //                                                stale exception; never writes
 //
@@ -211,7 +211,6 @@ async function render(routes: RouteEntry[], coveredBy: Map<string, Set<string>>)
         ...api.map(row),
         '',
     ].join('\n')
-    // The doc is checked in, so it must pass the same `prettier --check` as everything else.
     const docPath = path.join(ROOT, DOC)
     return prettier.format(markdown, { ...(await prettier.resolveConfig(docPath)), filepath: docPath })
 }
@@ -236,19 +235,17 @@ function problems(routes: RouteEntry[], coveredBy: Map<string, Set<string>>): st
 
 const args = process.argv.slice(2)
 const { routes, coveredBy } = coverage()
-const markdown = await render(routes, coveredBy)
 
+// The doc is generated on demand and not checked in, so the check is on coverage alone.
 if (args.includes('--check')) {
     const errors = problems(routes, coveredBy)
-    const current = fs.existsSync(path.join(ROOT, DOC)) ? fs.readFileSync(path.join(ROOT, DOC), 'utf8') : ''
-    if (current !== markdown) errors.push(`${DOC} is out of date; run pnpm run e2e:coverage-map`)
     if (errors.length) {
         console.error('e2e coverage check failed:')
         for (const error of errors) console.error(`   ✗ ${error}`)
         process.exit(1)
     }
 } else {
-    fs.writeFileSync(path.join(ROOT, DOC), markdown)
+    fs.writeFileSync(path.join(ROOT, DOC), await render(routes, coveredBy))
     const uncovered = routes.filter((route) => !coveredBy.has(route.key) && !E2E_COVERAGE_EXCEPTIONS[route.label])
     console.warn(`${DOC}: ${routes.length - uncovered.length} of ${routes.length} routes covered or excepted`)
     for (const route of uncovered) console.warn(`   ✗ ${route.label} (${route.template})`)

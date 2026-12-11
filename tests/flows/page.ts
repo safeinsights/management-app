@@ -1,4 +1,25 @@
 import { expect, type Page } from '@playwright/test'
+import { Routes } from '@/lib/routes/definitions'
+import { matchInternalRoute } from '@/lib/routes/match'
+
+// The two orgs of a study. Each tier passes its own: seeded slugs in the hermetic tier, the
+// environment's in the deployed tier.
+export type StudyOrgs = { labSlug: string; enclaveSlug: string }
+
+export const researcherDashboard = ({ labSlug }: StudyOrgs) => Routes.orgDashboard({ orgSlug: labSlug })
+export const reviewerDashboard = ({ enclaveSlug }: StudyOrgs) => Routes.orgDashboard({ orgSlug: enclaveSlug })
+
+// Matches the route on whatever study the page is on, so UI-created studies need no id. The query is
+// compared only when the route sets one.
+export const onStudyPage =
+    (orgSlug: string, route: (params: { orgSlug: string; studyId: string }) => string) => (url: URL) => {
+        const match = matchInternalRoute(url.pathname)
+        if (match?.kind !== 'study') return false
+        const expected = new URL(route({ orgSlug, studyId: match.studyId }), url)
+        return url.pathname === expected.pathname && (!expected.search || url.search === expected.search)
+    }
+
+export const onAnyStudyPage = (url: URL) => matchInternalRoute(url.pathname)?.kind === 'study'
 
 // The nav link's name gains "Updated" while the user has unseen study activity.
 export const myStudiesLink = (page: Page) => page.getByRole('link', { name: /^My studies( Updated)?$/ })
@@ -30,6 +51,6 @@ export const visitAsRole = async (page: Page, url: string) => {
 // The URL changes before the page arrives, and Firefox fails a goto issued while that navigation is
 // still in flight, so a flow that ends on My studies waits for the page itself.
 export async function arriveAtMyStudies(page: Page) {
-    await page.waitForURL('/dashboard')
+    await page.waitForURL(Routes.dashboard)
     await expect(page.getByRole('heading', { name: 'My studies', level: 1 })).toBeVisible()
 }

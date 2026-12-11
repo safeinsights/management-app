@@ -200,10 +200,9 @@ jobs:
                   if-no-files-found: ignore
 
     # E2E tests in their own job, parallel with `unit`. Needs Postgres + S3 + the prebuilt
-    # app server (faked Clerk) + Playwright chromium, firefox and webkit. Emits raw coverage for
-    # `coverage` (chromium only: V8 coverage is a Chromium API).
+    # app server (faked Clerk) + Playwright chromium. Emits raw coverage for `coverage`.
     e2e:
-        timeout-minutes: 30
+        timeout-minutes: 20
         runs-on: ubuntu-latest
         # SECURITY (OTTER-545): runs PR-controlled code; keep permissions minimal.
         permissions: {}
@@ -306,8 +305,7 @@ jobs:
               id: pw-cache
               with:
                   path: ~/.cache/ms-playwright
-                  # The browser list is in the key so a cache saved with fewer browsers is not reused.
-                  key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-chromium-firefox-webkit
+                  key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}
             - name: provision db
               run: pnpm run db:migrate
             - name: build and run server
@@ -318,10 +316,10 @@ jobs:
             # zero-flake rule. The ~12s saving is not worth an intermittent CI hang.
             - name: install playwright dependencies
               if: steps.pw-cache.outputs.cache-hit != 'true'
-              run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
+              run: pnpm exec playwright install --with-deps --only-shell chromium
             - name: pnpm exec playwright install-deps (cached browser)
               if: steps.pw-cache.outputs.cache-hit == 'true'
-              run: pnpm exec playwright install-deps chromium firefox webkit
+              run: pnpm exec playwright install-deps chromium
             - name: pnpm run test:e2e
               run: pnpm run test:e2e
             # OTTER-683: the axe results are the RISK-157 evidence, so keep them on passing runs too.

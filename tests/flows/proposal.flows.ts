@@ -5,9 +5,9 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { arriveAtMyStudies, visitAsRole } from './page'
+import { Routes } from '@/lib/routes/definitions'
+import { arriveAtMyStudies, onStudyPage, researcherDashboard, visitAsRole, type StudyOrgs } from './page'
 import { fillLexicalField, insertLexicalLink } from './lexical'
-import { RESEARCHER_DASHBOARD } from './dashboard.flows'
 
 // OTTER-463: rich-text links must carry target="_blank" through submission so
 // neither researcher nor reviewer gets navigated off SafeInsights by a click.
@@ -62,18 +62,18 @@ export async function confirmStep1(page: Page) {
     await dialog.getByRole('button', { name: 'Continue' }).click()
 }
 
-export async function navigateToProposeStudy(page: Page, studyTitle: string) {
-    await visitAsRole(page, RESEARCHER_DASHBOARD)
+export async function navigateToProposeStudy(page: Page, orgs: StudyOrgs, studyTitle: string) {
+    await visitAsRole(page, researcherDashboard(orgs))
 
     const newStudyButton = page.getByTestId('new-study').first()
     await newStudyButton.waitFor({ state: 'visible' })
     await newStudyButton.click()
-    await page.waitForURL(/\/study\/request$/)
+    await page.waitForURL(Routes.studyRequest({ orgSlug: orgs.labSlug }))
 
     await fillStep1(page, studyTitle)
     await confirmStep1(page)
 
-    await page.waitForURL(/\/proposal$/)
+    await page.waitForURL(onStudyPage(orgs.labSlug, Routes.studyProposal))
     await expect(page.getByText('Step 2', { exact: true })).toBeVisible()
 }
 

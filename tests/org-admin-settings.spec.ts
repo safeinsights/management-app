@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, reload, test, withRole } from './e2e.helpers'
 import { seedCodeEnv, seedOrg } from './e2e.seed'
 
@@ -11,7 +12,7 @@ test('Org admin edits the organization description', { tag: '@admin' }, async ({
     const renamed = `${org.name} Renamed`
     const description = 'Described by the end-to-end suite.'
 
-    await goto(page, `/${org.slug}/admin/settings`)
+    await goto(page, Routes.adminSettings({ orgSlug: org.slug }))
     await expect(page.getByRole('heading', { name: 'About organization' })).toBeVisible()
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
     await page.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
@@ -37,7 +38,7 @@ test('Org admin manages data sources', { tag: '@admin' }, async ({ page }) => {
             .filter({ has: page.getByRole('button', { name: control }) })
             .last()
 
-    await goto(page, `/${org.slug}/admin/settings`)
+    await goto(page, Routes.adminSettings({ orgSlug: org.slug }))
     await page.getByRole('button', { name: 'Add Data Source' }).click()
     const addDialog = page.getByRole('dialog', { name: 'Add Data Source' })
     await addDialog.getByRole('textbox', { name: 'Name', exact: true }).fill(name)
@@ -85,7 +86,7 @@ test('Org admin deletes a code environment while the last one stays', { tag: '@a
         scanStatus: 'SCAN-COMPLETE',
     })
 
-    await goto(page, `/${org.slug}/admin/settings`)
+    await goto(page, Routes.adminSettings({ orgSlug: org.slug }))
     await page.getByRole('button', { name: `Delete ${spare.name}`, exact: true }).click()
     await expect(
         page.getByText('Are you sure you want to delete this code environment? This cannot be undone.'),
@@ -103,7 +104,7 @@ test('Org admin designates a test lab and an SI admin drops it', { tag: '@admin'
     const enclave = await seedOrg({ type: 'enclave', adminRoles: ['reviewer'] })
     const lab = await seedOrg({ type: 'lab' })
 
-    await goto(page, `/${enclave.slug}/admin/settings`)
+    await goto(page, Routes.adminSettings({ orgSlug: enclave.slug }))
     await expect(page.getByRole('heading', { name: 'Test Labs' })).toBeVisible()
     const dialog = page.getByRole('dialog', { name: 'Select Research Labs to add as Test Labs' })
     // The sections above load late and move this button, and Firefox can lose a click made mid-shift.
@@ -123,7 +124,7 @@ test('Org admin designates a test lab and an SI admin drops it', { tag: '@admin'
 
     // Undesignating is SI-admin only and kept behind the spy-mode toggle in the page corner.
     await withRole(browser, 'admin', async (adminPage) => {
-        await goto(adminPage, `/${enclave.slug}/admin/settings`)
+        await goto(adminPage, Routes.adminSettings({ orgSlug: enclave.slug }))
         await expect(adminPage.getByRole('row').filter({ hasText: lab.name })).toBeVisible()
         await adminPage.locator('.pi-symbol').click()
         await adminPage.getByLabel(`Drop ${lab.name}`, { exact: true }).click()

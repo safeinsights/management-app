@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, myStudiesLink, test, TestingUsers, visitAsRole } from './e2e.helpers'
 import { testPublicKeyFingerprint, userPublicKeyFingerprint } from './e2e.seed'
 
@@ -7,28 +8,28 @@ test.describe('signed in', () => {
     test.use({ storageState: authFileFor('reviewer') })
 
     test('Signing out from the account menu ends the session', async ({ page }) => {
-        await visitAsRole(page, '/dashboard')
+        await visitAsRole(page, Routes.dashboard)
         await page.getByRole('button', { name: 'profile menu' }).click()
         await page.getByRole('button', { name: 'Log out' }).click()
-        await page.waitForURL(/\/account\/signin/)
+        await page.waitForURL((url) => url.pathname === Routes.accountSignin)
         // The sign-in page has to arrive: Firefox aborts a goto issued while this navigation is in flight.
         await expect(page.getByLabel('email')).toBeVisible()
 
         // Gone for good: a protected page bounces back to sign-in.
-        await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
-        await page.waitForURL(/\/account\/signin/)
+        await page.goto(Routes.dashboard, { waitUntil: 'domcontentloaded' })
+        await page.waitForURL((url) => url.pathname === Routes.accountSignin)
     })
 
     // Backs out at the last step on purpose: every decrypt flow in the suite opens outputs with the
     // fixture key, and global setup would only restore it on the next run.
     test('Regenerating a security key is confirmed before anything changes', async ({ page }) => {
-        await visitAsRole(page, '/user-key')
+        await visitAsRole(page, Routes.userKey)
         await expect(page.getByRole('heading', { name: 'Existing security key', level: 2 })).toBeVisible()
         await expect(page.getByText(/You generated a security key on/)).toBeVisible()
         await page.getByRole('button', { name: 'Generate new key' }).click()
         const resetDialog = page.getByRole('dialog', { name: 'Confirm key reset' })
         await resetDialog.getByRole('button', { name: 'Generate new key' }).click()
-        await page.waitForURL(/\/account\/keys/)
+        await page.waitForURL(Routes.accountKeys)
 
         // The replacement is minted in the browser and shown once; Next asks for a final confirmation.
         await expect(page.getByRole('heading', { name: 'New security key' })).toBeVisible()
@@ -47,7 +48,7 @@ test.describe('signed out', () => {
     test.use({ storageState: { cookies: [], origins: [] } })
 
     test('A user resets their password and is signed in', async ({ page }) => {
-        await goto(page, '/account/reset-password')
+        await goto(page, Routes.accountResetPassword)
         await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible()
         await page.getByRole('textbox', { name: 'Email' }).fill(TestingUsers.researcher.identifier)
         await page.getByRole('button', { name: 'Send Verification Code' }).click()
@@ -61,7 +62,7 @@ test.describe('signed out', () => {
         await page.getByLabel('New password', { exact: true }).fill('TestPass1*')
         await page.getByLabel('Confirm New password', { exact: true }).fill('TestPass1*')
         await page.getByRole('button', { name: 'Update password' }).click()
-        await page.waitForURL('/dashboard')
+        await page.waitForURL(Routes.dashboard)
         await expect(myStudiesLink(page)).toBeVisible()
     })
 })

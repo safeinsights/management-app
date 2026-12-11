@@ -1,7 +1,16 @@
+import { Routes } from '@/lib/routes/definitions'
 import { expect, goto, readTestSupportFile, reload, test, visitAsRole, withRole, type Page } from './e2e.helpers'
-import { jobFileTypes, jobStatusRows, seedCodeApprovedJobReady, seedCodeEnv, seedCodeSubmitted } from './e2e.seed'
+import {
+    ENCLAVE_SLUG,
+    REVIEWER_ADMIN_ORG_SLUG,
+    jobFileTypes,
+    jobStatusRows,
+    seedCodeApprovedJobReady,
+    seedCodeEnv,
+    seedCodeSubmitted,
+} from './e2e.seed'
 import { createWebhookClient } from './api/webhook-client'
-import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './flows/dashboard.flows'
+import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './study.helpers'
 
 // The CodeBuild callbacks (scanner, containerizer, code-environment scan), delivered in-process with
 // the shared secret, and what each one changes for the people looking at the app.
@@ -37,7 +46,7 @@ test('scan verdicts reach the reviewer', { tag: '@webhook' }, async ({ browser, 
     expect((await jobStatusRows(passed.jobId!)).map((row) => row.status)).toContain('CODE-SCANNED')
 
     await withRole(browser, 'reviewer', async (page) => {
-        await goto(page, `/openstax/study/${passed.studyId}/review`)
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId: passed.studyId }))
         const panel = page.getByTestId('security-scan-results')
         await expect(panel.getByRole('status')).toContainText('Semgrep: Passed')
         const toggle = panel.getByTestId('scan-details-toggle')
@@ -45,7 +54,7 @@ test('scan verdicts reach the reviewer', { tag: '@webhook' }, async ({ browser, 
         await expect(panel.getByTestId('scan-details-body')).toContainText('Checked 3 files.')
         await expect(panel.getByTestId('scan-details-body')).not.toContainText('semgrep scan:')
 
-        await goto(page, `/openstax/study/${failed.studyId}/review`)
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId: failed.studyId }))
         await expect(page.getByTestId('security-scan-results').getByRole('status')).toContainText('Semgrep: Failed')
     })
 })
@@ -125,7 +134,7 @@ test(
         const results = 'EVERYTHING IS FINE!'
 
         await withRole(browser, 'reviewer', async (page) => {
-            await visitAsRole(page, '/reviewer-is-org-admin/admin/settings')
+            await visitAsRole(page, Routes.adminSettings({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
             await expect(codeEnvRow(page, passing.name)).toContainText('Scan Pending')
 
             expect(

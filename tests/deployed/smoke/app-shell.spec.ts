@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { myStudiesLink } from '../../flows/page'
 import { expect, test } from '../fixtures'
 
@@ -7,10 +8,10 @@ import { expect, test } from '../fixtures'
 test('the app answers and names its build', async ({ page, request, target }) => {
     const root = await request.get('/', { maxRedirects: 0 })
     expect([302, 307, 308]).toContain(root.status())
-    expect(root.headers()['location']).toContain('/account/signin')
+    expect(root.headers()['location']).toContain(Routes.accountSignin)
 
     // Read from the rendered page: the server streams "Release" and ":" as separate text nodes.
-    await page.goto('/about', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.about, { waitUntil: 'domcontentloaded' })
     await expect(page.getByText('Release:', { exact: true })).toBeVisible()
     await expect(page.getByText('S3 Bucket:', { exact: true })).toBeVisible()
     // When the deploy passes the SHA or tag it just shipped, the page must agree.
@@ -18,7 +19,7 @@ test('the app answers and names its build', async ({ page, request, target }) =>
 })
 
 test('the static assets are served through CloudFront', async ({ request }) => {
-    const signin = await request.get('/account/signin')
+    const signin = await request.get(Routes.accountSignin)
     expect(signin.status()).toBe(200)
     const script = (await signin.text()).match(/(\/assets\/_next\/static\/[^"']+\.js)/)?.[1]
     expect(script, 'the sign-in page references at least one script under /assets').toBeTruthy()
@@ -29,7 +30,7 @@ test('the static assets are served through CloudFront', async ({ request }) => {
 
 test('client-side navigation reaches the app', async ({ roleContext }) => {
     const { page } = await roleContext('researcher')
-    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.dashboard, { waitUntil: 'domcontentloaded' })
     // A React Server Components request (`_rsc`) is what a click costs; it must come back from the Lambda.
     const rsc = page.waitForResponse((response) => response.url().includes('_rsc=') && response.status() === 200)
     await myStudiesLink(page).first().click()

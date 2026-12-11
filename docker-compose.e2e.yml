@@ -26,8 +26,6 @@ x-runner: &runner
         - PORT=4100
         # Set, so a bind-mounted .env.test cannot point Playwright at an app other than this one.
         - E2E_BASE_URL=http://localhost:4100
-        # The runner image carries Chromium only.
-        - E2E_CHROMIUM_ONLY=1
         - ASSETS_PREFIX=/
         - CODER_FILES=./coder-files
         - NODE_OPTIONS=--max-old-space-size=4096

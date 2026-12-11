@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { chromium, request as playwrightRequest } from '@playwright/test'
 import { createQaClient } from '../api/qa-client'
 import { sessionToken } from './auth'
@@ -17,7 +18,7 @@ export default async function globalTeardown() {
     const page = await context.newPage()
     const request = await playwrightRequest.newContext({ baseURL: target.baseURL })
     try {
-        await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+        await page.goto(Routes.dashboard, { waitUntil: 'domcontentloaded' })
         const qa = createQaClient(request, () => sessionToken(page))
         for (const studyId of leftovers) {
             const response = await qa.deleteStudy(studyId)

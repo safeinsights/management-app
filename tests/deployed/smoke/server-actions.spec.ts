@@ -1,3 +1,6 @@
+import { Routes } from '@/lib/routes/definitions'
+import { onStudyPage } from '../../flows/page'
+import { labSlug } from '../lifecycle'
 import { confirmStep1, fillStep1 } from '../../flows/proposal.flows'
 import { expect, test } from '../fixtures'
 
@@ -13,10 +16,10 @@ test('a Server Action succeeds at this hostname', async ({ roleContext, studyTra
     const { page } = await roleContext('researcher')
     const title = `E2E smoke draft ${target.name} ${Date.now().toString(36)}`
 
-    await page.goto(`/${process.env.E2E_LAB_SLUG ?? 'openstax-lab'}/study/request`, { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.studyRequest({ orgSlug: labSlug() }), { waitUntil: 'domcontentloaded' })
     await fillStep1(page, title, new RegExp(process.env.E2E_DATA_PARTNER_NAME ?? 'openstax', 'i'))
     await confirmStep1(page)
-    await page.waitForURL(/\/proposal$/)
+    await page.waitForURL(onStudyPage(labSlug(), Routes.studyProposal))
 
     const studyId = page.url().match(/\/study\/([^/]+)/)![1]
     studyTracker.track(studyId)

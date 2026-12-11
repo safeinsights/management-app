@@ -5,12 +5,13 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { arriveAtMyStudies, visitAsRole } from './page'
+import { Routes } from '@/lib/routes/definitions'
+import { arriveAtMyStudies, onStudyPage, reviewerDashboard, visitAsRole, type StudyOrgs } from './page'
 import { typeIntoLexical } from './lexical'
-import { REVIEWER_DASHBOARD, viewStudyDetails } from './dashboard.flows'
+import { viewStudyDetails } from './dashboard.flows'
 
-export async function reviewerApprovesProposal(page: Page, studyTitle: string) {
-    await visitAsRole(page, REVIEWER_DASHBOARD)
+export async function reviewerApprovesProposal(page: Page, orgs: StudyOrgs, studyTitle: string) {
+    await visitAsRole(page, reviewerDashboard(orgs))
     await expect(page.getByText('Studies for review')).toBeVisible()
     // The badge states the reviewer's own situation, which is the whole point of the two tables
     // (OTTER-698): the same study reads "Proposal submitted" to the lab that sent it.
@@ -46,14 +47,14 @@ export const CODE_CRITERIA_KEYS = ['proposalAlignment', 'agreementCompliance', '
 // Reaches the code-review editor from the reviewer dashboard: View lands on /review, which resolves
 // straight to the editor. OTTER-727 hid the agreements gate (STEP 2A) that used to render first when
 // the reviewer hadn't acked, so there is no longer a conditional hop to handle here.
-export async function openCodeReviewEditor(page: Page, studyTitle: string) {
-    await visitAsRole(page, REVIEWER_DASHBOARD)
+export async function openCodeReviewEditor(page: Page, orgs: StudyOrgs, studyTitle: string) {
+    await visitAsRole(page, reviewerDashboard(orgs))
     await expect(page.getByText('Studies for review')).toBeVisible()
     // Reached only with a decision outstanding, on a first submission or a resubmission alike.
     await expect(page.getByRole('row').filter({ hasText: studyTitle }).getByText('Code needs review')).toBeVisible()
     await viewStudyDetails(page, studyTitle)
 
-    await page.waitForURL(/\/review(\?.*)?$/)
+    await page.waitForURL(onStudyPage(orgs.enclaveSlug, Routes.studyReview))
     await expect(page.getByTestId('code-review-section')).toBeVisible()
 }
 
@@ -63,9 +64,8 @@ export async function fillCodeCriteria(page: Page, value: 'yes' | 'no') {
     }
 }
 
-export async function reviewerApprovesCode(page: Page, studyTitle: string) {
-    await openCodeReviewEditor(page, studyTitle)
-
+// From the open code review editor: approve, and land on the approved STEP 2 code page.
+export async function approveOpenCodeReview(page: Page, orgs: StudyOrgs) {
     await fillCodeCriteria(page, 'yes')
     await page.getByTestId('code-review-decision-approve').click()
     const feedbackEditor = page.getByTestId('code-review-section').locator('[contenteditable="true"]').first()
@@ -79,12 +79,16 @@ export async function reviewerApprovesCode(page: Page, studyTitle: string) {
     await dialog.getByRole('button', { name: /^Approve code$/i }).click()
     await expect(dialog).toBeHidden()
 
-    // The decision lands on the approved STEP 2 code page. Bare /review would resolve an approved
-    // study straight past it to the outputs step.
-    await page.waitForURL(/\/review\/code$/)
+    // Bare /review would resolve an approved study straight past this page to the outputs step.
+    await page.waitForURL(onStudyPage(orgs.enclaveSlug, Routes.studyReviewCode))
     await expect(page.getByTestId('status-alert')).toContainText('Code approved')
+}
 
-    // That outputs step is what lies ahead, still pending because approving kicks off the enclave
+export async function reviewerApprovesCode(page: Page, orgs: StudyOrgs, studyTitle: string) {
+    await openCodeReviewEditor(page, orgs, studyTitle)
+    await approveOpenCodeReview(page, orgs)
+
+    // The outputs step is what lies ahead, still pending because approving kicks off the enclave
     // run (JOB-READY under SIMULATE_CODE_BUILD).
     await page.getByTestId('cta-next-step').click()
     await expect(page.getByTestId('status-alert')).toContainText('Outputs not ready')

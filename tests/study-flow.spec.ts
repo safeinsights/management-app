@@ -213,7 +213,7 @@ test('Researcher uploads code via file upload', async ({ browser, studyFeatures 
     // CODE-SCANNED without a log, so the panel keeps waiting, and the in-process review job has no
     // CLAUDE_API_KEY, so it stores the manual-review report instead of a summary.
     await withRole(browser, 'reviewer', async (page) => {
-        await goto(page, `/openstax/study/${studyId}/review`)
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId }))
         await expect(page.getByTestId('security-scan-results').getByRole('status')).toContainText(
             'Security scan pending',
         )

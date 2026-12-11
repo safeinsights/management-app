@@ -1,3 +1,5 @@
+import { Routes } from '@/lib/routes/definitions'
+import { onStudyPage } from '../../flows/page'
 import { fillAndSubmitProposal, fillStep1, confirmStep1 } from '../../flows/proposal.flows'
 import { reviewerApprovesProposal } from '../../flows/review.flows'
 import { expect, forgetStudy, rememberStudy, test, type Page } from '../fixtures'
@@ -58,23 +60,25 @@ test.beforeEach(({ target }) => {
 test('a study from a non-test lab is proposed and approved', async ({ roleContext, target }) => {
     state.title = `E2E agreement ${target.name} ${Date.now().toString(36)}`
     const researcher = await roleContext('researcher')
-    await researcher.page.goto(`/${slaLabSlug()}/study/request`, { waitUntil: 'domcontentloaded' })
+    await researcher.page.goto(Routes.studyRequest({ orgSlug: slaLabSlug() }), { waitUntil: 'domcontentloaded' })
     await fillStep1(researcher.page, state.title, new RegExp(dataPartnerLabel(), 'i'))
     await confirmStep1(researcher.page)
-    await researcher.page.waitForURL(/\/proposal$/)
+    await researcher.page.waitForURL(onStudyPage(slaLabSlug(), Routes.studyProposal))
     state.studyId = researcher.page.url().match(/\/study\/([^/]+)/)![1]
     rememberStudy(state.studyId)
     await fillAndSubmitProposal(researcher.page)
 
     const reviewer = await roleContext('reviewer')
-    await reviewerApprovesProposal(reviewer.page, state.title)
-    await reviewer.page.goto(`/${enclaveSlug()}/study/${state.studyId}/review`, { waitUntil: 'domcontentloaded' })
+    await reviewerApprovesProposal(reviewer.page, { labSlug: slaLabSlug(), enclaveSlug: enclaveSlug() }, state.title)
+    await reviewer.page.goto(Routes.studyReview({ orgSlug: enclaveSlug(), studyId: state.studyId }), {
+        waitUntil: 'domcontentloaded',
+    })
     await expect(reviewer.page.getByText(/Study agreements are being prepared/i)).toBeVisible()
 })
 
 test('the SI admin publishes the signed agreement', async ({ roleContext }) => {
     const { page } = await roleContext('admin')
-    await page.goto('/admin/safeinsights/legal', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.adminSafeinsightsLegal, { waitUntil: 'domcontentloaded' })
     const upload = page.getByRole('dialog', { name: 'Upload a signed study agreement' })
     await expect(async () => {
         await page.getByRole('tab', { name: 'Study Agreement', exact: true }).click()
@@ -107,12 +111,16 @@ test('the SI admin publishes the signed agreement', async ({ roleContext }) => {
 
 test('each party acknowledges the agreement on their next visit', async ({ roleContext }) => {
     const researcher = await roleContext('researcher')
-    await researcher.page.goto(`/${slaLabSlug()}/study/${state.studyId}/code`, { waitUntil: 'domcontentloaded' })
+    await researcher.page.goto(Routes.studyCode({ orgSlug: slaLabSlug(), studyId: state.studyId }), {
+        waitUntil: 'domcontentloaded',
+    })
     await acknowledgeStudyAgreement(researcher.page)
     await expect(researcher.page.getByRole('heading', { name: 'Submit code', level: 2 })).toBeVisible()
 
     const reviewer = await roleContext('reviewer')
-    await reviewer.page.goto(`/${enclaveSlug()}/study/${state.studyId}/review`, { waitUntil: 'domcontentloaded' })
+    await reviewer.page.goto(Routes.studyReview({ orgSlug: enclaveSlug(), studyId: state.studyId }), {
+        waitUntil: 'domcontentloaded',
+    })
     await acknowledgeStudyAgreement(reviewer.page)
     await expect(reviewer.page.getByText(/Study agreements are being prepared/i)).toHaveCount(0)
 })

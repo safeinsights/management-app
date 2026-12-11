@@ -10,11 +10,7 @@ test.use({ storageState: authFileFor('legal') })
 test.describe('Terms of Service acknowledgement', () => {
     test('a user owing an updated Terms of Service acknowledges it on its own page before reaching the app', async ({
         page,
-        browserName,
     }) => {
-        // One user owes the terms once per run, so three browsers cannot each acknowledge them.
-        test.skip(browserName !== 'chromium', 'The legal user can acknowledge the seeded terms only once per run.')
-
         await visitAsRole(page, Routes.support)
         await expect(page).toHaveURL(
             (url) =>

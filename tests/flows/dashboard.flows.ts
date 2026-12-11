@@ -5,10 +5,7 @@
 // test reaches that state through seeding.
 
 import { expect, type Page } from '@playwright/test'
-import { goto } from './page'
-
-export const RESEARCHER_DASHBOARD = '/openstax-lab/dashboard'
-export const REVIEWER_DASHBOARD = '/openstax/dashboard'
+import { goto, onAnyStudyPage } from './page'
 
 // The study title is the row's only link (OTTER-617).
 export async function clickViewLink(page: Page, studyRow: ReturnType<Page['getByRole']>) {
@@ -27,10 +24,10 @@ export async function viewStudyDetails(page: Page, studyTitle: string) {
         .filter({ hasText: studyTitle })
         .filter({ hasNotText: /Proposal draft/ })
     await clickViewLink(page, studyRow)
-    await page.waitForURL(/\/study\//)
+    await page.waitForURL(onAnyStudyPage)
 }
 
-export const openStudy = async (page: Page, studyTitle: string, dashboard = RESEARCHER_DASHBOARD) => {
+export const openStudy = async (page: Page, dashboard: string, studyTitle: string) => {
     await goto(page, dashboard)
     const studyRow = page
         .getByRole('row')
@@ -41,5 +38,5 @@ export const openStudy = async (page: Page, studyTitle: string, dashboard = RESE
     await expect(async () => {
         await studyRow.getByRole('link').first().click()
     }).toPass()
-    await page.waitForURL(/\/study\//)
+    await page.waitForURL(onAnyStudyPage)
 }

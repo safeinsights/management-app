@@ -19,18 +19,22 @@ const HOST_BROWSER_MODE = !!process.env.E2E_EXTERNAL_SERVER
 // A project's own testIgnore replaces the top-level one, so each browser project repeats it.
 const BROWSER_PROJECT_IGNORE = ['**/a11y.spec.ts', '**/deployed/**', '**/editor/**']
 
-// The Docker e2e image carries Chromium only (docker-compose.e2e.yml sets this); CI and host runs
-// also cover Firefox and WebKit.
-const crossBrowserProjects = process.env.E2E_CHROMIUM_ONLY
-    ? []
-    : [
-          { name: 'firefox', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Firefox'] } },
-          { name: 'webkit', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Safari'] } },
-      ]
+// One desktop browser per run: browsers sharing a run race on global state (Terms of Service
+// drafts, the legal user's one acknowledgement), which global setup reseeds per run. PR checks run
+// chromium; .github/workflows/e2e-browsers.yml runs firefox and webkit nightly, one run each.
+const DESKTOP_BROWSERS = {
+    chromium: devices['Desktop Chrome'],
+    firefox: devices['Desktop Firefox'],
+    webkit: devices['Desktop Safari'],
+}
+const E2E_BROWSER = (process.env.E2E_BROWSER ?? 'chromium') as keyof typeof DESKTOP_BROWSERS
+if (!DESKTOP_BROWSERS[E2E_BROWSER]) throw new Error(`E2E_BROWSER must be one of ${Object.keys(DESKTOP_BROWSERS)}`)
 
-// Opt-in branded browsers, for host-browser mode only.
+// Opt-in browsers for host-browser mode only. Run one at a time with --project, for the reason above.
 const hostBrowserProjects = HOST_BROWSER_MODE
     ? [
+          { name: 'webkit', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Safari'] } },
+          { name: 'firefox', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Firefox'] } },
           {
               name: 'chrome',
               testIgnore: BROWSER_PROJECT_IGNORE,
@@ -41,7 +45,7 @@ const hostBrowserProjects = HOST_BROWSER_MODE
               testIgnore: BROWSER_PROJECT_IGNORE,
               use: { ...devices['Desktop Edge'], channel: 'msedge' },
           },
-      ]
+      ].filter((project) => project.name !== E2E_BROWSER)
     : []
 
 const reporters: ReporterDescription[] = []
@@ -152,9 +156,9 @@ export default defineConfig({
             // authenticated. The storageState files + route warmup are produced by
             // globalSetup (tests/global.setup.ts); DB users/orgs are seeded by
             // `pnpm test:e2e:up` (db:migrate). No separate auth-setup project/barrier.
-            name: 'chromium',
+            name: E2E_BROWSER,
             testIgnore: BROWSER_PROJECT_IGNORE,
-            use: { ...devices['Desktop Chrome'] },
+            use: { ...DESKTOP_BROWSERS[E2E_BROWSER] },
         },
         {
             // Axe WCAG scans (OTTER-683), a project of their own so they run alone with --project=a11y.
@@ -162,7 +166,6 @@ export default defineConfig({
             testMatch: '**/a11y.spec.ts',
             use: { ...devices['Desktop Chrome'] },
         },
-        ...crossBrowserProjects,
         ...hostBrowserProjects,
 
         /* Test against mobile viewports. */

@@ -2,8 +2,12 @@ import type { APIRequestContext } from '@playwright/test'
 import { expect, readTestSupportFile, test, visitAsRole, withRole } from './e2e.helpers'
 import { jobStatusRows, seedCodeApprovedJobReady } from './e2e.seed'
 import { createEnclaveClient } from './api/enclave-client'
-import { RESEARCHER_DASHBOARD, viewStudyDetails } from './flows/dashboard.flows'
-import { reviewerDecryptsAvailableOutputs, reviewerSharesOutputs } from './flows/outputs.flows'
+import {
+    RESEARCHER_DASHBOARD,
+    viewStudyDetails,
+    reviewerDecryptsAvailableOutputs,
+    reviewerSharesOutputs,
+} from './study.helpers'
 
 async function uploadResults(request: APIRequestContext, jobId: string) {
     const response = await createEnclaveClient(request).uploadResults(jobId, {

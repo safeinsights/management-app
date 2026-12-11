@@ -3,13 +3,7 @@ import { CLERK_MFA_CODE, e2eSignOut, expect, fillPinInput, test, TestingUsers } 
 
 test.describe('user sign in', async () => {
     for (const [role, props] of Object.entries(TestingUsers)) {
-        test(`login as ${role}`, async ({ page, browserName }) => {
-            // The legal user lands on the terms until legal-acknowledgement.spec has run, and that runs on Chromium only.
-            test.skip(
-                role === 'legal' && browserName !== 'chromium',
-                'The legal user is acknowledged on Chromium only.',
-            )
-
+        test(`login as ${role}`, async ({ page }) => {
             await page.goto(Routes.accountSignin)
             await e2eSignOut(page)
 

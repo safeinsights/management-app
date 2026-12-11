@@ -1,5 +1,6 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, reload, test, TestingUsers, withRole, type Page } from './e2e.helpers'
-import { resolveUserId, seedProposalPendingReview } from './e2e.seed'
+import { ENCLAVE_SLUG, resolveUserId, seedProposalPendingReview } from './e2e.seed'
 
 // The researcher's professional profile, written by its owner and read by a reviewer from a study.
 
@@ -20,7 +21,7 @@ async function openSection(page: Page, heading: string) {
 
 test('Researcher fills in their professional profile', async ({ page }) => {
     const stamp = Date.now().toString(36)
-    await goto(page, '/researcher/profile')
+    await goto(page, Routes.researcherProfile)
     await expect(page.getByRole('heading', { name: 'Researcher profile', level: 1 })).toBeVisible()
 
     // Personal information is the account's own name; read here rather than changed, because other
@@ -70,19 +71,19 @@ test('Researcher fills in their professional profile', async ({ page }) => {
 test('Reviewer reads the researcher profile from the study', async ({ browser, page, studyFeatures }) => {
     const { studyId } = await seedProposalPendingReview(studyFeatures.uniqueTitle('profile-view'))
     // The profile row is created on its owner's first visit.
-    await goto(page, '/researcher/profile')
+    await goto(page, Routes.researcherProfile)
     const researcherId = await resolveUserId('researcher')
 
     await withRole(browser, 'reviewer', async (reviewer) => {
-        await goto(reviewer, `/openstax/study/${studyId}/review`)
+        await goto(reviewer, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId }))
         const link = reviewer.getByRole('link', { name: 'Professional profile' }).first()
         await expect(link).toHaveAttribute(
             'href',
-            `/openstax/study/${studyId}/researcher-profile?userId=${researcherId}`,
+            Routes.researcherProfileView({ orgSlug: ENCLAVE_SLUG, studyId, userId: researcherId }),
         )
         await expect(link).toHaveAttribute('target', '_blank')
 
-        await goto(reviewer, `/openstax/study/${studyId}/researcher-profile?userId=${researcherId}`)
+        await goto(reviewer, Routes.researcherProfileView({ orgSlug: ENCLAVE_SLUG, studyId, userId: researcherId }))
         await expect(reviewer.getByRole('heading', { name: 'Researcher Profile', level: 2 })).toBeVisible()
         await expect(reviewer.getByRole('link', { name: 'Back to study proposal' })).toBeVisible()
         await expect(reviewer.getByText('First name')).toBeVisible()

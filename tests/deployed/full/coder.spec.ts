@@ -1,9 +1,11 @@
+import { Routes } from '@/lib/routes/definitions'
+import { onStudyPage } from '../../flows/page'
 import { fillAndSubmitProposal, fillStep1, confirmStep1 } from '../../flows/proposal.flows'
 import { reviewerApprovesProposal } from '../../flows/review.flows'
 import { CODER_LAUNCH_TIMEOUT, STAGE_TEST_TIMEOUT } from '../config'
 import { currentCode, type Account } from '../env'
 import { expect, forgetStudy, rememberStudy, test, type Page } from '../fixtures'
-import { dataPartnerName, labSlug, openCodePage } from '../lifecycle'
+import { dataPartnerName, labSlug, openCodePage, orgs } from '../lifecycle'
 
 // Coder: the app provisions a workspace for the study, Coder's OIDC sends the researcher through
 // Clerk's hosted sign-in, code-server renders, and the app's code page lists the workspace's
@@ -44,15 +46,15 @@ test.beforeEach(() => {
 test('an approved study is ready for its IDE', async ({ roleContext, target }) => {
     state.title = `E2E coder ${target.name} ${Date.now().toString(36)}`
     const researcher = await roleContext('researcher')
-    await researcher.page.goto(`/${labSlug()}/study/request`, { waitUntil: 'domcontentloaded' })
+    await researcher.page.goto(Routes.studyRequest({ orgSlug: labSlug() }), { waitUntil: 'domcontentloaded' })
     await fillStep1(researcher.page, state.title, dataPartnerName())
     await confirmStep1(researcher.page)
-    await researcher.page.waitForURL(/\/proposal$/)
+    await researcher.page.waitForURL(onStudyPage(labSlug(), Routes.studyProposal))
     state.studyId = researcher.page.url().match(/\/study\/([^/]+)/)![1]
     rememberStudy(state.studyId)
     await fillAndSubmitProposal(researcher.page)
     const reviewer = await roleContext('reviewer')
-    await reviewerApprovesProposal(reviewer.page, state.title)
+    await reviewerApprovesProposal(reviewer.page, orgs(), state.title)
 })
 
 test('the IDE launches, signs in and renders the workspace', async ({ accounts, roleContext }) => {

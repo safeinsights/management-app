@@ -1,6 +1,8 @@
+import { Routes } from '@/lib/routes/definitions'
+import { DOWNLOAD_PREFIX, legalDocumentDownloadURL, studyCodeURL } from '@/lib/paths'
 import type { APIRequestContext } from '@playwright/test'
 import { authFileFor, expect, fs, goto, test } from './e2e.helpers'
-import { seedApprovedWithAcknowledgedStudyAgreementPdf, seedCodeSubmitted } from './e2e.seed'
+import { ENCLAVE_SLUG, seedApprovedWithAcknowledgedStudyAgreementPdf, seedCodeSubmitted } from './e2e.seed'
 import { createWebhookClient } from './api/webhook-client'
 
 // The /dl/* routes: each authorises the session, then answers a 307 to a presigned object URL. The
@@ -29,7 +31,7 @@ test.describe('as the reviewer', () => {
         })
         expect(stored.status(), await stored.text()).toBe(200)
 
-        const location = await expectPresignedRedirect(request, `/dl/scan-log/${jobId}`)
+        const location = await expectPresignedRedirect(request, `${DOWNLOAD_PREFIX}scan-log/${jobId}`)
         expect(decodeURIComponent(location)).toContain('attachment; filename="security-scan-log.txt"')
         const object = await request.get(location)
         expect(object.status()).toBe(200)
@@ -39,12 +41,12 @@ test.describe('as the reviewer', () => {
     test('a submitted code file downloads from the code viewer', async ({ page, request, studyFeatures }) => {
         const { studyId, jobId } = await seedCodeSubmitted(studyFeatures.uniqueTitle('code-dl'))
 
-        await goto(page, `/openstax/study/${studyId}/review`)
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId }))
         await expect(page.getByTestId('study-code-body')).toContainText('osenclave::initialize()')
         const download = page.getByRole('link', { name: 'Download analysis.r', exact: true })
-        await expect(download).toHaveAttribute('href', `/dl/study-code/${jobId}/analysis.r`)
+        await expect(download).toHaveAttribute('href', studyCodeURL(jobId, 'analysis.r'))
 
-        const location = await expectPresignedRedirect(request, `/dl/study-code/${jobId}/analysis.r`)
+        const location = await expectPresignedRedirect(request, studyCodeURL(jobId, 'analysis.r'))
         const object = await request.get(location)
         expect(object.status()).toBe(200)
         expect(await object.text()).toBe(fs.readFileSync('tests/fixtures/code-samples/analysis.r', 'utf8'))
@@ -58,14 +60,14 @@ test.describe('as the researcher', () => {
         const studyTitle = studyFeatures.uniqueTitle('sla-dl')
         const { versionId } = await seedApprovedWithAcknowledgedStudyAgreementPdf(studyTitle)
 
-        await goto(page, '/legal')
+        await goto(page, Routes.legal)
         await page.getByRole('tab', { name: 'Study Agreement' }).click()
         const row = page.getByRole('row').filter({ hasText: studyTitle })
         const link = row.getByRole('link', { name: 'PDF' })
-        await expect(link).toHaveAttribute('href', `/dl/legal/${versionId}`)
+        await expect(link).toHaveAttribute('href', legalDocumentDownloadURL(versionId))
         await expect(link).toHaveAttribute('target', '_blank')
 
-        const location = await expectPresignedRedirect(request, `/dl/legal/${versionId}`)
+        const location = await expectPresignedRedirect(request, legalDocumentDownloadURL(versionId))
         expect(decodeURIComponent(location)).toContain('inline; filename="study-agreement.pdf"')
         const object = await request.get(location)
         expect(object.status()).toBe(200)

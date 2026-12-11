@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
@@ -84,7 +85,7 @@ export const test = base.extend<DeployedFixtures>({
     qaApi: async ({ browser, request, target, requireCredentials: _ }, provide) => {
         const context = await browser.newContext({ storageState: authFileFor(target, 'admin') })
         const page = await context.newPage()
-        await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+        await page.goto(Routes.dashboard, { waitUntil: 'domcontentloaded' })
         await provide(createQaClient(request, () => sessionToken(page)))
         await context.close()
     },

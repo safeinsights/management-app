@@ -9,8 +9,8 @@
 # or as E2E_DEPLOYED_ENV_FILE (a path); both are written to .env.deployed and never printed. The
 # target defaults to the PR preview when PR_NUMBER is set, else Dev (qa).
 #
-# Exit codes: 0 all passed, 1 tests failed, 3 the environment never answered (a pipeline may retry
-# on 3; it never re-runs tests on 1).
+# Exit codes: 0 all passed, 1 tests failed, 2 bad arguments or a target that cannot be resolved,
+# 3 the environment never answered (a pipeline may retry on 3; it never re-runs tests on 1).
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -43,7 +43,10 @@ if [ ! -f .env.deployed ]; then
 fi
 
 # A base URL for the preflight, from the same resolution the config uses.
-BASE_URL=$(pnpm exec tsx -e "import { resolveTarget } from './tests/deployed/config'; console.log(resolveTarget().baseURL)" 2>/dev/null | tail -1)
+if ! BASE_URL=$(pnpm exec tsx -e "import { resolveTarget } from './tests/deployed/config'; console.log(resolveTarget().baseURL)" | tail -1); then
+    echo "e2e-deployed: cannot resolve target $E2E_TARGET (see the error above)" >&2
+    exit 2
+fi
 echo "e2e-deployed: target $E2E_TARGET at $BASE_URL"
 
 # The environment may still be deploying, or its database may be scaling up from zero.

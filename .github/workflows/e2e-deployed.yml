@@ -1,7 +1,6 @@
-# The deployed-environment e2e suite (tests/deployed) against a real environment. Three ways in:
+# The deployed-environment e2e suite (tests/deployed) against a real environment. Two ways in:
 #
 #   - workflow_dispatch: QA runs any project against any target from the Actions tab.
-#   - schedule: the full project against Dev every night.
 #   - repository_dispatch (event type `deployed-e2e`): whatever deploys an environment (the
 #     CodePipeline, a Jenkins stage, a laptop) calls the GitHub API after the deploy, e.g.
 #       gh api repos/safeinsights/management-app/dispatches \
@@ -15,6 +14,9 @@
 # .env.deployed (tests/deployed/env.deployed.sample); bin/e2e-deployed writes it to disk and never
 # prints it. It is never exposed to pull_request-triggered code: this workflow has no pull_request
 # trigger and PR previews are reached through dispatches only.
+#
+# No nightly schedule yet: add one in the change that sets E2E_DEPLOYED_ENV, so the run is never red
+# for want of credentials.
 name: E2E deployed
 
 on:
@@ -36,9 +38,6 @@ on:
                 required: false
                 default: ''
                 type: string
-    schedule:
-        # Nightly full run against Dev, after the enclave's own nightly work and before the US morning.
-        - cron: '0 8 * * *'
     repository_dispatch:
         types: [deployed-e2e]
 

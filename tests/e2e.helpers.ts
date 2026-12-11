@@ -17,9 +17,10 @@ import { fileURLToPath } from 'url'
 import { E2E_TARGET } from './common.helpers'
 
 export * from './common.helpers'
-// The page flows (goto, the Lexical helpers, the study flows) live in tests/flows so the deployed tier
-// can share them; re-exported here so a spec keeps importing everything from one place.
-export * from './flows'
+// goto and the Lexical helpers live in tests/flows so the deployed tier can share them. The study
+// flows need the seeded org slugs, so specs take those from tests/study.helpers.
+export * from './flows/page'
+export * from './flows/lexical'
 export { fs, path }
 
 // since we're extending test from here, we might as well export some other often-used items

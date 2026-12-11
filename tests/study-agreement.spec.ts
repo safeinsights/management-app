@@ -1,6 +1,6 @@
 import { expect, test, withRole } from './e2e.helpers'
 import { seedApprovedWithPublishedStudyAgreement } from './e2e.seed'
-import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, openStudy } from './flows/dashboard.flows'
+import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, openStudy } from './study.helpers'
 
 // Study-scoped, unlike the global Terms of Service, so this spec publishes its own at runtime against
 // a uniquely-titled study and needs no dedicated role.

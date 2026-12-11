@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, reload, test, TestingUsers } from './e2e.helpers'
 import { seedInvite, seedOrg, seedThrowawayUser } from './e2e.seed'
 
@@ -11,7 +12,7 @@ test("Org admin changes a member's permission but not their own", { tag: '@admin
     const member = await seedThrowawayUser({ emailPrefix: 'e2e-team-member', orgSlug: org.slug })
     const roleOf = (email: string) => page.getByRole('row').filter({ hasText: email }).getByRole('combobox')
 
-    await goto(page, `/${org.slug}/admin/team`)
+    await goto(page, Routes.adminTeam({ orgSlug: org.slug }))
     await expect(page.getByRole('heading', { name: 'Manage team', exact: true })).toBeVisible()
     await expect(roleOf(member.email)).toHaveValue('Contributor')
     await roleOf(member.email).click()
@@ -33,7 +34,7 @@ test('Org admin revokes a pending invitation', { tag: '@admin' }, async ({ page 
     const email = `e2e-revoke-${Date.now().toString(36)}@example.com`
     await seedInvite({ orgSlug: org.slug, email })
 
-    await goto(page, `/${org.slug}/admin/team`)
+    await goto(page, Routes.adminTeam({ orgSlug: org.slug }))
     // The open invitations sit under the invite form, inside the modal.
     await page.getByRole('button', { name: /invite people/i }).click()
     const dialog = page.getByRole('dialog', { name: /invite others to join your team/i })

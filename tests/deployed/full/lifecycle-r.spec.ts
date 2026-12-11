@@ -1,9 +1,11 @@
+import { Routes } from '@/lib/routes/definitions'
+import { onStudyPage } from '../../flows/page'
 import fs from 'fs'
 import path from 'path'
 import { fillAndSubmitProposal, fillStep1, confirmStep1 } from '../../flows/proposal.flows'
-import { reviewerApprovesProposal, openCodeReviewEditor, fillCodeCriteria } from '../../flows/review.flows'
-import { typeIntoLexical } from '../../flows/lexical'
-import { reviewerSharesOutputs } from '../../flows/outputs.flows'
+import { electMainFile, submitCodeForReview, uploadAndExpectFiles } from '../../flows/code.flows'
+import { approveOpenCodeReview, openCodeReviewEditor, reviewerApprovesProposal } from '../../flows/review.flows'
+import { decryptOpenOutputs, reviewerSharesOutputs } from '../../flows/outputs.flows'
 import { CONTAINERIZER_TIMEOUT, ENCLAVE_RUN_TIMEOUT, STAGE_TEST_TIMEOUT } from '../config'
 import { expect, forgetStudy, rememberStudy, test } from '../fixtures'
 import {
@@ -11,16 +13,15 @@ import {
     DEPLOYED_FIXTURES,
     acknowledgeStudyAgreementIfShown,
     dataPartnerName,
-    decryptOutputs,
     downloadOutput,
     enclaveSlug,
     expandScanDetails,
     labSlug,
+    orgs,
     openCodePage,
     openReview,
     scanStatus,
-    submitCode,
-    uploadAndElectMain,
+    asPayloads,
     waitForAiSummary,
     waitForEnclaveOutputs,
     waitForReviewerPill,
@@ -44,10 +45,10 @@ const state = { studyId: '', title: '' }
 test('the researcher proposes a study', async ({ roleContext, target }) => {
     state.title = `E2E lifecycle R ${target.name} ${Date.now().toString(36)}`
     const { page } = await roleContext('researcher')
-    await page.goto(`/${labSlug()}/study/request`, { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.studyRequest({ orgSlug: labSlug() }), { waitUntil: 'domcontentloaded' })
     await fillStep1(page, state.title, dataPartnerName())
     await confirmStep1(page)
-    await page.waitForURL(/\/proposal$/)
+    await page.waitForURL(onStudyPage(labSlug(), Routes.studyProposal))
     state.studyId = page.url().match(/\/study\/([^/]+)/)![1]
     rememberStudy(state.studyId)
     await fillAndSubmitProposal(page)
@@ -55,26 +56,26 @@ test('the researcher proposes a study', async ({ roleContext, target }) => {
 
 test('the reviewer approves the proposal', async ({ roleContext }) => {
     const { page } = await roleContext('reviewer')
-    await reviewerApprovesProposal(page, state.title)
+    await reviewerApprovesProposal(page, orgs(), state.title)
 })
 
 test('the researcher uploads and submits code', async ({ roleContext }) => {
     const { page } = await roleContext('researcher')
     await openCodePage(page, state.studyId)
     // Uploaded under its own name so nothing but the star can make it the entry point.
-    await uploadAndElectMain(
+    await uploadAndExpectFiles(
         page,
-        [
+        asPayloads([
             {
                 name: MAIN_FILE,
                 mimeType: 'text/plain',
                 buffer: fs.readFileSync(path.join(DEPLOYED_FIXTURES, 'main.r')),
             },
             path.join(CODE_SAMPLES, 'code.r'),
-        ],
-        MAIN_FILE,
+        ]),
     )
-    await submitCode(page)
+    await electMainFile(page, MAIN_FILE)
+    await submitCodeForReview(page)
 })
 
 test('the scanner passes the code', async ({ roleContext }) => {
@@ -94,19 +95,9 @@ test('the AI review summarises the code', async ({ roleContext }) => {
 test('the reviewer approves the code and the containerizer readies it', async ({ roleContext }) => {
     test.setTimeout(STAGE_TEST_TIMEOUT + CONTAINERIZER_TIMEOUT)
     const { page } = await roleContext('reviewer')
-    await openCodeReviewEditor(page, state.title)
+    await openCodeReviewEditor(page, orgs(), state.title)
     await acknowledgeStudyAgreementIfShown(page)
-    await fillCodeCriteria(page, 'yes')
-    await page.getByTestId('code-review-decision-approve').click()
-    await typeIntoLexical(
-        page.getByTestId('code-review-section').locator('[contenteditable="true"]').first(),
-        'Approving submitted code for the deployed-environment suite.',
-    )
-    await page.getByTestId('code-review-submit').click()
-    const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: /^Approve code$/i }).click()
-    await expect(dialog).toBeHidden()
-    await expect(page.getByTestId('status-alert')).toContainText('Code approved')
+    await approveOpenCodeReview(page, orgs())
 
     // Packaging, then queued: the containerizer's two webhooks.
     await waitForReviewerPill(page, state.title, /Preparing code|Code queued|Code running/, CONTAINERIZER_TIMEOUT)
@@ -133,7 +124,7 @@ test('the reviewer decrypts, downloads and shares the outputs', async ({ account
     test.skip(!key, 'REVIEWER_RESULTS_PRIVATE_KEY_<ENV> is not set')
     const { page } = await roleContext('reviewer')
     await openReview(page, state.studyId)
-    await decryptOutputs(page, key!)
+    await decryptOpenOutputs(page, key!)
     await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
     await downloadOutput(page, RESULTS_FILE)
     await reviewerSharesOutputs(page, 'Reviewed on the deployed environment: no sensitive data present.')
@@ -144,10 +135,10 @@ test('the researcher opens the shared outputs with their own key', async ({ acco
     const key = accounts.researcher.resultsPrivateKey
     test.skip(!key, 'RESEARCHER_RESULTS_PRIVATE_KEY_<ENV> is not set')
     const { page } = await roleContext('researcher')
-    await page.goto(`/${labSlug()}/study/${state.studyId}/view`, { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.studyView({ orgSlug: labSlug(), studyId: state.studyId }), { waitUntil: 'domcontentloaded' })
     await acknowledgeStudyAgreementIfShown(page)
     await expect(page.getByText(/Decrypt to view your outputs/i)).toBeVisible()
-    await decryptOutputs(page, key!)
+    await decryptOpenOutputs(page, key!)
     await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
     await expect(page.getByText(/Outputs and feedback available/i)).toBeVisible()
     await expect(page.getByTestId('security-key-form')).toHaveCount(0)

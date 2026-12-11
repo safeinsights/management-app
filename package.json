@@ -42,7 +42,7 @@
         "validate-actions": "tsx tests/validate-actions.ts",
         "e2e:coverage-map": "tsx tests/e2e-coverage.ts --write",
         "e2e:coverage-check": "tsx tests/e2e-coverage.ts --check",
-        "lint:fix": "eslint --cache --cache-strategy content --fix . && prettier --cache --cache-strategy content --write --log-level warn . && pnpm run e2e:coverage-map",
+        "lint:fix": "eslint --cache --cache-strategy content --fix . && prettier --cache --cache-strategy content --write --log-level warn .",
         "pre:push": "concurrently --kill-others-on-fail 'pnpm:lint:fix' 'pnpm:typecheck' 'pnpm:validate-actions'",
         "typecheck": "next typegen && tsc --noEmit --skipLibCheck",
         "update-db-types": "kysely-codegen --camel-case --date-parser string --out-file src/database/types.ts",

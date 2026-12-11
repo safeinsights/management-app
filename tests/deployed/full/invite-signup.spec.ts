@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { STAGE_TEST_TIMEOUT } from '../config'
 import { expect, test } from '../fixtures'
 import { labSlug } from '../lifecycle'
@@ -16,7 +17,7 @@ test(
         let userId = ''
         try {
             const { page } = await roleContext('admin')
-            await page.goto(`/${labSlug()}/admin/team`, { waitUntil: 'domcontentloaded' })
+            await page.goto(Routes.adminTeam({ orgSlug: labSlug() }), { waitUntil: 'domcontentloaded' })
             const dialog = page.getByRole('dialog', { name: /invite others to join your team/i })
             await expect(async () => {
                 await page.getByRole('button', { name: /invite people/i }).click()

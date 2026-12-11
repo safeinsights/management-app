@@ -1,3 +1,4 @@
+import { Routes } from '@/lib/routes/definitions'
 import { expect, type Page } from '@playwright/test'
 import { signedInMarker } from './auth'
 import { totp } from './totp'
@@ -106,7 +107,7 @@ export async function completeSignup(
     if (await recovery.isVisible()) await recovery.getByRole('button', { name: 'Go to SafeInsights' }).click()
 
     // A keyless account is bounced here from wherever it lands; the page is the same either way.
-    await page.goto('/account/keys', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.accountKeys, { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Security key' })).toBeVisible()
     await page.getByRole('button', { name: 'Copy key' }).click()
     await page.getByRole('button', { name: 'Next' }).click()
@@ -128,7 +129,7 @@ export async function completeSignup(
     }).toPass()
 
     // Reaching a dashboard does not prove the key took; the key page is the discriminator.
-    await page.goto('/user-key', { waitUntil: 'domcontentloaded' })
+    await page.goto(Routes.userKey, { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: 'Existing security key', level: 2 })).toBeVisible()
     return { userId, totpSecret }
 }
