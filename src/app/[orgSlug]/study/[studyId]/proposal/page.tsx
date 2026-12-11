@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
 import { getDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { getUsersForOrgId, hasUserViewed } from '@/server/db/queries'
-import { sessionFromClerk } from '@/server/clerk'
+import { sessionFromClerk, type UserSessionWithAbility } from '@/server/clerk'
+import { toRecord } from '@/lib/permissions'
 import { notFound, redirect } from 'next/navigation'
 import { Routes } from '@/lib/routes'
 import { ProposalForm } from './form'
@@ -17,6 +18,17 @@ import { fetchVideoDurationMinutes } from '@/server/vimeo'
 
 export const metadata: Metadata = { title: SUBMIT_PROPOSAL_STEP.heading }
 
+type SubmittedProposal = { orgId: string; orgSlug: string; submittedByOrgSlug: string }
+
+// A visit clears the dot of the org in the URL, so a reviewer goes to the Data Partner's slug (OTTER-1078).
+// Anyone else would be sent to the dashboard by the org guard there, so they get the lab's study view.
+function submittedStudyRoute(session: UserSessionWithAbility | null, study: SubmittedProposal, studyId: string) {
+    if (session?.can('review', toRecord('Study', { orgId: study.orgId }))) {
+        return Routes.studyReview({ orgSlug: study.orgSlug, studyId })
+    }
+    return Routes.studyView({ orgSlug: study.submittedByOrgSlug, studyId })
+}
+
 export default async function StudyProposalRoute(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
 
@@ -26,10 +38,10 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
         return notFound()
     }
 
-    // The review screen is the Data Partner's, and the visit clears the unread dot of the org in the
-    // URL, so a stale lab link must not carry the lab slug onto it (OTTER-1078).
+    const session = await sessionFromClerk()
+
     if (result.status !== 'DRAFT' && result.status !== 'CHANGE-REQUESTED') {
-        redirect(Routes.studyReview({ orgSlug: result.orgSlug, studyId }))
+        redirect(submittedStudyRoute(session, result, studyId))
     }
 
     // A CHANGE-REQUESTED study belongs on /edit-and-resubmit; redirecting here lets
@@ -46,7 +58,6 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
 
     // Resolved server-side: the browser only knows the viewer's Clerk id, not the database user
     // id researcherId records.
-    const session = await sessionFromClerk()
     const isDraftCreator = !!session && session.user.id === result.researcherId
 
     const labMembers = await getUsersForOrgId(result.submittedByOrgId)

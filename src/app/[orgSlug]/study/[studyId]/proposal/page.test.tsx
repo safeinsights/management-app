@@ -1,15 +1,18 @@
 import { redirect } from 'next/navigation'
 import {
+    actionResult,
     beforeEach,
     createTestProposalDraft,
     db,
     describe,
     expect,
     it,
+    mockDualRoleSessionWithTestData,
     setTestStudyStatus,
     vi,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
+import { onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import StudyProposalRoute from './page'
 
@@ -85,12 +88,30 @@ describe('StudyProposalRoute status routing', () => {
 
     // A stale lab link keeping the lab slug would clear a dual-role user's lab dot on the Data
     // Partner's screen (OTTER-1078).
-    it("sends a submitted study to the review screen under the Data Partner's slug", async () => {
-        const { enclave, lab, studyId } = await createTestProposalDraft({ enclaveSlug: 'proposal-route-approved' })
+    it("sends a reviewer to the review screen under the Data Partner's slug", async () => {
+        const { labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { studyId } = actionResult(
+            await onSaveDraftStudyAction({
+                orgSlug: enclaveOrg.slug,
+                studyInfo: { title: 'Test draft', piName: 'PI', language: 'R' },
+                submittingOrgSlug: labOrg.slug,
+            }),
+        )
+        await setTestStudyStatus(studyId, 'APPROVED')
+
+        await expect(renderRoute(labOrg.slug, studyId)).rejects.toThrow('NEXT_REDIRECT')
+
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclaveOrg.slug, studyId }))
+    })
+
+    // The org guard sends a non-member of the Data Partner to the dashboard, so a lab-only
+    // researcher must stay on the lab's slug.
+    it('sends a lab-only researcher to the study view under the lab slug', async () => {
+        const { lab, studyId } = await createTestProposalDraft({ enclaveSlug: 'proposal-route-approved' })
         await setTestStudyStatus(studyId, 'APPROVED')
 
         await expect(renderRoute(lab.slug, studyId)).rejects.toThrow('NEXT_REDIRECT')
 
-        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclave.slug, studyId }))
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyView({ orgSlug: lab.slug, studyId }))
     })
 })
