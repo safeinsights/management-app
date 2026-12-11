@@ -3,11 +3,27 @@ import { type DBExecutor, jsonArrayFrom } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
-import { StudyJobStatus } from '@/database/types'
+import { StudyJobStatus, StudyReviewCommentEntryType, StudyReviewCommentKind } from '@/database/types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
 
 // A study id, or a reference to the outer query's study.id for a correlated subquery.
 type StudyIdOperand = string | Expression<string>
+
+const nextReviewCommentVersion = async (
+    db: DBExecutor,
+    studyId: string,
+    reviewKind: StudyReviewCommentKind,
+    entryType: StudyReviewCommentEntryType,
+): Promise<number> => {
+    const row = await db
+        .selectFrom('studyReviewComment')
+        .where('studyId', '=', studyId)
+        .where('reviewKind', '=', reviewKind)
+        .where('entryType', '=', entryType)
+        .select((eb) => eb.fn.countAll().as('count'))
+        .executeTakeFirst()
+    return Number(row?.count ?? 0) + 1
+}
 
 // Outputs reviews run on their own sequence: a study can be on code round 3 and still be on its
 // first outputs decision, which used to label that decision v3.0 (OTTER-766). Counts the decisions
@@ -15,16 +31,8 @@ type StudyIdOperand = string | Expression<string>
 // them would leave the first visible entry labeled v2.0 with no v1.0 anywhere.
 // Count and insert are separate, and the unique constraint backing them is per job, so a caller that
 // writes the counted round must lock the study row first (see submitOutputsDecisionAction).
-export const outputsDecisionVersion = async (studyId: string, db: DBExecutor): Promise<number> => {
-    const row = await db
-        .selectFrom('studyReviewComment')
-        .where('studyId', '=', studyId)
-        .where('reviewKind', '=', 'RESULTS')
-        .where('entryType', '=', 'DECISION')
-        .select((eb) => eb.fn.countAll().as('count'))
-        .executeTakeFirst()
-    return Number(row?.count ?? 0) + 1
-}
+export const outputsDecisionVersion = (studyId: string, db: DBExecutor): Promise<number> =>
+    nextReviewCommentVersion(db, studyId, 'RESULTS', 'DECISION')
 
 // max(version) rather than ordering by createdAt so simultaneous reviewer submissions cannot
 // tie-break wrong.
@@ -41,16 +49,8 @@ export const upcomingResubmissionNoteVersion = async (studyId: string): Promise<
     (await currentReviewVersion(studyId)) + 1
 
 // Mirrors isCodeResubmissionNoteRoundOpen in services/editor/auth.ts: both count the same rows.
-export const upcomingCodeResubmissionNoteVersion = async (studyId: string): Promise<number> => {
-    const row = await currentDb()
-        .selectFrom('studyReviewComment')
-        .select((eb) => eb.fn.countAll().as('count'))
-        .where('studyId', '=', studyId)
-        .where('reviewKind', '=', 'CODE')
-        .where('entryType', '=', 'RESUBMISSION-NOTE')
-        .executeTakeFirst()
-    return Number(row?.count ?? 0) + 1
-}
+export const upcomingCodeResubmissionNoteVersion = (studyId: string): Promise<number> =>
+    nextReviewCommentVersion(currentDb(), studyId, 'CODE', 'RESUBMISSION-NOTE')
 
 export const getProposalFeedbackForStudy = async (studyId: string) =>
     currentDb()

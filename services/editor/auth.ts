@@ -10,6 +10,7 @@ import {
     OUTPUTS_REVIEW_FEEDBACK_PREFIX,
     PROPOSAL_PREFIX,
     PROPOSAL_TEXT_SLUGS,
+    parseVersionedStudyId,
     RESUBMISSION_NOTE_SUFFIX_RE,
     REVIEW_FEEDBACK_PREFIX,
     STUDY_EVENTS_PREFIX,
@@ -37,8 +38,6 @@ export type ParsedDocumentName =
     | { kind: 'code-submission'; studyId: string }
     | { kind: 'study-events'; studyId: string }
 
-const VERSION_SUFFIX_RE = /^-v([1-9]\d*)$/
-
 // Job-keyed feedback documents: the doc name carries a study_job.id, not a study.id.
 const JOB_KEYED_KINDS: ReadonlyArray<ParsedDocumentName['kind']> = ['code-review-feedback', 'outputs-review-feedback']
 
@@ -46,15 +45,6 @@ const isJobKeyed = (
     parsed: ParsedDocumentName,
 ): parsed is { kind: 'code-review-feedback' | 'outputs-review-feedback'; jobId: string } =>
     JOB_KEYED_KINDS.includes(parsed.kind)
-
-const parseVersionedStudyId = (remainder: string): { studyId: string; version: number } | null => {
-    if (remainder.length < UUID_LEN) return null
-    const studyId = remainder.slice(0, UUID_LEN)
-    if (!UUID_RE.test(studyId)) return null
-    const m = VERSION_SUFFIX_RE.exec(remainder.slice(UUID_LEN))
-    if (!m) return null
-    return { studyId, version: Number(m[1]) }
-}
 
 export function parseDocumentName(name: string): ParsedDocumentName | null {
     if (name.startsWith(STUDY_EVENTS_PREFIX)) {

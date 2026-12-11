@@ -86,7 +86,7 @@ export type ParsedDocumentName =
     | { kind: 'outputs-review-feedback'; jobId: string }
     | { kind: 'study-events'; studyId: string }
 
-const parseVersionedStudyId = (remainder: string): { studyId: string; version: number } | null => {
+export const parseVersionedStudyId = (remainder: string): { studyId: string; version: number } | null => {
     if (remainder.length < 36) return null
     const studyId = remainder.slice(0, 36)
     if (!UUID_RE.test(studyId)) return null
