@@ -1,4 +1,4 @@
-import { describe, expect, it, type Mock } from 'vitest'
+import { describe, expect, it, vi, type Mock } from 'vitest'
 import { useParams } from 'next/navigation'
 import { MantineProvider } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
@@ -20,6 +20,7 @@ import {
     renderWithProviders,
     requireRawState,
     screen,
+    stubResizeObserver,
     type PriorCodeRunOptions,
     type ScreenInputs,
     waitFor,
@@ -363,6 +364,69 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         expect(isBefore(screen.getByTestId('code-run-card'), screen.getByTestId('outputs-decision-section'))).toBe(true)
         expect(isBefore(screen.getByTestId('outputs-decision-section'), history)).toBe(true)
         expect(isBefore(history, screen.getByTestId('step-navigation'))).toBe(true)
+    })
+
+    const renderWithHistory = async () => {
+        const { org, study, job, raw } = await setupAvailable('RUN-COMPLETE', [
+            { ranAt: dayjs().subtract(3, 'day').toDate() },
+            { ranAt: dayjs().subtract(6, 'day').toDate(), outcome: 'JOB-ERRORED', decision: 'FILES-REJECTED' },
+        ])
+        await seedEncryptedArtifact(job.id, {
+            fileType: 'ENCRYPTED-RESULT',
+            files: [{ name: 'results.csv', content: 'a,b\n1,2' }],
+        })
+        const { container } = await renderScreen({ study, raw }, org.slug)
+        const view = within(container)
+        await within(view.getByTestId('security-key-form')).findByRole('button', { name: 'View files' })
+        const history = view.getByTestId('code-run-history')
+        fireEvent.click(within(history).getByRole('button', { name: 'View code run history' }))
+        const [toggle] = await within(history).findAllByRole('button', { name: /^Code run / })
+        return { container, toggle }
+    }
+
+    const unlockAndSettle = async (container: HTMLElement) => {
+        await unlock(container)
+        await waitFor(() => expect(latestRunOutputs(container)).toBeInTheDocument())
+        await waitFor(() => expect(screen.getAllByText('No activity yet').length).toBeGreaterThan(0))
+        await screen.findByText('Outputs decrypted.')
+    }
+
+    // OTTER-1099: the outputs table and the Decision card mount above the open row.
+    it('keeps an open row in place when decrypting mounts the Decision card above it', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container, toggle } = await renderWithHistory()
+        fireEvent.click(toggle)
+        const row = toggle.closest<HTMLElement>('[data-testid="code-run-history-row"]')!
+        window.innerHeight = 1024
+        row.getBoundingClientRect = () => {
+            const top = screen.queryByTestId('outputs-decision-section') ? 1361 : 531
+            return { top, bottom: top + 400, height: 400 } as DOMRect
+        }
+
+        await unlockAndSettle(container)
+        fireBodyResize()
+
+        const instantScrolls = scrollBy.mock.calls.filter(([options]) => options?.behavior === 'instant')
+        expect(instantScrolls).toEqual([[{ top: 830, behavior: 'instant' }]])
+        expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    })
+
+    it('lets focus scroll to the decrypted outputs when no row is open', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container } = await renderWithHistory()
+        window.innerHeight = 1024
+
+        await unlockAndSettle(container)
+        fireBodyResize()
+
+        expect(scrollBy.mock.calls.filter(([options]) => options?.behavior === 'instant')).toEqual([])
+        expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: false })
     })
 })
 

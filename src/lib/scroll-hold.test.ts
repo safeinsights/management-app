@@ -1,26 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from '@/tests/unit.helpers'
+import { beforeEach, describe, expect, it, stubResizeObserver, vi } from '@/tests/unit.helpers'
 import { holdScrollPosition, isScrollPositionHeld } from './scroll-hold'
-
-// happy-dom's ResizeObserver never calls back, so the tests fire the hold's callback themselves.
-const observers: FakeResizeObserver[] = []
-class FakeResizeObserver {
-    callback: ResizeObserverCallback
-    connected = true
-    constructor(callback: ResizeObserverCallback) {
-        this.callback = callback
-        observers.push(this)
-    }
-    observe() {}
-    unobserve() {}
-    disconnect() {
-        this.connected = false
-    }
-}
-
-const fireResize = () => {
-    const observer = observers.at(-1)!
-    if (observer.connected) observer.callback([], observer as unknown as ResizeObserver)
-}
 
 const setScrollY = (value: number) => Object.defineProperty(window, 'scrollY', { value, configurable: true })
 
@@ -35,9 +14,10 @@ function heldRow(startTop: number) {
 
 describe('holdScrollPosition', () => {
     let scrollBy: ReturnType<typeof vi.spyOn>
+    let fireResize: () => void
 
     beforeEach(() => {
-        vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+        fireResize = stubResizeObserver().fireBodyResize
         scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
         setScrollY(0)
     })
