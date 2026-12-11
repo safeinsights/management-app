@@ -649,6 +649,54 @@ describe('Data Partner and programming language fields', () => {
     })
 })
 
+describe('Data Partner search', () => {
+    const openPartnerSelect = async (user: ReturnType<typeof userEvent.setup>, fixtures: Fixtures) => {
+        const select = screen.getByTestId('org-select')
+        await waitFor(() => expect(select).toBeEnabled())
+        await user.click(select)
+        await screen.findByText(fixtures.singleLanguagePartner.name)
+        return select
+    }
+
+    it('filters the Data Partners as the user types, ignoring case', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user, fixtures)
+        await user.type(select, 'multi language')
+
+        await waitFor(() => {
+            expect(screen.getByText(fixtures.multiLanguagePartner.name)).toBeInTheDocument()
+            expect(screen.queryByText(fixtures.singleLanguagePartner.name)).not.toBeInTheDocument()
+        })
+    })
+
+    it('selects a Data Partner found by typing', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user, fixtures)
+        await user.type(select, 'python only')
+        await user.click(await screen.findByText(fixtures.pythonOnlyPartner.name))
+
+        await waitFor(() => expect(select).toHaveValue(fixtures.pythonOnlyPartner.name))
+        expect(await screen.findByRole('radio', { name: 'Python' })).toBeInTheDocument()
+    })
+
+    it('says when no Data Partner matches', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user, fixtures)
+        await user.type(select, 'zzz-no-such-partner')
+
+        expect(await screen.findByText('Nothing found')).toBeInTheDocument()
+    })
+})
+
 describe('Save & continue button', () => {
     it('renders the new copy and never the old', async () => {
         const fixtures = await setupFixtures()

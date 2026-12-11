@@ -66,6 +66,8 @@ export const DataPartnerField: FC<DataPartnerFieldProps> = ({ form, isLocked, lo
                 // A query held back by `enabled` reports isLoading false, so the Select would
                 // otherwise open with an empty list.
                 disabled={isLoading || !isSessionReady}
+                searchable
+                nothingFoundMessage="Nothing found"
                 {...form.getInputProps('orgSlug')}
                 {...nativeFieldProps(error, { required: true, description: DESCRIPTION })}
             />
