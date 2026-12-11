@@ -1,7 +1,6 @@
 import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
 import { EditResubmitProvider, type EditResubmitDraftData } from '@/contexts/edit-resubmit'
 import { lexicalJson } from '@/lib/lexical'
-import { editProposalPreviousStep } from '@/lib/study-screen'
 import { DRAFT_REQUIRED_ERRORS } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { DATASETS_FIELD_ID, PI_SELECT_ID, textFieldInputId } from '@/app/[orgSlug]/study/[studyId]/proposal/field-ids'
 import { REQUIRED_NOTE_ERROR, RESUBMISSION_NOTE_FIELD_ID } from '@/schema/resubmission-note'
@@ -45,7 +44,6 @@ const renderForm = (draft: EditResubmitDraftData, initialNote = '') =>
                 feedbackEntries={[]}
                 noteVersion={2}
                 initialNote={initialNote}
-                previousStep={editProposalPreviousStep({ orgSlug: 'lab-1', studyId: STUDY_ID })}
             />
         </EditResubmitProvider>,
         { singleUserEditing: true },

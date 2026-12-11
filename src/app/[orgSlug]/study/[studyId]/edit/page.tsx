@@ -1,18 +1,12 @@
 import type { Metadata } from 'next'
-import { StudyNavSearchParams } from '@/lib/routes'
-import { setupStepNav } from '@/lib/study-screen'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { StudyProposal } from '../../request/proposal'
 import { researcherPageGuard } from '../researcher-page-guard'
 
 export const metadata: Metadata = { title: 'Set up study' }
 
-export default async function StudyEditPage(props: {
-    params: Promise<{ studyId: string; orgSlug: string }>
-    searchParams: Promise<{ from?: string }>
-}) {
-    const { studyId, orgSlug } = await props.params
-    const { from } = StudyNavSearchParams.parse(await props.searchParams)
+export default async function StudyEditPage(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
+    const { studyId } = await props.params
 
     // getStudyAction rather than a query of our own: it carries the `view Study` ability check and
     // filters soft-deleted rows.
@@ -25,7 +19,6 @@ export default async function StudyEditPage(props: {
     return (
         <StudyProposal
             studyId={studyId}
-            nextStepHref={setupStepNav(study.status, { orgSlug, studyId, from }).forward?.href}
             draftData={{
                 id: studyId,
                 title: study.title ?? '',
