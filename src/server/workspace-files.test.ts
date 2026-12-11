@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isStudyCodeFileName } from './workspace-files'
+import { describe, expect, it } from '@/tests/unit.helpers'
+import { isStudyCodeFileName } from '@/server/workspace-files'
 
 describe('isStudyCodeFileName', () => {
     it.each(['CLAUDE.md', '.claude-context-hash', '.claude', '.claude.json'])('excludes %s', (name) => {

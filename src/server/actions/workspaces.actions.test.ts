@@ -526,6 +526,53 @@ describe('Workspace Actions', () => {
             await expect(fs.readFile(path.join(studyDir, 'helper.r'), 'utf8')).rejects.toThrow()
         })
 
+        // OTTER-1126: a tab loaded before CLAUDE.md was hidden still offers its row.
+        test('refuses to star, read, edit or delete CLAUDE.md', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            const { study } = await approvedStudy()
+
+            const studyDir = path.join(TEST_CODER_FILES, study.id)
+            await fs.mkdir(studyDir, { recursive: true })
+            await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+
+            const {
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            } = await import('./workspace-files.actions')
+            const fileName = 'CLAUDE.md'
+            const before = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+
+            for (const call of [
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            ]) {
+                expect((await call({ studyId: study.id, fileName })) ?? {}).toHaveProperty('error')
+            }
+
+            await expect(fs.readFile(path.join(studyDir, 'CLAUDE.md'), 'utf8')).resolves.toBe('# assistant context')
+            const after = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+            expect(after.mainCodeFileName).toBe(before.mainCodeFileName)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .where('fileName', '=', fileName)
+                .execute()
+            expect(activity).toHaveLength(0)
+        })
+
         test('stamps the lab edit time on upload, set-main and delete without touching last_updated_at', async () => {
             process.env.CODER_FILES = TEST_CODER_FILES
             const { study } = await approvedStudy()
