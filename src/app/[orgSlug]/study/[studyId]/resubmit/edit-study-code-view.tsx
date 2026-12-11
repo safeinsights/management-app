@@ -51,7 +51,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     viewOutputs,
 }) => {
     const ide = useIDEFiles({ studyId })
-    const { noteForm, isSaving, lastSavedAt, presence, websocketProvider } = useEditCodeResubmit()
+    const { noteForm, isSaving, lastSavedAt, presence, websocketProvider, publishNoteProvider } = useEditCodeResubmit()
     const [submitAttempted, setSubmitAttempted] = useState(false)
 
     const blockedReason = resubmitBlockedReason(ide)
@@ -94,6 +94,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
                 initialNote={noteForm.getInitialValues().resubmissionNote}
                 websocketProvider={websocketProvider}
                 autosaveStatus={{ isSaving, lastSavedAt }}
+                onProviderReady={publishNoteProvider}
             />
 
             <EditStudyCodeFooter
