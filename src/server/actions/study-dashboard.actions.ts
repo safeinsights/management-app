@@ -4,6 +4,7 @@ import { type DBExecutor } from '@/database'
 import { sql, type ExpressionBuilder } from 'kysely'
 import type { DB, OrgType, StudyJobStatus } from '@/database/types'
 import {
+    CODE_RESUBMISSION_NOTE_PREFIX,
     CODE_REVIEW_FEEDBACK_PREFIX,
     OUTPUTS_REVIEW_FEEDBACK_PREFIX,
     PROPOSAL_PREFIX,
@@ -29,7 +30,7 @@ const yjsEditedAtSql = (prefixes: string[]) =>
 // added on the client from the badge history.
 const ownEditsAtSql = (audience: StudyRole) =>
     audience === 'researcher'
-        ? sql<Date | null>`greatest("study"."lab_edited_at", ${yjsEditedAtSql([PROPOSAL_PREFIX])})`
+        ? sql<Date | null>`greatest("study"."lab_edited_at", ${yjsEditedAtSql([PROPOSAL_PREFIX, CODE_RESUBMISSION_NOTE_PREFIX])})`
         : yjsEditedAtSql([REVIEW_FEEDBACK_PREFIX, CODE_REVIEW_FEEDBACK_PREFIX, OUTPUTS_REVIEW_FEEDBACK_PREFIX])
 
 // The proposal submitter is not stored; the audit row finalize writes is the only trace. It is

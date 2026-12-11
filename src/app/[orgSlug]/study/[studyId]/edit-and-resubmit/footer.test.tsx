@@ -22,18 +22,31 @@ import { SUBMIT_FAILURE_TITLE, SUBMIT_FAILURE_UNSAVED_MESSAGE } from '@/contexts
 import { lexicalJson } from '@/lib/lexical'
 import { Routes } from '@/lib/routes'
 import { editProposalPreviousStep } from '@/lib/study-screen'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
+import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { REQUIRED_NOTE_ERROR } from '@/schema/resubmission-note'
 import { EditResubmitFooter } from './footer'
 
 const ORG_NAME = 'Rice University'
+const STUDY_ID = '11111111-1111-4111-8111-111111111111'
 
 function NoteSection() {
     const { noteForm } = useEditResubmit()
-    return <ResubmissionNoteSection noteForm={noteForm} orgName={ORG_NAME} />
+    // Only the note runs single-user, for an editable surface; the page stays collaborative.
+    return (
+        <YjsWebsocketProvider singleUserEditing>
+            <CollaborativeResubmissionNoteSection
+                studyId={STUDY_ID}
+                docName={`proposal-${STUDY_ID}-resubmission-note-v2`}
+                noteForm={noteForm}
+                orgName={ORG_NAME}
+                initialNote=""
+                websocketProvider={null}
+                autosaveStatus={{ isSaving: false, lastSavedAt: null }}
+            />
+        </YjsWebsocketProvider>
+    )
 }
-
-const STUDY_ID = '11111111-1111-4111-8111-111111111111'
 
 const PREVIOUS_STEP = editProposalPreviousStep({ orgSlug: 'lab-1', studyId: STUDY_ID })
 

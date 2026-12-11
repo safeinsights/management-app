@@ -15,7 +15,7 @@ import {
 import { broadcastResync, relayStudyEvent, startStudyEventsListener } from './study-events.ts'
 import { RDS_SSL } from '../../src/lib/db-connection.ts'
 import { pgPoolFactory, ResilientPool } from '../../src/lib/resilient-pool.ts'
-import { SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed.ts'
+import { NOTE_DRAFT_COLUMN, SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed.ts'
 import { mirrorProposalTitleToStudy } from './title-mirror.ts'
 import { editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
 import { databaseURL, env } from '../../src/server/config.ts'
@@ -205,7 +205,13 @@ const server = new Server({
         // would seed and the CRDT-additive merge would produce duplicated
         // content.
         const parsed = parseDocumentName(documentName)
-        if (parsed?.kind !== 'proposal-text' && parsed?.kind !== 'proposal-resubmission-note') return
+        if (
+            parsed?.kind !== 'proposal-text' &&
+            parsed?.kind !== 'proposal-resubmission-note' &&
+            parsed?.kind !== 'code-resubmission-note'
+        ) {
+            return
+        }
         // The Database extension's `fetch` already populated `document` if a
         // yjs_document row exists. Seeding only applies to the cold case.
         if (document.share.size > 0) return
@@ -224,7 +230,7 @@ const server = new Server({
             lexicalJson = row.rows[0]?.value ?? null
         } else {
             const row = await pool.query<{ value: string | null }>(
-                'SELECT proposal_resubmission_note_draft AS value FROM study WHERE id = $1',
+                `SELECT ${NOTE_DRAFT_COLUMN[parsed.kind]} AS value FROM study WHERE id = $1`,
                 [parsed.studyId],
             )
             lexicalJson = toLexicalJsonIfPlain(row.rows[0]?.value)

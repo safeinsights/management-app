@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { useParams } from 'next/navigation'
+import type { HocuspocusProvider } from '@hocuspocus/provider'
 import { type Mock, describe, expect, it, vi } from 'vitest'
 import { notifications } from '@mantine/notifications'
 import {
@@ -8,6 +10,7 @@ import {
     codeResubmissionNoteDraftOf,
     createTestQueryClient,
     createWorkspaceDir,
+    db,
     fakeTimeouts,
     fireEvent,
     insertTestJobStatuses,
@@ -23,6 +26,7 @@ import {
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { queryKeys } from '@/lib/query-keys'
+import { lexicalJson } from '@/lib/lexical'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from './context'
 import { saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
 
@@ -40,6 +44,7 @@ vi.mock('@/server/mailgun', async (importOriginal) => ({
 }))
 
 const STUDY_ID = '11111111-1111-4111-8111-111111111111'
+const SINGLE_USER = { singleUserEditing: true }
 
 const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
     const { org: lab, user } = await mockSessionWithTestData({ orgType: 'lab' })
@@ -49,8 +54,21 @@ const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
 
 const workspaceRoots: string[] = []
 
-function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) {
-    const { noteForm, saveDraft, resubmit } = useEditCodeResubmit()
+// Stands in for the note editor's provider, which these tests do not mount.
+const noteProviderStub = (isSynced: boolean) => ({ isSynced, on() {}, off() {} }) as unknown as HocuspocusProvider
+const SYNCED_NOTE_PROVIDER = noteProviderStub(true)
+
+function Harness({
+    onSaveResult,
+    noteProvider = SYNCED_NOTE_PROVIDER,
+}: {
+    onSaveResult: (result: boolean) => void
+    noteProvider?: HocuspocusProvider
+}) {
+    const { noteForm, saveDraft, resubmit, publishNoteProvider } = useEditCodeResubmit()
+    useEffect(() => {
+        publishNoteProvider(noteProvider)
+    }, [publishNoteProvider, noteProvider])
 
     return (
         <>
@@ -95,6 +113,7 @@ describe('EditCodeResubmitProvider', () => {
             <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote="">
                 <Harness onSaveResult={onSaveResult} />
             </EditCodeResubmitProvider>,
+            SINGLE_USER,
         )
 
         const note = 'typed right before navigating away'
@@ -135,6 +154,68 @@ describe('EditCodeResubmitProvider', () => {
         expect(await codeResubmissionNoteDraftOf(study.id)).toBe(note)
     })
 
+    // OTTER-1147: each page autosaving its own copy into the column was the last-write-wins bug;
+    // the shared Yjs document persists the note instead.
+    it('does not autosave the note into the draft column in collaborative mode', async () => {
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+
+        fakeTimeouts()
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        fireEvent.change(screen.getByLabelText('Resubmission note'), { target: { value: 'typed in a shared note' } })
+        await advanceTimers(800)
+        await waitForPendingMutations()
+
+        expect(await codeResubmissionNoteDraftOf(study.id)).toBeNull()
+    })
+
+    // Previous step and View outputs flush the note, so the column stays a current seed.
+    it('still writes the draft column on an explicit save in collaborative mode', async () => {
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const onSaveResult = vi.fn()
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="">
+                <Harness onSaveResult={onSaveResult} />
+            </EditCodeResubmitProvider>,
+        )
+
+        fireEvent.change(screen.getByLabelText('Resubmission note'), { target: { value: 'flushed on leave' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+        await waitFor(() => expect(onSaveResult).toHaveBeenCalledWith(true))
+        expect(await codeResubmissionNoteDraftOf(study.id)).toBe('flushed on leave')
+    })
+
+    it('initializes the form from initialNote, normalized to Lexical JSON', () => {
+        ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote="previously saved draft">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        expect(screen.getByLabelText('Resubmission note')).toHaveValue(lexicalJson('previously saved draft'))
+    })
+
+    it('initializes the form verbatim when the draft is already Lexical JSON', () => {
+        ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
+        const draft = lexicalJson('draft saved by the collaborative editor')
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote={draft}>
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+
+        expect(screen.getByLabelText('Resubmission note')).toHaveValue(draft)
+    })
+
     // OTTER-753: the second researcher is only kicked out if the resubmit publishes the event.
     it('publishes code-submitted from the server after a successful resubmit', async () => {
         stubJobQueue()
@@ -159,6 +240,33 @@ describe('EditCodeResubmitProvider', () => {
             submittedBy: { name: expect.stringMatching(/.+/) },
             originTabId: expect.any(String),
         })
+    })
+
+    // A note that never synced holds the draft column, not the shared draft other researchers wrote.
+    it('refuses to resubmit in collaborative mode until the note has synced', async () => {
+        stubJobQueue()
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const events = captureStudyEvents()
+        const root = await createWorkspaceDir('resubmit-unsynced')
+        workspaceRoots.push(root)
+        await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="stale draft column">
+                <Harness onSaveResult={vi.fn()} noteProvider={noteProviderStub(false)} />
+            </EditCodeResubmitProvider>,
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))
+
+        await waitForPendingMutations()
+        expect(events.events).toHaveLength(0)
+        const notes = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('entryType', '=', 'RESUBMISSION-NOTE')
+            .execute()
+        expect(notes).toHaveLength(0)
     })
 
     it('marks the cached previews of the resubmitted round stale, since the round keeps its job id', async () => {

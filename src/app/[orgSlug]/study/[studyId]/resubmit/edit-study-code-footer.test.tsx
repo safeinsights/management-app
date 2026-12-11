@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import { type Mock, describe, expect, it, vi } from 'vitest'
 import { memoryRouter } from 'next-router-mock'
+import type { HocuspocusProvider } from '@hocuspocus/provider'
 import {
+    act,
     afterEach,
     cleanupWorkspaceDirs,
     codeResubmissionNoteDraftOf,
@@ -20,7 +22,7 @@ import {
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
 import { REQUIRED_NOTE_ERROR } from '@/schema/resubmission-note'
 import { SubmitCodeError, SELECT_MAIN_FILE_MESSAGE, SUBMIT_CODE_ERROR_ID } from '@/components/study/submit-code-error'
 import { Routes } from '@/lib/routes'
@@ -30,10 +32,20 @@ import { EditStudyCodeFooter } from './edit-study-code-footer'
 
 const ORG_NAME = 'Reviewing Org'
 
-// The real note textarea on the footer's form context, so a test can make a genuine session edit.
+// The real note editor on the footer's form context, so a test can make a genuine session edit.
 const NoteInput = () => {
-    const { noteForm } = useEditCodeResubmit()
-    return <ResubmissionNoteSection noteForm={noteForm} orgName={ORG_NAME} />
+    const { noteForm, studyId } = useEditCodeResubmit()
+    return (
+        <CollaborativeResubmissionNoteSection
+            studyId={studyId}
+            docName={`code-resubmission-note-${studyId}-v1`}
+            noteForm={noteForm}
+            orgName={ORG_NAME}
+            initialNote={noteForm.getInitialValues().resubmissionNote}
+            websocketProvider={null}
+            autosaveStatus={{ isSaving: false, lastSavedAt: null }}
+        />
+    )
 }
 
 // Drives the draft directly, to reach the "autosaved, then reverted" state the editor can't type.
@@ -117,6 +129,7 @@ const renderFooter = (
         onSubmitAttempt?: () => void
         viewOutputs?: NavAction
         extra?: ReactNode
+        collaborative?: boolean
     } = {},
 ) => {
     ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
@@ -139,6 +152,8 @@ const renderFooter = (
                 viewOutputs={opts.viewOutputs}
             />
         </EditCodeResubmitProvider>,
+        // Single-user mode unless asked: the note needs an editable surface and the provider's autosave.
+        { singleUserEditing: !opts.collaborative },
     )
 }
 
@@ -497,5 +512,86 @@ describe('EditStudyCodeFooter: leaving after an autosave', () => {
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(target))
         expect(await codeResubmissionNoteDraftOf(studyId)).toBe(original)
+    })
+})
+
+// The note editor's provider, reduced to what the sync check reads.
+const createNoteProvider = () => {
+    const listeners = new Map<string, Set<() => void>>()
+    const emit = (event: string) => listeners.get(event)?.forEach((fn) => fn())
+    const provider = {
+        isSynced: false,
+        on(event: string, fn: () => void) {
+            listeners.set(event, (listeners.get(event) ?? new Set()).add(fn))
+        },
+        off(event: string, fn: () => void) {
+            listeners.get(event)?.delete(fn)
+        },
+    }
+    return {
+        provider: provider as unknown as HocuspocusProvider,
+        sync: () => {
+            provider.isSynced = true
+            emit('synced')
+        },
+        close: () => {
+            provider.isSynced = false
+            emit('close')
+        },
+    }
+}
+
+const PublishNoteProvider = ({ provider }: { provider: HocuspocusProvider }) => {
+    const { publishNoteProvider } = useEditCodeResubmit()
+    useEffect(() => {
+        publishNoteProvider(provider)
+    }, [publishNoteProvider, provider])
+    return null
+}
+
+// OTTER-1147: before the sync the note holds the draft column, and a resubmit would replace the
+// shared draft other researchers wrote with it.
+describe('EditStudyCodeFooter — collaborative note sync', () => {
+    it('keeps Resubmit disabled until the note has synced', async () => {
+        const note = createNoteProvider()
+        renderFooter({
+            initialNote: wordsString(10),
+            mainFileName: 'main.R',
+            fileNames: ['main.R'],
+            collaborative: true,
+            extra: <PublishNoteProvider provider={note.provider} />,
+        })
+        const resubmit = screen.getByRole('button', { name: 'Resubmit code for review' })
+        expect(resubmit).toBeDisabled()
+
+        act(() => note.sync())
+        await waitFor(() => expect(resubmit).toBeEnabled())
+
+        act(() => note.close())
+        await waitFor(() => expect(resubmit).toBeDisabled())
+    })
+
+    it('closes the confirmation without resubmitting when the connection drops while it is open', async () => {
+        const { studyId, jobId } = await setupResubmittableCode({ 'main.R': 'print(1)' })
+        const note = createNoteProvider()
+        const user = userEvent.setup()
+        renderFooter({
+            studyId,
+            initialNote: wordsString(10),
+            mainFileName: 'main.R',
+            fileNames: ['main.R'],
+            collaborative: true,
+            extra: <PublishNoteProvider provider={note.provider} />,
+        })
+        act(() => note.sync())
+        await user.click(await screen.findByRole('button', { name: 'Resubmit code for review' }))
+        const dialog = screen.getByRole('dialog')
+
+        act(() => note.close())
+        await user.click(within(dialog).getByRole('button', { name: 'Resubmit code' }))
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        await waitForPendingMutations()
+        expect(await codeSubmissionsOf(jobId)).toBe(1)
     })
 })

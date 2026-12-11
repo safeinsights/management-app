@@ -67,6 +67,7 @@ import { ensureRoundJobForLaunch, ensureRoundJobForUpload } from '@/server/db/mu
 import { studyCodeStateFor } from '@/server/study-code-gate'
 import { resolvePillId } from '@/lib/study-screen'
 import { lexicalJson, lexicalToText } from '@/lib/lexical'
+import { codeResubmissionNoteDocNameForVersion, codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { flushDeferred } from '@/tests/vitest.setup'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
@@ -2139,6 +2140,42 @@ describe('Request Study Actions', () => {
                     is_resubmission: true,
                 }),
             })
+        })
+
+        it("deletes the round's shared note document and keeps the study's other documents (OTTER-1147)", async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'CODE-SUBMITTED',
+            })
+            await insertStatus(job.id, 'CODE-CHANGES-REQUESTED')
+            const noteDoc = codeResubmissionNoteDocNameForVersion(study.id, 1)
+            const reviewDoc = codeReviewFeedbackDocName(job.id)
+            await db
+                .insertInto('yjsDocument')
+                .values([
+                    { name: noteDoc, studyId: study.id, data: Buffer.from([0]) },
+                    { name: reviewDoc, studyId: study.id, data: Buffer.from([0]) },
+                ])
+                .execute()
+
+            const root = await createWorkspaceDir('resubmit-yjs-note')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { 'main.R': 'print("main")' })
+
+            actionResult(
+                await resubmitStudyCodeAction({
+                    studyId: study.id,
+                    mainFileName: 'main.R',
+                    fileNames: ['main.R'],
+                    resubmissionNote: wordsString(10),
+                }),
+            )
+
+            const names = await db.selectFrom('yjsDocument').select('name').where('studyId', '=', study.id).execute()
+            expect(names.map((r) => r.name)).toEqual([reviewDoc])
         })
 
         it('generates a fresh AI review for the resubmitted code and keeps the previous round (OTTER-779)', async () => {
