@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, type Mock } from 'vitest'
+import { describe, expect, it, type Mock } from 'vitest'
 import { useParams } from 'next/navigation'
 import { MantineProvider } from '@mantine/core'
 import { ModalsProvider } from '@mantine/modals'
@@ -24,6 +24,7 @@ import {
     stubResizeObserver,
     type PriorCodeRunOptions,
     type ScreenInputs,
+    vi,
     waitFor,
     within,
 } from '@/tests/unit.helpers'

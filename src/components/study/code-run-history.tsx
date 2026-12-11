@@ -747,10 +747,14 @@ const CodeRunHistoryRow: FC<CodeRunHistoryRowProps> = ({
         revealRow(headerRef.current, !isExpanded, reduceMotion)
         onToggle(run.id)
     }
-    const registerRow = (element: HTMLDivElement | null) => registerOpenRow?.(run.id, isExpanded ? element : null)
 
     return (
-        <Paper ref={registerRow} withBorder p="lg" data-testid="code-run-history-row">
+        <Paper
+            ref={(element) => registerOpenRow?.(run.id, isExpanded ? element : null)}
+            withBorder
+            p="lg"
+            data-testid="code-run-history-row"
+        >
             <Title ref={headerRef} order={4} fz="lg" fw={fontWeight.semibold} c={semanticColor('text.primary')}>
                 <UnstyledButton
                     ref={(element) => registerToggle(run.id, element)}

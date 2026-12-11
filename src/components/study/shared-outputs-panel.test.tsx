@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Route } from 'next'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import dayjs from 'dayjs'
 import {
     act,
@@ -12,6 +12,7 @@ import {
     screen,
     spyOnInstantScrolls,
     stubResizeObserver,
+    vi,
     waitFor,
     waitForPendingMutations,
     within,
