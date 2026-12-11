@@ -9,11 +9,12 @@ import { IdeLaunchAction } from '@/components/study/launch-ide-control'
 import { showsLaunchIdeControl } from '@/components/study/study-code-files'
 import { YourFilesSection } from '@/components/study/your-files-section'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
 import { CodeSubmissionPresence } from '@/components/study/code-submission-presence'
 import type { CodeReviewFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
 import type { NavAction } from '@/lib/study-screen'
+import { codeResubmissionNoteDocNameForVersion } from '@/lib/collaboration-documents'
 import { EditStudyCodeFooter } from './edit-study-code-footer'
 
 const FILES_DESCRIPTION = 'View and manage your code files. You can update files, delete them, or upload new ones.'
@@ -34,6 +35,8 @@ interface EditStudyCodeViewProps {
     orgName: string
     feedbackEntries: CodeReviewFeedbackEntry[]
     studyHasCodeEnv: boolean
+    /** Version the CODE resubmission note will take on submit. */
+    noteVersion: number
     previousStep: NavAction
     viewOutputs?: NavAction
 }
@@ -43,11 +46,12 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     orgName,
     feedbackEntries,
     studyHasCodeEnv,
+    noteVersion,
     previousStep,
     viewOutputs,
 }) => {
     const ide = useIDEFiles({ studyId })
-    const { noteForm, isSaving, lastSavedAt, presence } = useEditCodeResubmit()
+    const { noteForm, isSaving, lastSavedAt, presence, websocketProvider } = useEditCodeResubmit()
     const [submitAttempted, setSubmitAttempted] = useState(false)
 
     const blockedReason = resubmitBlockedReason(ide)
@@ -82,7 +86,15 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
 
             <FeedbackAndNotesSection entries={feedbackEntries} alwaysExpandLatest />
 
-            <ResubmissionNoteSection noteForm={noteForm} orgName={orgName} autosaveStatus={{ isSaving, lastSavedAt }} />
+            <CollaborativeResubmissionNoteSection
+                studyId={studyId}
+                docName={codeResubmissionNoteDocNameForVersion(studyId, noteVersion)}
+                noteForm={noteForm}
+                orgName={orgName}
+                initialNote={noteForm.getInitialValues().resubmissionNote}
+                websocketProvider={websocketProvider}
+                autosaveStatus={{ isSaving, lastSavedAt }}
+            />
 
             <EditStudyCodeFooter
                 mainFileName={ide.mainFile}

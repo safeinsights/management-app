@@ -20,7 +20,7 @@ import {
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
 import { REQUIRED_NOTE_ERROR } from '@/schema/resubmission-note'
 import { SubmitCodeError, SELECT_MAIN_FILE_MESSAGE, SUBMIT_CODE_ERROR_ID } from '@/components/study/submit-code-error'
 import { Routes } from '@/lib/routes'
@@ -30,10 +30,20 @@ import { EditStudyCodeFooter } from './edit-study-code-footer'
 
 const ORG_NAME = 'Reviewing Org'
 
-// The real note textarea on the footer's form context, so a test can make a genuine session edit.
+// The real note editor on the footer's form context, so a test can make a genuine session edit.
 const NoteInput = () => {
-    const { noteForm } = useEditCodeResubmit()
-    return <ResubmissionNoteSection noteForm={noteForm} orgName={ORG_NAME} />
+    const { noteForm, studyId } = useEditCodeResubmit()
+    return (
+        <CollaborativeResubmissionNoteSection
+            studyId={studyId}
+            docName={`code-resubmission-note-${studyId}-v1`}
+            noteForm={noteForm}
+            orgName={ORG_NAME}
+            initialNote={noteForm.getInitialValues().resubmissionNote}
+            websocketProvider={null}
+            autosaveStatus={{ isSaving: false, lastSavedAt: null }}
+        />
+    )
 }
 
 // Drives the draft directly, to reach the "autosaved, then reverted" state the editor can't type.
@@ -139,6 +149,8 @@ const renderFooter = (
                 viewOutputs={opts.viewOutputs}
             />
         </EditCodeResubmitProvider>,
+        // Single-user mode: the note needs an editable surface and the provider's autosave.
+        { singleUserEditing: true },
     )
 }
 

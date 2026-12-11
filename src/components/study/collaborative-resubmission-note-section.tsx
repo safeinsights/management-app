@@ -5,7 +5,6 @@ import { type UseFormReturnType } from '@mantine/form'
 import type { HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { Editor } from '@/components/editable-text/editor'
 import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
-import { proposalResubmissionNoteDocNameForVersion } from '@/lib/collaboration-documents'
 import { resubmissionNoteToLexicalJson, type ResubmitNoteValue } from '@/schema/resubmission-note'
 import {
     ResubmissionNoteCard,
@@ -15,11 +14,11 @@ import {
 
 interface CollaborativeResubmissionNoteSectionProps {
     studyId: string
-    /** Version the RESUBMISSION-NOTE comment will take on submit; scopes the Yjs doc to this round. */
-    noteVersion: number
+    /** Yjs document name; its version scopes the note to the current round. */
+    docName: string
     noteForm: UseFormReturnType<ResubmitNoteValue>
     orgName: string
-    /** Draft from `study.proposal_resubmission_note_draft`; seeds the single-user editor only. */
+    /** The study's saved draft; seeds the single-user editor only. */
     initialNote: string
     websocketProvider: HocuspocusProviderWebsocket | null
     autosaveStatus: ResubmissionNoteAutosaveStatus
@@ -27,7 +26,7 @@ interface CollaborativeResubmissionNoteSectionProps {
 
 export const CollaborativeResubmissionNoteSection: FC<CollaborativeResubmissionNoteSectionProps> = ({
     studyId,
-    noteVersion,
+    docName,
     noteForm,
     orgName,
     initialNote,
@@ -46,7 +45,7 @@ export const CollaborativeResubmissionNoteSection: FC<CollaborativeResubmissionN
             {(editorProps) => (
                 <Editor
                     {...editorProps}
-                    id={proposalResubmissionNoteDocNameForVersion(studyId, noteVersion)}
+                    id={docName}
                     studyId={studyId}
                     initialValue={resubmissionNoteToLexicalJson(initialNote) || undefined}
                     websocketProvider={websocketProvider}
