@@ -33,6 +33,7 @@ import {
     getIdeOwnerForStudy,
     jobRound,
     siUser,
+    upcomingCodeResubmissionNoteVersion,
 } from '.'
 import { pemToArrayBuffer, fingerprintKeyData } from 'si-encryption/util'
 import { ResultsWriter } from 'si-encryption/job-results/writer'
@@ -530,6 +531,49 @@ describe('outputsDecisionVersion', () => {
         await givenOutputsDecision(other.study.id, other.job.id, other.study.researcherId, 1)
 
         expect(await outputsDecisionVersion(study.id, db)).toBe(1)
+    })
+})
+
+describe('upcomingCodeResubmissionNoteVersion', () => {
+    const givenNote = async (
+        studyId: string,
+        studyJobId: string,
+        authorId: string,
+        round: number,
+        overrides: { reviewKind?: 'CODE' | 'RESULTS'; entryType?: 'RESUBMISSION-NOTE' | 'NOTE' } = {},
+    ) =>
+        await db
+            .insertInto('studyReviewComment')
+            .values({
+                studyId,
+                studyJobId,
+                authorId,
+                reviewKind: overrides.reviewKind ?? 'CODE',
+                entryType: overrides.entryType ?? 'RESUBMISSION-NOTE',
+                body: { root: { type: 'root', children: [] } },
+                round,
+            })
+            .execute()
+
+    it('is v1 for a study with no code resubmission notes', async () => {
+        const { study } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(1)
+    })
+
+    it('counts each code resubmission note once', async () => {
+        const { study, job } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        await givenNote(study.id, job.id, study.researcherId, 2)
+        await givenNote(study.id, job.id, study.researcherId, 3)
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(3)
+    })
+
+    it('ignores other entry types, other review kinds and other studies', async () => {
+        const { study, job, org } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        await givenNote(study.id, job.id, study.researcherId, 1, { entryType: 'NOTE' })
+        await givenNote(study.id, job.id, study.researcherId, 1, { reviewKind: 'RESULTS' })
+        const other = await insertTestStudyJobData({ org, jobStatus: 'CODE-SUBMITTED' })
+        await givenNote(other.study.id, other.job.id, other.study.researcherId, 2)
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(1)
     })
 })
 

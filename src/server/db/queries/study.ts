@@ -40,6 +40,18 @@ export const currentReviewVersion = async (studyId: string): Promise<number> => 
 export const upcomingResubmissionNoteVersion = async (studyId: string): Promise<number> =>
     (await currentReviewVersion(studyId)) + 1
 
+// Mirrors isCodeResubmissionNoteRoundOpen in services/editor/auth.ts: both count the same rows.
+export const upcomingCodeResubmissionNoteVersion = async (studyId: string): Promise<number> => {
+    const row = await currentDb()
+        .selectFrom('studyReviewComment')
+        .select((eb) => eb.fn.countAll().as('count'))
+        .where('studyId', '=', studyId)
+        .where('reviewKind', '=', 'CODE')
+        .where('entryType', '=', 'RESUBMISSION-NOTE')
+        .executeTakeFirst()
+    return Number(row?.count ?? 0) + 1
+}
+
 export const getProposalFeedbackForStudy = async (studyId: string) =>
     currentDb()
         .selectFrom('studyProposalComment')
