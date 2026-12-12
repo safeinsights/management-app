@@ -19,7 +19,6 @@ import {
     waitFor,
     waitForPendingMutations,
     within,
-    type Mock,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
 import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
@@ -405,8 +404,6 @@ describe('CodeReviewClient decision selector', () => {
     it('closes a stale page with the decided notice when the code was decided elsewhere', async () => {
         const user = userEvent.setup()
         const { study, job, orgSlug, nav } = await setupValidReviewableJob()
-        memoryRouter.setCurrentUrl('/start')
-        ;(notifications.show as Mock).mockClear()
         renderWithProviders(
             <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
         )
