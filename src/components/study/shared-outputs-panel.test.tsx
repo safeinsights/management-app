@@ -177,7 +177,7 @@ describe('SharedOutputsPanel', () => {
             expect(within(card()).getByRole('heading', { name: 'Code run Aug 05, 2026' })).toBeInTheDocument()
             const keyFields = within(card()).getByTestId('security-key-form')
             expect(within(keyFields).getByText(/^Security key/)).toContainElement(
-                within(keyFields).getByLabelText('required'),
+                within(keyFields).getByText('required'),
             )
             expect(within(keyFields).getByText(KEY_DESCRIPTION)).toBeInTheDocument()
             expect(screen.queryByText(/issued to you during sign-up/)).toBeNull()

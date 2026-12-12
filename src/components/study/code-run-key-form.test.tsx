@@ -45,7 +45,7 @@ describe('CodeRunKeyFields', () => {
 
         await screen.findByRole('button', { name: 'View files' })
         expect(screen.getByText('Output files')).toBeInTheDocument()
-        expect(screen.getByText(/^Security key/)).toContainElement(screen.getByLabelText('required'))
+        expect(screen.getByText(/^Security key/)).toContainElement(screen.getByText('required'))
         expect(screen.getByText(DESCRIPTION)).toBeInTheDocument()
         expect(screen.queryByRole('heading', { name: /security key/i })).not.toBeInTheDocument()
         expect(screen.queryByText(/It was issued to you during sign-up/)).not.toBeInTheDocument()

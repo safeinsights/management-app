@@ -14,7 +14,7 @@ describe('ReadOnlyField', () => {
 
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
         expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
-        expect(screen.queryByLabelText('required')).not.toBeInTheDocument()
+        expect(screen.queryByText('required')).not.toBeInTheDocument()
     })
 
     it('names the field after its label, so the value is never announced on its own', () => {

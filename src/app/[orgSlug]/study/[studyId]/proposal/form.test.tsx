@@ -175,16 +175,10 @@ describe('ProposalForm field hints (OTTER-769)', () => {
         expect(screen.queryByText(/from your lab/)).not.toBeInTheDocument()
     })
 
-    // The one asterisk on this page that the theme's `required` selector cannot reach, so the only
-    // one that can drift out of step with the others.
-    it('paints the researcher asterisk with the shared design color', () => {
+    it('tells screen readers the researcher is required', () => {
         renderForm()
 
-        const asterisk = screen.getByText('Researcher').querySelector('span')
-
-        expect(asterisk).toHaveTextContent('*')
-        // The token var is what lands inline; it resolves to red.7 via error.text.
-        expect(asterisk?.getAttribute('style') || '').toContain('--si-color-error-text')
+        expect(within(screen.getByText('Researcher')).getByText('required')).toBeInTheDocument()
     })
 
     // The one hand-rolled description on the page, so the only one that can drift from the size
