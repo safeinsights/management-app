@@ -25,6 +25,7 @@ import { submitStudyCodeAction } from '@/server/actions/study-code.actions'
 import { getLastSubmissionInfoAction, getStarterCodeInfoAction } from '@/server/actions/workspaces.actions'
 import { queryKeys } from '@/lib/query-keys'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 /** The Figma toast's wording for a request that failed rather than a file that was too big. */
 const UPLOAD_RETRY_MESSAGE = 'Check your connection and try again.'
@@ -319,12 +320,13 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
         },
     })
 
-    // No client-side guard: the confirmation only opens when submitDisabledReason is null, and the
-    // modal blocks any further interaction until it is answered. If the workspace changed underneath
-    // anyway, submitStudyCodeAction rejects an empty list or a main file that is not in it.
+    const { submit: submitOnce, isSubmitting: isDirectSubmitting } = useSubmitOnce(submitMutation)
+
+    // No file check here: the confirmation only opens when submitDisabledReason is null, and
+    // submitStudyCodeAction rejects an empty list or a main file that is not in it.
     const submitDirectly = useCallback(() => {
-        submitMutation.mutate()
-    }, [submitMutation])
+        submitOnce()
+    }, [submitOnce])
 
     return {
         launchWorkspace,
@@ -368,7 +370,7 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
         canSubmit,
         submitDisabledReason,
         submitDirectly,
-        isDirectSubmitting: submitMutation.isPending,
+        isDirectSubmitting,
 
         filesChanged,
         userEditedFiles,

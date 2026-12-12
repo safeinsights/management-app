@@ -8,6 +8,7 @@ import {
     describe,
     expect,
     faker,
+    fireEvent,
     insertTestCodeEnv,
     insertTestOrg,
     insertTestStudyJobData,
@@ -18,6 +19,7 @@ import {
     userEvent,
     vi,
     waitFor,
+    waitForPendingMutations,
     within,
 } from '@/tests/unit.helpers'
 import { StudyRequestProvider, type DraftStudyData } from '@/contexts/study-request'
@@ -135,7 +137,14 @@ const renderSetup = (
  * Step 1 and Step 2 sit under the same study layout, so moving between them remounts the page while
  * the form provider stays alive. Changing the key reproduces that without driving a router.
  */
-const RemountableSetup = ({ fixtures }: { fixtures: Fixtures }) => {
+const RemountableSetup = ({
+    fixtures,
+    ...props
+}: {
+    fixtures: Fixtures
+    studyId?: string
+    draftData?: DraftStudyData | null
+}) => {
     const [instance, setInstance] = useState(0)
 
     return (
@@ -143,7 +152,7 @@ const RemountableSetup = ({ fixtures }: { fixtures: Fixtures }) => {
             <button type="button" onClick={() => setInstance((n) => n + 1)}>
                 Remount Step 1
             </button>
-            <StudyProposal key={instance} />
+            <StudyProposal key={instance} {...props} />
         </StudyRequestProvider>
     )
 }
@@ -862,6 +871,33 @@ describe('Next step confirmation modal', () => {
             expect(memoryRouter.asPath).toBe(Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: study.id })),
         )
     })
+
+    it('creates one draft study on a double-clicked Continue', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const dialog = await openModal(user, fixtures, 'Double continue')
+        const confirmButton = within(dialog).getByRole('button', { name: 'Continue' })
+        // Two synchronous clicks: userEvent awaits between clicks, which would let the busy state land first.
+        fireEvent.click(confirmButton)
+        fireEvent.click(confirmButton)
+
+        await waitForPendingMutations()
+
+        const drafts = await db
+            .selectFrom('study')
+            .select('id')
+            .where('orgId', '=', fixtures.singleLanguagePartner.id)
+            .where('title', '=', 'Double continue')
+            .execute()
+        expect(drafts).toHaveLength(1)
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: drafts[0].id }),
+            ),
+        )
+    })
 })
 
 describe('Footer left action', () => {
@@ -1145,6 +1181,29 @@ describe('Step 1 navigation state: revisiting a draft', () => {
 
         const row = await db.selectFrom('study').select(['title']).where('id', '=', study.id).executeTakeFirst()
         expect(row?.title).toBe('A previously saved title')
+    })
+
+    it('saves again when the researcher comes back from Step 2', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        const { study, draftData } = await insertRevisitableDraft(fixtures)
+        const proposalPath = Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: study.id })
+        renderWithProviders(<RemountableSetup fixtures={fixtures} studyId={draftData.id} draftData={draftData} />)
+
+        await waitFor(() => expect(titleInput()).toHaveValue('A previously saved title'))
+        await user.click(continueButton())
+        await waitFor(() => expect(memoryRouter.asPath).toBe(proposalPath))
+
+        memoryRouter.setCurrentUrl('/start')
+        await user.click(screen.getByRole('button', { name: 'Remount Step 1' }))
+        await waitFor(() => expect(titleInput()).toHaveValue('A previously saved title'))
+        await user.clear(titleInput())
+        await typeTitle(user, 'Changed on the second visit')
+        await user.click(continueButton())
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(proposalPath))
+        const row = await db.selectFrom('study').select(['title']).where('id', '=', study.id).executeTakeFirst()
+        expect(row?.title).toBe('Changed on the second visit')
     })
 
     // The blur rule survives the state change too: emptying the field and leaving it stays clean

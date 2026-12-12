@@ -1,8 +1,22 @@
 import type { ReactNode } from 'react'
-import { act, createTestQueryWrapper, describe, expect, faker, it, renderHook, waitFor } from '@/tests/unit.helpers'
+import {
+    act,
+    createTestQueryWrapper,
+    db,
+    describe,
+    expect,
+    faker,
+    insertTestStudyJobData,
+    it,
+    mockSessionWithTestData,
+    renderHook,
+    waitFor,
+    waitForPendingMutations,
+} from '@/tests/unit.helpers'
 import { notifications } from '@mantine/notifications'
 import { memoryRouter } from 'next-router-mock'
 import { lexicalJson } from '@/lib/lexical'
+import { Routes } from '@/lib/routes'
 import {
     isOutputsReviewEditable,
     OUTPUTS_DECIDED_NOTICE,
@@ -196,6 +210,57 @@ describe('useOutputsDecision after a refused submit', () => {
         expect(result.current.confirming).toBeNull()
         // The round was not decided, so the backstop must not have redirected.
         expect(memoryRouter.asPath).toBe('/start')
+    })
+})
+
+describe('useOutputsDecision with a decidable job', () => {
+    it('a double confirm records one decision and stays locked until the page leaves', async () => {
+        memoryRouter.setCurrentUrl('/start')
+        const { org: enclave } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job } = await insertTestStudyJobData({ org: enclave, jobStatus: 'RUN-COMPLETE' })
+        const QueryWrapper = createTestQueryWrapper()
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryWrapper>
+                <OutputsReviewFeedbackProviderShare>{children}</OutputsReviewFeedbackProviderShare>
+            </QueryWrapper>
+        )
+        const { result } = renderHook(
+            () =>
+                useOutputsDecision({
+                    orgSlug: enclave.slug,
+                    studyId: study.id,
+                    jobId: job.id,
+                    labName: LAB,
+                    decryptedFiles: [],
+                }),
+            { wrapper },
+        )
+
+        act(() => result.current.onFeedbackChange(lexicalJson('Outputs look clean, no PII observed.')))
+        act(() => result.current.onSelect('share-feedback-only'))
+        act(() => result.current.attemptSubmit())
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.confirmSubmit()
+            result.current.confirmSubmit()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id })),
+        )
+        const decisions = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('reviewKind', '=', 'RESULTS')
+            .execute()
+        expect(decisions).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: OUTPUTS_DECISION_FAILURE.title }),
+        )
+        expect(result.current.isSubmitting).toBe(true)
     })
 })
 
