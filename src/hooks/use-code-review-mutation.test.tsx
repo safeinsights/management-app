@@ -254,7 +254,9 @@ describe('useCodeReviewMutation', () => {
                     'A decision has already been submitted for this review. No further edits are allowed at this point.',
             }),
         )
-        expect(toastsTitled('Decision could not be submitted')).toHaveLength(0)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
         expect(memoryRouter.asPath).toBe(Routes.studyReviewCode({ orgSlug: org.slug, studyId: study.id }))
         expect(events.events).toEqual([])
     })
@@ -277,7 +279,7 @@ describe('useCodeReviewMutation', () => {
                 message: 'Your work is saved. Try again.',
             }),
         )
-        expect(toastsTitled('Decision submitted')).toHaveLength(0)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
         expect(memoryRouter.asPath).toBe('/start')
     })
 
@@ -296,8 +298,10 @@ describe('useCodeReviewMutation', () => {
         await waitForPendingMutations()
 
         expect(toastsTitled('Decision could not be submitted')).toHaveLength(1)
-        expect(toastsTitled('Decision submitted')).toHaveLength(0)
-        expect(toastsTitled(STATUS_CHECK_FAILURE_TITLE)).toHaveLength(0)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: STATUS_CHECK_FAILURE_TITLE }),
+        )
         expect(memoryRouter.asPath).toBe('/start')
     })
 })

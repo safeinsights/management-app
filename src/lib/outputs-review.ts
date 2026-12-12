@@ -2,7 +2,7 @@ import type { FileType, ReviewDecision, StudyJobStatus } from '@/database/types'
 import { overCharacterLimitError } from '@/lib/field-limits'
 import { APPROVED_LOG_TYPES } from '@/lib/file-type-helpers'
 import { DECISION_NOTICES } from '@/lib/review-decision'
-import { hasOutputsDecision, latestStatusAt } from '@/lib/study-job-status'
+import { hasOutputsDecision, includesStatus, latestStatusAt } from '@/lib/study-job-status'
 
 export type OutputsDecision = 'share-outputs' | 'share-feedback-only'
 
@@ -25,10 +25,6 @@ export const OUTPUTS_FEEDBACK_FIELD_TITLE = 'Decision'
 // STUDY_RESULTS_JOB_STATUSES minus the round-closing pair, spelled out because the two-element
 // list reads clearer than the subtraction.
 export const OUTPUTS_REVIEWABLE_JOB_STATUSES: readonly StudyJobStatus[] = ['JOB-ERRORED', 'RUN-COMPLETE']
-
-// Takes plain strings because callers' select shapes widen the status type.
-const includesStatus = (jobStatuses: readonly string[], wanted: readonly StudyJobStatus[]) =>
-    jobStatuses.some((status) => (wanted as readonly string[]).includes(status))
 
 // A code run is dated by when the enclave finished it, errored or not, so a later outputs decision
 // does not move it (OTTER-882).

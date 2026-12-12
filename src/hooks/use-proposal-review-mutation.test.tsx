@@ -48,9 +48,6 @@ const kickOutWrapper = (studyId: string, orgSlug: string) => {
     return Wrapper
 }
 
-const toastsTitled = (title: string) =>
-    (notifications.show as Mock).mock.calls.filter(([arg]) => (arg as { title?: string }).title === title)
-
 const setPendingReviewStudy = async () => {
     const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
     const { study } = await insertTestStudyJobData({ org, researcherId: user.id, studyStatus: 'PENDING-REVIEW' })
@@ -238,12 +235,7 @@ describe('useProposalReviewMutation', () => {
     })
 
     it('a double submit records one decision and shows no failure toast', async () => {
-        const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: user.id,
-            studyStatus: 'PENDING-REVIEW',
-        })
+        const { org, study } = await setPendingReviewStudy()
         const events = captureStudyEvents()
 
         const { result } = renderHook(
@@ -277,12 +269,7 @@ describe('useProposalReviewMutation', () => {
     })
 
     it('a failed submit lets the reviewer try again', async () => {
-        const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: user.id,
-            studyStatus: 'PENDING-REVIEW',
-        })
+        const { org, study } = await setPendingReviewStudy()
 
         const { result } = renderHook(
             () =>
@@ -340,7 +327,9 @@ describe('useProposalReviewMutation', () => {
                     'A decision has already been submitted for this review. No further edits are allowed at this point.',
             }),
         )
-        expect(toastsTitled('Decision could not be submitted')).toHaveLength(0)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
         expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id }))
         expect(events.events).toEqual([])
     })
@@ -364,7 +353,7 @@ describe('useProposalReviewMutation', () => {
                 message: 'Your work is saved. Try again.',
             }),
         )
-        expect(toastsTitled('Decision submitted')).toHaveLength(0)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
         expect(memoryRouter.asPath).toBe('/start')
     })
 })
