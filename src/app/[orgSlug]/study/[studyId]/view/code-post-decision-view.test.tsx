@@ -222,6 +222,28 @@ describe('CodePostDecisionView', () => {
             expect(within(section).getByText('main.R')).toBeInTheDocument()
             expect(within(section).queryByTestId('view-all-code-files-toggle')).not.toBeInTheDocument()
         })
+
+        it.each([
+            ['CODE-CHANGES-REQUESTED', 'NEEDS-CLARIFICATION'],
+            ['CODE-APPROVED', 'APPROVE'],
+        ] as const)('shows "View submitted files" below the first file for %s', async (status, decision) => {
+            const { org, study, job } = await setupDecidedStudy(status)
+            await db
+                .insertInto('studyJobFile')
+                .values({
+                    studyJobId: job.id,
+                    name: 'helper.R',
+                    path: `${org.slug}/${study.id}/${job.id}/helper.R`,
+                    fileType: 'SUPPLEMENTAL-CODE',
+                })
+                .execute()
+            const jobWithTwoFiles = (await latestJobForStudy(study.id)) as LatestJobForStudy
+            renderView(study, jobWithTwoFiles, [buildEntry({ decision })], status)
+
+            const section = screen.getByTestId('submitted-code-files-section')
+            expect(within(section).queryByText('helper.R')).not.toBeInTheDocument()
+            expect(within(section).getByTestId('view-all-code-files-toggle')).toHaveTextContent('View submitted files')
+        })
     })
 
     describe('feedback and notes', () => {
