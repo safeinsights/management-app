@@ -2,7 +2,7 @@ import type { FileType, ReviewDecision, StudyJobStatus } from '@/database/types'
 import { overCharacterLimitError } from '@/lib/field-limits'
 import { APPROVED_LOG_TYPES } from '@/lib/file-type-helpers'
 import { DECISION_NOTICES } from '@/lib/review-decision'
-import { latestStatusAt, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
+import { hasOutputsDecision, latestStatusAt } from '@/lib/study-job-status'
 
 export type OutputsDecision = 'share-outputs' | 'share-feedback-only'
 
@@ -54,11 +54,6 @@ export const isFeedbackOnlyRun = (statusChanges: ReadonlyArray<{ status: StudyJo
 
 export const hasReviewableOutputs = (jobStatuses: readonly string[]): boolean =>
     includesStatus(jobStatuses, OUTPUTS_REVIEWABLE_JOB_STATUSES)
-
-// Closing the round and deciding the files are the same event, so this reuses
-// ROUND_CLOSING_JOB_STATUSES rather than restating the pair.
-export const hasOutputsDecision = (jobStatuses: readonly string[]): boolean =>
-    includesStatus(jobStatuses, ROUND_CLOSING_JOB_STATUSES)
 
 // True while this job can still take a decision. Reads every status row of the job, the same test
 // the decision action applies, rather than the newest row: an asynchronous CODE-SCANNED can land
