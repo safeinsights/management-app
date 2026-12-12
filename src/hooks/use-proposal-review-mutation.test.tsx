@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { vi } from 'vitest'
 import {
     act,
@@ -20,11 +21,41 @@ import {
 import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
+
+// The proposal review page mounts the hook inside this provider, so a refused submit can ask the
+// server whether the round is still open.
+const kickOutWrapper = (studyId: string, orgSlug: string) => {
+    const QueryWrapper = createTestQueryWrapper()
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryWrapper>
+            <StudyKickOutProvider
+                studyId={studyId}
+                orgSlug={orgSlug}
+                editableStatuses={['PENDING-REVIEW']}
+                redirectTarget="studyReview"
+            >
+                {children}
+            </StudyKickOutProvider>
+        </QueryWrapper>
+    )
+    return Wrapper
+}
+
+const toastsTitled = (title: string) =>
+    (notifications.show as Mock).mock.calls.filter(([arg]) => (arg as { title?: string }).title === title)
+
+const setPendingReviewStudy = async () => {
+    const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
+    const { study } = await insertTestStudyJobData({ org, researcherId: user.id, studyStatus: 'PENDING-REVIEW' })
+    return { org, study }
+}
 
 describe('useProposalReviewMutation', () => {
     let tabId: string
@@ -148,8 +179,6 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        // Promoting out of PENDING-REVIEW forces the action's editable-status guard to reject.
-        await setTestStudyStatus(study.id, 'APPROVED')
         const events = captureStudyEvents()
 
         const { result } = renderHook(
@@ -163,7 +192,7 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+            result.current.submitReview({ decision: 'approve', feedback: '' })
         })
         await waitFor(() => expect(notifications.show).toHaveBeenCalled())
 
@@ -176,7 +205,7 @@ describe('useProposalReviewMutation', () => {
         expect(memoryRouter.asPath).toBe('/start')
 
         const after = await db.selectFrom('study').select('status').where('id', '=', study.id).executeTakeFirstOrThrow()
-        expect(after.status).toBe('APPROVED')
+        expect(after.status).toBe('PENDING-REVIEW')
     })
 
     it('fires the caller-supplied onError callback alongside the hook-level one', async () => {
@@ -187,7 +216,6 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        await setTestStudyStatus(study.id, 'APPROVED')
 
         const callerOnError = vi.fn()
 
@@ -202,7 +230,7 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback }, { onError: callerOnError })
+            result.current.submitReview({ decision: 'approve', feedback: '' }, { onError: callerOnError })
         })
         await waitFor(() => expect(notifications.show).toHaveBeenCalled())
 
@@ -255,7 +283,6 @@ describe('useProposalReviewMutation', () => {
             researcherId: user.id,
             studyStatus: 'PENDING-REVIEW',
         })
-        await setTestStudyStatus(study.id, 'APPROVED')
 
         const { result } = renderHook(
             () =>
@@ -268,13 +295,12 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'reject', feedback: validFeedback })
+            result.current.submitReview({ decision: 'reject', feedback: '' })
         })
         await waitForPendingMutations()
         expect(notifications.show).toHaveBeenCalledWith(
             expect.objectContaining({ title: 'Decision could not be submitted' }),
         )
-        await setTestStudyStatus(study.id, 'PENDING-REVIEW')
 
         await act(async () => {
             result.current.submitReview({ decision: 'reject', feedback: validFeedback })
@@ -287,5 +313,58 @@ describe('useProposalReviewMutation', () => {
                 .executeTakeFirstOrThrow()
             expect(updated.status).toBe('REJECTED')
         })
+    })
+
+    it('a refused submit on a decided proposal closes the page with the decided notice', async () => {
+        const { org, study } = await setPendingReviewStudy()
+        // Decided elsewhere after this tab opened.
+        await setTestStudyStatus(study.id, 'APPROVED')
+        const events = captureStudyEvents()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+        })
+        await waitForPendingMutations()
+
+        expect(notifications.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+                id: REVIEW_DECIDED_NOTIFICATION_ID,
+                'data-toast-kind': 'info',
+                title: 'Decision submitted',
+                message:
+                    'A decision has already been submitted for this review. No further edits are allowed at this point.',
+            }),
+        )
+        expect(toastsTitled('Decision could not be submitted')).toHaveLength(0)
+        expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id }))
+        expect(events.events).toEqual([])
+    })
+
+    it('a failure while the proposal round is open still offers Try again', async () => {
+        const { org, study } = await setPendingReviewStudy()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: '' })
+        })
+        await waitForPendingMutations()
+
+        expect(notifications.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: 'Decision could not be submitted',
+                message: 'Your work is saved. Try again.',
+            }),
+        )
+        expect(toastsTitled('Decision submitted')).toHaveLength(0)
+        expect(memoryRouter.asPath).toBe('/start')
     })
 })
