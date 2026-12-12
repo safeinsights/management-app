@@ -1,10 +1,13 @@
 import { vi } from 'vitest'
+import { memoryRouter } from 'next-router-mock'
+import { notifications } from '@mantine/notifications'
 import {
     actionResult,
     beforeAll,
     db,
     describe,
     expect,
+    insertTestJobStatus,
     insertTestStudyJobData,
     it,
     mockSessionWithTestData,
@@ -16,8 +19,10 @@ import {
     waitFor,
     waitForPendingMutations,
     within,
+    type Mock,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import type { StepNav } from '@/lib/study-screen'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { latestJobForStudy } from '@/server/db/queries'
@@ -395,6 +400,50 @@ describe('CodeReviewClient decision selector', () => {
         expect(within(dialog).getByRole('button', { name: 'Submitting' })).toBeDisabled()
         expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
         expect(screen.getByTestId('code-review-submit')).toBeDisabled()
+    })
+
+    it('closes a stale page with the decided notice when the code was decided elsewhere', async () => {
+        const user = userEvent.setup()
+        const { study, job, orgSlug, nav } = await setupValidReviewableJob()
+        memoryRouter.setCurrentUrl('/start')
+        ;(notifications.show as Mock).mockClear()
+        renderWithProviders(
+            <CodeReviewClient orgSlug={orgSlug} study={study} job={job} latestJobStatus="CODE-SUBMITTED" nav={nav} />,
+        )
+
+        await fillFeedback()
+        await fillAllCriteria(user)
+        await user.click(screen.getByTestId('code-review-decision-approve'))
+        await user.click(screen.getByTestId('code-review-submit'))
+        const dialog = await screen.findByRole('dialog')
+
+        // Another reviewer approves while this tab's confirmation is open.
+        await insertTestJobStatus(job.id, 'CODE-APPROVED', { userId: study.researcherId })
+        await user.click(within(dialog).getByRole('button', { name: 'Approve code' }))
+        await waitForPendingMutations()
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    id: REVIEW_DECIDED_NOTIFICATION_ID,
+                    'data-toast-kind': 'info',
+                    title: 'Decision submitted',
+                    message:
+                        'A decision has already been submitted for this review. No further edits are allowed at this point.',
+                }),
+            ),
+        )
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
+        expect(memoryRouter.asPath).toBe(Routes.studyReviewCode({ orgSlug, studyId: study.id }))
+        const decisions = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('entryType', '=', 'DECISION')
+            .execute()
+        expect(decisions).toEqual([])
     })
 
     it('renders "Previous step" as a subtle link to the decided proposal and "Submit decision" as the action', async () => {

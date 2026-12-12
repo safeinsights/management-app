@@ -10,6 +10,7 @@ import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
 import { submitCodeReviewDecisionAction } from '@/server/actions/code-review.actions'
 import type { CodeReviewCriteria } from '@/hooks/use-code-review-evaluation-map'
 import { queryKeys } from '@/lib/query-keys'
@@ -29,6 +30,7 @@ export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutatio
     const router = useRouter()
     const pathname = usePathname()
     const { tabId } = useStudyEvents()
+    const triggerKickOut = useTriggerStudyKickOut()
     const {
         mutate,
         isPending,
@@ -38,8 +40,10 @@ export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutatio
         mutationFn: (args: SubmitCodeReviewArgs) =>
             submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabId }),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
-        onError: (err) => {
+        onError: async (err) => {
             captureException(err)
+            // A peer may have decided first, and then a retry can never succeed.
+            if (await triggerKickOut({ reportFailure: false })) return
             showToast(DECISION_NOTICES.failed)
         },
         onSuccess: () => {
