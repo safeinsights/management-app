@@ -2,6 +2,7 @@ import { Stack, Text } from '@mantine/core'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/ssr'
 import { LinkWithIcon } from '@/components/links'
 import { ExternalLinks } from '@/lib/routes'
+import { semanticColor } from '@/theme/tokens'
 import type { Audience } from './types'
 
 // The lab copy serves the RL dashboard and the Researcher tab, the review copy the DP dashboard and
@@ -27,7 +28,31 @@ const EMPTY_COPY: Record<Audience, { paragraphs: string[]; linkLabel: string; hr
     },
 }
 
-export function EmptyState({ audience, isVisible }: { audience: Audience; isVisible: boolean }) {
+// Disabled while a New study navigation is pending (Figma 3832-9357). The href is dropped, not just
+// the click blocked, so a middle click or the context menu cannot open it either.
+const disabledLinkProps = (isDisabled: boolean) =>
+    isDisabled
+        ? {
+              href: undefined,
+              target: undefined,
+              rel: undefined,
+              role: 'link',
+              'aria-disabled': true,
+              c: semanticColor('text.disabled'),
+              underline: 'never' as const,
+              style: { cursor: 'not-allowed' },
+          }
+        : {}
+
+export function EmptyState({
+    audience,
+    isVisible,
+    isLinkDisabled = false,
+}: {
+    audience: Audience
+    isVisible: boolean
+    isLinkDisabled?: boolean
+}) {
     if (!isVisible) return null
     const copy = EMPTY_COPY[audience]
 
@@ -45,6 +70,7 @@ export function EmptyState({ audience, isVisible }: { audience: Audience; isVisi
                 target="_blank"
                 rel="noopener noreferrer"
                 icon={<ArrowSquareOutIcon size={16} weight="bold" />}
+                {...disabledLinkProps(isLinkDisabled)}
             >
                 {copy.linkLabel}
             </LinkWithIcon>
