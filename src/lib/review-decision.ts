@@ -35,6 +35,10 @@ export const DECISION_NOTICES = {
     failed: { category: 'error', title: 'Decision could not be submitted', message: 'Your work is saved. Try again.' },
 } as const
 
+// Carried by the kick-out notice and the live peer-decision toast, so a submit that lost the race
+// and also receives the winner's event is told once (as OUTPUTS_DECIDED_NOTIFICATION_ID, OTTER-726).
+export const REVIEW_DECIDED_NOTIFICATION_ID = 'review-decision-closed'
+
 // A code decision can be written without a code-review comment, so the feedback view synthesizes
 // it from the job's CODE-* status rather than blanking out.
 export const CODE_DECISION_TO_REVIEW_DECISION: Record<CodeDecisionStatus, ReviewDecision> = {

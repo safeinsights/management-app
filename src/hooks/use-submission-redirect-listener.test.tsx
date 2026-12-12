@@ -17,6 +17,7 @@ import {
 } from '@/tests/unit.helpers'
 import { YjsWebsocketProvider, __resetSharedYjsWebsocketForTests } from '@/lib/realtime/yjs-websocket-context'
 import { OUTPUTS_DECIDED_NOTICE } from '@/lib/outputs-review'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { StudyEventsProvider, useStudyEvents } from './use-study-events'
 import { useSubmissionRedirectListener, type SubmissionEventType } from './use-submission-redirect-listener'
 
@@ -92,6 +93,7 @@ describe('useSubmissionRedirectListener', () => {
         expect(lastToast().message).toBe(
             'Bob has proceeded to submit a decision on this study proposal. No further edits are allowed at this point.',
         )
+        expect(lastToast().id).toBe(REVIEW_DECIDED_NOTIFICATION_ID)
         expect(memoryRouter.asPath).toBe(`/${ORG_SLUG}/study/${studyId}/review`)
     })
 
@@ -102,6 +104,7 @@ describe('useSubmissionRedirectListener', () => {
         expect(lastToast().message).toBe(
             'Carol has proceeded to submit a decision on this output. No further edits are allowed at this point.',
         )
+        expect(lastToast().id).toBe(REVIEW_DECIDED_NOTIFICATION_ID)
         // Not bare /review, which resolves an approved study forward to the outputs step.
         expect(memoryRouter.asPath).toBe(`/${ORG_SLUG}/study/${studyId}/review/code`)
     })

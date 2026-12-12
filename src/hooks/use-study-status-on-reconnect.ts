@@ -4,6 +4,7 @@ import { createContext, createElement, useCallback, useContext, useEffect, useRe
 import { usePathname, useRouter } from 'next/navigation'
 
 import { pushDecided } from '@/lib/navigation'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { Routes } from '@/lib/routes'
 import { ActionFailure, isActionError } from '@/lib/errors'
 import { reportError } from '@/components/errors'
@@ -31,6 +32,7 @@ const PROPOSAL_SUBMITTED_NOTICE: KickOutNotice = {
 }
 
 const REVIEW_DECIDED_NOTICE: KickOutNotice = {
+    id: REVIEW_DECIDED_NOTIFICATION_ID,
     title: 'Decision submitted',
     message: 'A decision has already been submitted for this review. No further edits are allowed at this point.',
 }
