@@ -482,6 +482,58 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         await advanceTimers(30_000)
         expect(showMock).toHaveBeenCalledTimes(1)
     })
+
+    // The code review kick-out lands on the URL the tab already shows, so the refresh keeps this
+    // provider mounted while the screen closes and the next round reopens it.
+    it('checks again after a kick-out once the screen reopens for the next round', async () => {
+        const { studyId } = await insertStudy('PENDING-REVIEW')
+
+        let outcome: boolean | undefined
+        const Trigger = () => {
+            const triggerKickOut = useTriggerStudyKickOut()
+            return (
+                <button
+                    type="button"
+                    data-testid="trigger"
+                    onClick={() => {
+                        void triggerKickOut({ reportFailure: false }).then((closed) => (outcome = closed))
+                    }}
+                >
+                    trigger
+                </button>
+            )
+        }
+        const Screen = ({ enabled }: { enabled: boolean }) => (
+            <InStudy studyId={studyId}>
+                <StudyKickOutProvider
+                    studyId={studyId}
+                    orgSlug="org"
+                    editableStatuses={['DRAFT', 'CHANGE-REQUESTED']}
+                    redirectTarget="studySubmitted"
+                    enabled={enabled}
+                >
+                    <Trigger />
+                </StudyKickOutProvider>
+            </InStudy>
+        )
+
+        const { getByTestId, rerender } = render(<Screen enabled />)
+        await syncChannel(studyId)
+        await waitFor(() => expect(showMock).toHaveBeenCalledTimes(1))
+
+        rerender(<Screen enabled={false} />)
+        await db.updateTable('study').set({ status: 'CHANGE-REQUESTED' }).where('id', '=', studyId).execute()
+        rerender(<Screen enabled />)
+        const callsBefore = getStudyStatusActionMock.mock.calls.length
+
+        act(() => {
+            getByTestId('trigger').click()
+        })
+
+        await waitFor(() => expect(outcome).toBe(false))
+        expect(getStudyStatusActionMock.mock.calls.length).toBeGreaterThan(callsBefore)
+        expect(showMock).toHaveBeenCalledTimes(1)
+    })
 })
 
 // OTTER-726: the transport throws when the tab is offline or posts an action id a new build no

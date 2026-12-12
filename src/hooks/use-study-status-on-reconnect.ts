@@ -104,6 +104,12 @@ export function useStudyStatusOnReconnect({
     const pathname = usePathname()
     const hasRedirectedRef = useRef(false)
 
+    // A kick-out to the URL this tab already shows only refreshes it, so the provider stays mounted.
+    // When the next round reopens the screen, its submits must be checked again.
+    useEffect(() => {
+        if (enabled) hasRedirectedRef.current = false
+    }, [enabled])
+
     // Refs so inline arrays/objects from callers don't re-run the effect on every render.
     const editableStatusesRef = useRef(editableStatuses)
     const isEditableRef = useRef(isEditable)
