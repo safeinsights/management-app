@@ -7,6 +7,7 @@ import {
     type UseQueryResult,
     type UseMutationResult,
     type UseMutateFunction,
+    type QueryClient,
     useQueryClient,
     skipToken,
     keepPreviousData,
@@ -77,6 +78,29 @@ export function useQuery<TApiData>(
 // The keys a write changes. Every query under them is refetched if active, or marked stale.
 export type InvalidatedKeys = readonly (readonly unknown[])[]
 
+// For another tab's write: TanStack reuses a read in flight, or cancels it without stopping its server
+// action, so each in-flight read is joined and its query invalidated once more after it succeeds.
+export function invalidateAfterReads(queryClient: QueryClient, queryKey: readonly unknown[]): Promise<void> {
+    const followUps = queryClient
+        .getQueryCache()
+        .findAll({ queryKey, fetchStatus: 'fetching' })
+        .flatMap((query) => {
+            const read = query.promise
+            if (!read) return []
+            const again = () =>
+                queryClient.invalidateQueries(
+                    { predicate: (candidate) => candidate === query },
+                    { cancelRefetch: false },
+                )
+            // A failed read already leaves the query stale, and a read again right after it fails would report twice.
+            const followUp = read.then(again, () => undefined)
+            return query.isActive() ? [followUp] : []
+        })
+    return Promise.all([queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false }), ...followUps]).then(
+        () => undefined,
+    )
+}
+
 // Invalidates on error too, because a failed write can have committed part of its work. The
 // caller's onSuccess runs after active queries refetch, so it sees fresh data. onError does not
 // wait: a refetch can stall as long as the failure that caused it, and error feedback must not.
@@ -92,7 +116,21 @@ export function useMutation<TApiData, TVariables = void>(
     const { invalidates, awaitInvalidation = true, onSuccess, onError, ...rest } = options
     const invalidate = (variables: TVariables, data: TApiData | undefined) => {
         const keys = invalidates?.(variables, data) ?? []
-        return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+        // Next.js sends server actions one at a time, so a read still in flight was sent after this write and
+        // is joined. A read retrying a failure is not awaited: its retries pause while the tab is hidden.
+        return Promise.all(
+            keys.map((queryKey) => {
+                void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+                return queryClient.refetchQueries(
+                    {
+                        queryKey,
+                        type: 'active',
+                        predicate: ({ state }) => state.fetchStatus === 'idle' || state.fetchFailureCount === 0,
+                    },
+                    { cancelRefetch: false },
+                )
+            }),
+        )
     }
 
     return useTanStackMutation<TApiData, Error, TVariables>({

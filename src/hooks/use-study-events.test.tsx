@@ -22,6 +22,7 @@ import {
     studyEventsChannels,
     vi,
     waitFor,
+    waitForPendingQueries,
     type Mock,
 } from '@/tests/unit.helpers'
 import { queryKeys } from '@/lib/query-keys'
@@ -117,11 +118,12 @@ describe('StudyEventsProvider', () => {
         expect(received).toEqual([{ type: 'study-changed', studyId, jobId, change: 'job-file-activity' }])
     })
 
-    // The file activity refetch runs after a cancel resolves. A later event from another tab takes the
-    // same path, so once its one refetch lands, the event under test has had its chance to fetch too.
+    // Once the settling event's read and any follow-up have landed, the event under test has had
+    // its chance to fetch too.
     const settleFileActivity = async (fetches: { study: number; job: number }) => {
         act(() => emitStudyEvent({ studyId, jobId, change: 'job-file-activity' }))
-        await waitFor(() => expect(fetches).toEqual({ study: 1, job: 2 }))
+        await waitForPendingQueries()
+        expect(fetches).toEqual({ study: 1, job: 2 })
     }
 
     it('leaves its own file activity event alone', async () => {
@@ -159,6 +161,60 @@ describe('StudyEventsProvider', () => {
 
         await waitFor(() => expect(client.getQueryData(queryKeys.jobFileActivity(jobId, 'org'))).toBe('fresh'))
         expect(activityFn).toHaveBeenCalledTimes(2)
+    })
+
+    // The job query's first read waits for the test, so an event can land while it is in flight.
+    const mountWithHeldActivity = async () => {
+        let releaseFirst: (value: string) => void = () => {}
+        const activityFn = vi
+            .fn<() => Promise<string>>()
+            .mockImplementationOnce(() => new Promise((resolve) => (releaseFirst = resolve)))
+            .mockResolvedValue('fresh')
+        const mounted = mount({ activityFn })
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        await waitFor(() => expect(activityFn).toHaveBeenCalledOnce())
+        const activity = () => mounted.client.getQueryData(queryKeys.jobFileActivity(jobId, 'org'))
+        return { ...mounted, activity, release: () => act(() => releaseFirst('stale')) }
+    }
+
+    it('reads a job query again when a status event arrives during its first load', async () => {
+        const { activity, release } = await mountWithHeldActivity()
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-status' }))
+        release()
+
+        await waitFor(() => expect(activity()).toBe('fresh'))
+        expect(routerRefresh()).toHaveBeenCalledOnce()
+    })
+
+    it('reads a job query again when a resync arrives during its first load', async () => {
+        const { activity, release } = await mountWithHeldActivity()
+
+        act(() => emitStudyEvent({ studyId, change: 'resync' }))
+        release()
+
+        await waitFor(() => expect(activity()).toBe('fresh'))
+    })
+
+    it('does not reject a download that joined a refetch when a status event arrives', async () => {
+        let releaseRefetch: (value: string) => void = () => {}
+        const activityFn = vi
+            .fn<() => Promise<string>>()
+            .mockResolvedValueOnce('first')
+            .mockImplementationOnce(() => new Promise((resolve) => (releaseRefetch = resolve)))
+            .mockResolvedValue('fresh')
+        const { client } = mount({ activityFn })
+        const queryKey = queryKeys.jobFileActivity(jobId, 'org')
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        await waitFor(() => expect(client.getQueryData(queryKey)).toBe('first'))
+        act(() => void client.refetchQueries({ queryKey }))
+        await waitFor(() => expect(activityFn).toHaveBeenCalledTimes(2))
+        const download = client.fetchQuery({ queryKey, queryFn: activityFn, staleTime: 0 })
+
+        act(() => emitStudyEvent({ studyId, jobId, change: 'job-status' }))
+        act(() => releaseRefetch('second'))
+
+        await expect(download).resolves.toBe('second')
     })
 
     it('keeps one tab id across renders', async () => {
