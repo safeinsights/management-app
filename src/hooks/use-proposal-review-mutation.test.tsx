@@ -10,6 +10,7 @@ import {
     describe,
     expect,
     insertTestStudyJobData,
+    insertTestStudyOnly,
     it,
     mockSessionWithTestData,
     renderHook,
@@ -24,7 +25,7 @@ import { Routes } from '@/lib/routes'
 import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
 import { useStudyEvents } from '@/hooks/use-study-events'
-import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
+import { STATUS_CHECK_FAILURE_TITLE, StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
@@ -354,6 +355,32 @@ describe('useProposalReviewMutation', () => {
             }),
         )
         expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+        expect(memoryRouter.asPath).toBe('/start')
+    })
+
+    it('a failed status check after a failed proposal submit shows one generic failure and stays', async () => {
+        const { org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
+        // Another org's study, so both the submit and the status check are refused.
+        const { study } = await insertTestStudyOnly()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+        })
+        await waitForPendingMutations()
+
+        const failureToasts = (notifications.show as Mock).mock.calls.filter(
+            ([arg]) => (arg as { title?: string }).title === 'Decision could not be submitted',
+        )
+        expect(failureToasts).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: STATUS_CHECK_FAILURE_TITLE }),
+        )
         expect(memoryRouter.asPath).toBe('/start')
     })
 })
