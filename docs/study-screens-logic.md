@@ -566,8 +566,8 @@ writer still sets the `app.job_writer` flag around its inserts, so the triggers 
 deploy window before `1793904779051` runs. Readers stay set-based, as described above.
 
 **Actors.** `researcher` and `reviewer` (actions), `enclave` (`/api/job/[jobId]` and its results
-route), `service` (the scanner and containerizer webhooks), `system` (the job opened by the app and
-`SIMULATE_CODE_BUILD`), and `qa` (the QA API, seeds, scripts and fixtures).
+route), `service` (the `semgrep-scan` job and the scanner and containerizer webhooks), `system` (the
+job opened by the app and `SIMULATE_CODE_BUILD`), and `qa` (the QA API, seeds, scripts and fixtures).
 
 **Effects.** A `move` row changes the job's current status. A `log` row is kept as history and leaves
 the status where it was, so a late or out-of-order report never moves a job backward. The effect

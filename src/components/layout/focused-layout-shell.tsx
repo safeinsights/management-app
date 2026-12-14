@@ -1,7 +1,6 @@
 'use client'
 
-import type { Route } from 'next'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { ReactNode } from 'react'
 import { Routes } from '@/lib/routes'
 import { ActivityContext } from '../activity-context'
@@ -13,15 +12,10 @@ type Props = {
 
 export function FocusedLayoutShell({ children }: Props) {
     const pathname = usePathname()
-    const router = useRouter()
     const isSignInFlow = pathname.startsWith(Routes.accountSignin) || pathname.startsWith(Routes.accountResetPassword)
 
     return (
-        <FocusedLayoutShellView
-            isSignInFlow={isSignInFlow}
-            onHeaderClick={() => router.push(`${Routes.accountSignin}?restart=true` as Route)}
-            activityContext={<ActivityContext />}
-        >
+        <FocusedLayoutShellView isSignInFlow={isSignInFlow} activityContext={<ActivityContext />}>
             {children}
         </FocusedLayoutShellView>
     )

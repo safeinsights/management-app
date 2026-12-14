@@ -1,4 +1,5 @@
 import {
+    act,
     actionResult,
     describe,
     expect,
@@ -18,6 +19,7 @@ import {
     waitFor,
     waitForPendingMutations,
     within,
+    nodeText,
 } from '@/tests/unit.helpers'
 import { previousKeyPair, seedEncryptedArtifact } from '@/tests/artifact.helpers'
 import { notFound, useParams } from 'next/navigation'
@@ -46,6 +48,7 @@ const SHARE_SENTENCE =
     'Output files are encrypted. Enter your security key to access outputs from this and previous code runs.'
 const VIEWED_SENTENCE = 'The outputs are encrypted. Enter your security key to view them again.'
 const NO_OUTPUTS_TEXT = 'No output files were shared for this code run.'
+const EMPTY_KEY_ERROR = 'Enter your security key to decrypt the outputs.'
 
 const formatDate = (date: Date) => dayjs(date).format('MMM DD, YYYY')
 
@@ -297,7 +300,7 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const alert = screen.getByTestId('status-alert')
         expect(alert).toHaveAttribute('data-variant', locked.variant)
         expect(alert).toHaveTextContent(locked.title)
-        expect(alert).toHaveTextContent(locked.body as string)
+        expect(alert).toHaveTextContent(nodeText(locked.body))
     })
 
     it('marks the outputs reviewed only once they are decrypted, never for an errored run', async () => {
@@ -333,7 +336,7 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const alert = screen.getByTestId('status-alert')
         expect(alert).toHaveAttribute('data-variant', unlocked.variant)
         expect(alert).toHaveTextContent(unlocked.title)
-        expect(alert).toHaveTextContent(unlocked.body as string)
+        expect(alert).toHaveTextContent(nodeText(unlocked.body))
         expect(alert).toHaveTextContent(dayjs(DECIDED_AT).format('MMM DD, YYYY'))
         expect(alert).not.toHaveTextContent(locked.title)
         expect(alert).not.toHaveTextContent(sibling.unlocked.title)
@@ -398,6 +401,29 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         expect(screen.queryByText(other)).toBeNull()
     })
 
+    it('flags a blank key on blur until the outputs are reviewed, like the key sentence', async () => {
+        const { org, study, raw, job } = await setupShared(variant)
+        const blurBlankKey = async () => {
+            const keyInput = await screen.findByRole('textbox', { name: 'Security key' })
+            act(() => {
+                keyInput.focus()
+                keyInput.blur()
+            })
+        }
+        const { unmount } = await renderScreen(variant, study, raw, org.slug)
+
+        await blurBlankKey()
+        expect(await screen.findByText(EMPTY_KEY_ERROR)).toBeInTheDocument()
+        unmount()
+
+        await insertTestJobStatus(job.id, 'RESULTS-VIEWED', { at: VIEWED_AT })
+        await renderScreen(variant, study, await requireRawState(study.id), org.slug)
+
+        await blurBlankKey()
+        const isStillRequired = variant.keySentenceOnceViewed === SHARE_SENTENCE
+        expect(screen.queryByText(EMPTY_KEY_ERROR) !== null).toBe(isStillRequired)
+    })
+
     it('shows the required key field and View files instead of the sign-up copy', async () => {
         const { org, study, raw } = await setupShared(variant)
         await renderScreen(variant, study, raw, org.slug)
@@ -405,7 +431,7 @@ describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
         const keyArea = within(card()).getByTestId('security-key-form')
         expect(await within(keyArea).findByRole('button', { name: 'View files' })).toBeInTheDocument()
         expect(within(keyArea).getByText('Output files')).toBeInTheDocument()
-        expect(within(keyArea).getByText(/^Security key/)).toContainElement(within(keyArea).getByLabelText('required'))
+        expect(within(keyArea).getByText(/^Security key/)).toContainElement(within(keyArea).getByText('required'))
         expect(within(keyArea).getByText('Lost your key?')).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: 'View' })).toBeNull()
         expect(screen.queryByText(/issued to you during sign-up/)).toBeNull()

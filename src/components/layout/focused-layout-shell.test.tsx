@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import { FocusedLayoutShell } from './focused-layout-shell'
 import { screen } from '@testing-library/react'
-import { mockClerkSession, renderWithProviders } from '@/tests/unit.helpers'
+import { mockClerkSession, mockPathname, renderWithProviders } from '@/tests/unit.helpers'
 import { MAIN_CONTENT_ID } from '@/lib/constants'
+import { Routes } from '@/lib/routes'
 
 it('renders without a user', async () => {
     mockClerkSession(null)
@@ -47,4 +48,31 @@ it('renders main as the route-change focus target', () => {
     const main = screen.getByRole('main')
     expect(main).toHaveAttribute('id', MAIN_CONTENT_ID)
     expect(main).toHaveAttribute('tabindex', '-1')
+})
+
+it('makes the header logo a link that restarts sign-in during the sign-in flow', () => {
+    mockClerkSession(null)
+    mockPathname(Routes.accountSignin)
+
+    renderWithProviders(
+        <FocusedLayoutShell>
+            <div>hello world</div>
+        </FocusedLayoutShell>,
+    )
+
+    const link = screen.getByRole('link', { name: 'SafeInsights, restart sign-in' })
+    expect(link).toHaveAttribute('href', `${Routes.accountSignin}?restart=true`)
+})
+
+it('leaves the header logo inert outside the sign-in flow', () => {
+    mockClerkSession(null)
+    mockPathname('/dashboard')
+
+    renderWithProviders(
+        <FocusedLayoutShell>
+            <div>hello world</div>
+        </FocusedLayoutShell>,
+    )
+
+    expect(screen.queryByRole('link', { name: /restart sign-in/ })).toBeNull()
 })

@@ -2,7 +2,7 @@
 
 import { type FC } from 'react'
 import { legalDocumentTypeLabels } from '@/schema/legal-document'
-import { Badge, HoverCard, Text } from '@mantine/core'
+import { Badge, HoverCard, Text, UnstyledButton } from '@mantine/core'
 import { semanticColor } from '@/theme/tokens'
 
 const LABEL = 'Test study'
@@ -14,9 +14,11 @@ export const TestStudyLabel: FC<{ isVisible: boolean }> = ({ isVisible }) => {
     return (
         <HoverCard width={280} withArrow shadow="md" position="bottom-start">
             <HoverCard.Target>
-                <Badge variant="outline" color="grey" fz="var(--si-font-size-10)">
-                    {LABEL}
-                </Badge>
+                <UnstyledButton display="inline-flex">
+                    <Badge component="span" variant="outline" color="grey" fz="var(--si-font-size-10)">
+                        {LABEL}
+                    </Badge>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">{TEST_STUDY_NOTE}</Text>

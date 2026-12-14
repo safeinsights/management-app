@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Route } from 'next'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+    act,
     fireEvent,
     insertTestStudyJobData,
     mockSessionWithTestData,
@@ -82,7 +83,7 @@ describe('SharedOutputsPanel', () => {
     let job: { id: string }
     let studyId: string
 
-    const renderPanel = (banner = BANNER) =>
+    const renderPanel = (banner = BANNER, isKeyRequired = true) =>
         renderWithProviders(
             <SharedOutputsPanel
                 studyId={studyId}
@@ -90,6 +91,7 @@ describe('SharedOutputsPanel', () => {
                 banner={banner}
                 job={job}
                 keyDescription={KEY_DESCRIPTION}
+                isKeyRequired={isKeyRequired}
                 feedbackSection={<FeedbackProbe />}
                 nav={NAV}
                 priorRuns={[]}
@@ -158,6 +160,7 @@ describe('SharedOutputsPanel', () => {
                     banner={BANNER}
                     job={job}
                     keyDescription={KEY_DESCRIPTION}
+                    isKeyRequired
                     feedbackSection={<FeedbackProbe />}
                     nav={NAV}
                     priorRuns={[]}
@@ -174,7 +177,7 @@ describe('SharedOutputsPanel', () => {
             expect(within(card()).getByRole('heading', { name: 'Code run Aug 05, 2026' })).toBeInTheDocument()
             const keyFields = within(card()).getByTestId('security-key-form')
             expect(within(keyFields).getByText(/^Security key/)).toContainElement(
-                within(keyFields).getByLabelText('required'),
+                within(keyFields).getByText('required'),
             )
             expect(within(keyFields).getByText(KEY_DESCRIPTION)).toBeInTheDocument()
             expect(screen.queryByText(/issued to you during sign-up/)).toBeNull()
@@ -191,6 +194,34 @@ describe('SharedOutputsPanel', () => {
                 await screen.findByText('Invalid key. Check that you copied the full key and enter it again.'),
             ).toBeInTheDocument()
             expect(screen.getByTestId('feedback-probe')).toBeInTheDocument()
+        })
+
+        it('shows the empty-key error when the key field is left blank, and clears it on input', async () => {
+            const { container } = renderPanel()
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
+            expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
+
+            fireEvent.change(view.getByRole('textbox'), { target: { value: 'k' } })
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
+        })
+
+        it('leaves a blank key unflagged on blur when the key is not required', async () => {
+            const { container } = renderPanel(BANNER, false)
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
+
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
         })
 
         // The outputs are encrypted to the enclave, so the researcher's key opens them only through

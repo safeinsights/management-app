@@ -2,6 +2,7 @@
 
 import { Stack, Text } from '@mantine/core'
 import { FC } from 'react'
+import { RequiredIndicator } from '@/components/required-indicator'
 import { CodeRunSectionTitle } from '@/components/study/code-run-card'
 import { SecurityKeyFields } from '@/components/study/security-key-fields'
 import type { JobFileInfo } from '@/lib/types'
@@ -13,18 +14,24 @@ interface CodeRunKeyFieldsProps {
     description: string
     onDecrypted: (files: JobFileInfo[]) => void
     onKeyAccepted?: (privateKey: string) => void
+    validateOnBlur?: boolean
 }
 
 // The Output files section of the latest run's card, before its outputs are decrypted.
-export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({ job, type, description, onDecrypted, onKeyAccepted }) => (
+export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({
+    job,
+    type,
+    description,
+    onDecrypted,
+    onKeyAccepted,
+    validateOnBlur,
+}) => (
     <Stack gap="lg" data-testid="security-key-form">
         <CodeRunSectionTitle>Output files</CodeRunSectionTitle>
         <Stack gap="xs">
             <Text fz="md" fw={fontWeight.bold} c={semanticColor('text.primary')}>
-                Security key{' '}
-                <Text component="span" c={semanticColor('error.text')} inherit aria-label="required">
-                    *
-                </Text>
+                Security key
+                <RequiredIndicator />
             </Text>
             <Text fz="md" c={semanticColor('text.primary')}>
                 {description}
@@ -37,6 +44,7 @@ export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({ job, type, descrip
             buttonLabel="View files"
             onDecrypted={onDecrypted}
             onKeyAccepted={onKeyAccepted}
+            validateOnBlur={validateOnBlur}
         />
     </Stack>
 )

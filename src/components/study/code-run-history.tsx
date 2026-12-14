@@ -828,7 +828,7 @@ export const CodeRunHistory: FC<CodeRunHistoryProps> = ({
     if (runs.length === 0) return null
 
     return (
-        <Paper withBorder p="lg" bg={semanticColor('surface.page')} data-testid="code-run-history">
+        <Paper withBorder p="lg" bg={semanticColor('surface.sunken')} data-testid="code-run-history">
             <Group justify="space-between" wrap="nowrap">
                 <Title
                     ref={titleRef}

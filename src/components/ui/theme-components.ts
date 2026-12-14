@@ -6,7 +6,7 @@ import { semanticColor } from '@/theme/tokens'
 // on a stale palette — and are mapped by ROLE through the semantic tokens instead.
 
 /** Button sizes — Figma 4216:2. Height/padding/font-size per size, radius xs on every variant. */
-const BUTTON_SIZES = {
+export const BUTTON_SIZES = {
     xs: { height: 30, padding: 14, fontSize: 12 },
     sm: { height: 36, padding: 18, fontSize: 14 },
     md: { height: 42, padding: 22, fontSize: 16 },

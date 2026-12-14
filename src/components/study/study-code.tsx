@@ -16,7 +16,7 @@ import { ProposalStepHeader, SUBMIT_CODE_STEP } from './proposal-step-header'
 import { SubmitCodeFaq } from './submit-code-faq'
 import { YourFilesSection } from './your-files-section'
 import { fontWeight } from '@/theme/tokens'
-import { CODE_MODAL_PLACEMENT, submitCodeModalCopy } from '@/app/[orgSlug]/study/[studyId]/proposal/copy'
+import { submitCodeModalCopy } from '@/app/[orgSlug]/study/[studyId]/proposal/copy'
 
 interface StudyCodeProps {
     studyId: string
@@ -40,7 +40,7 @@ const SubmitCodeIntro: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) =
         Develop and test your code in the SafeInsights IDE (Integrated Development Environment) with preloaded example
         data from {dataPartnerName}. The IDE opens in a new tab, and any files you create will appear here
         automatically. When you are ready,{' '}
-        <Text span fw={fontWeight.bold}>
+        <Text span fw={fontWeight.semibold}>
             return here, select your main file, and submit your code for review
         </Text>
         .
@@ -210,7 +210,6 @@ export const StudyCode = ({
                 onConfirm={handleConfirmSubmit}
                 isSubmitting={ide.isDirectSubmitting}
                 {...submitCodeModalCopy(dataPartnerName)}
-                {...CODE_MODAL_PLACEMENT}
             />
         </>
     )

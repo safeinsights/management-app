@@ -328,6 +328,7 @@ export interface StudyJobFile {
     id: Generated<string>
     name: string
     path: string
+    semgrepRulesetVersion: string | null
     sourceId: string | null
     studyJobId: string
 }

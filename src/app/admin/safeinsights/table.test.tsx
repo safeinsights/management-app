@@ -54,4 +54,21 @@ describe('OrgsAdminTable', () => {
         })
         expect(screen.getByText(org.name)).toBeInTheDocument()
     })
+
+    it('names the close button of the add and edit organization modals', async () => {
+        const org = await insertTestOrg({ slug: faker.string.alpha(10), name: `Org ${faker.string.alpha(8)}` })
+        await mockSessionWithTestData({ isSiAdmin: true })
+
+        renderWithProviders(<OrgsAdminTable />)
+        await screen.findByText(org.name)
+
+        await userEvent.click(screen.getByRole('button', { name: 'Add new organization' }))
+        const addModal = await screen.findByRole('dialog', { name: 'Add organization' })
+        await userEvent.click(within(addModal).getByRole('button', { name: 'Close' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+        await userEvent.click(screen.getByRole('button', { name: `Edit ${org.name}` }))
+        const editModal = await screen.findByRole('dialog', { name: `Edit ${org.name}` })
+        expect(within(editModal).getByRole('button', { name: 'Close' })).toBeInTheDocument()
+    })
 })

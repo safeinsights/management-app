@@ -14,6 +14,7 @@ import { Doc } from 'yjs'
 import type { Provider } from '@lexical/yjs'
 
 import { parseAuthFailureReason, type AuthFailureCode } from '@/lib/realtime/auth-failure'
+import { INFRA_RETRY_DELAY_MS, resendHandshake } from '@/lib/realtime/resend-handshake'
 import { useConnectionPhase } from '@/lib/realtime/yjs-websocket-context'
 import { useProviderSaveStatus } from '@/lib/realtime/use-provider-save-status'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
@@ -115,6 +116,7 @@ function useCollaborationProvider(
     providerRef: React.MutableRefObject<HocuspocusProvider | null>,
     getToken: () => Promise<string | null>,
     onAuthError: (reason: string) => void,
+    onAuthOk: () => void,
     onProviderReady?: (provider: HocuspocusProvider | null) => void,
 ) {
     return useCallback(
@@ -132,6 +134,7 @@ function useCollaborationProvider(
                 autoConnect: false,
                 token: async () => (await getToken()) ?? '',
                 onAuthenticationFailed: ({ reason }: { reason: string }) => onAuthError(reason),
+                onAuthenticated: () => onAuthOk(),
             } as ConstructorParameters<typeof HocuspocusProvider>[0])
 
             // With a shared websocketProvider the constructor leaves manageSocket=false, so
@@ -143,7 +146,7 @@ function useCollaborationProvider(
 
             return provider as unknown as Provider
         },
-        [websocketProvider, providerRef, getToken, onAuthError, onProviderReady],
+        [websocketProvider, providerRef, getToken, onAuthError, onAuthOk, onProviderReady],
     )
 }
 
@@ -213,9 +216,6 @@ const TERMINAL_AUTH_CODES = new Set<AuthFailureCode>([
     'UNKNOWN',
 ])
 
-// Gives the editor service time to self-heal its DB pool before we retry.
-const INFRA_RETRY_DELAY_MS = 5000
-
 export function CollaborativeEditor({
     id,
     websocketProvider,
@@ -264,14 +264,16 @@ export function CollaborativeEditor({
             // nothing else will retry it.
             if (code === 'INFRA_UNAVAILABLE') {
                 if (infraRetryTimer.current) clearTimeout(infraRetryTimer.current)
-                infraRetryTimer.current = setTimeout(() => {
-                    setAuthFailureCode(null)
-                    providerRef.current?.connect()
-                }, INFRA_RETRY_DELAY_MS)
+                infraRetryTimer.current = setTimeout(
+                    () => void resendHandshake(providerRef.current),
+                    INFRA_RETRY_DELAY_MS,
+                )
             }
         },
         [id, triggerKickOut],
     )
+    // Only the server accepting the handshake ends a failure: the retry itself proves nothing.
+    const onAuthOk = useCallback(() => setAuthFailureCode(null), [])
     const publishProvider = useCallback(
         (provider: HocuspocusProvider | null) => {
             setActiveProvider(provider)
@@ -284,6 +286,7 @@ export function CollaborativeEditor({
         providerRef,
         fetchToken,
         onAuthError,
+        onAuthOk,
         publishProvider,
     )
 

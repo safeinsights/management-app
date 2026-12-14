@@ -70,7 +70,6 @@ const renderWithBackstop = () => {
                 jobId,
                 labName: 'Rice Lab',
                 decryptedFiles: [],
-                tabSessionId: faker.string.uuid(),
             }),
         { wrapper },
     )

@@ -46,7 +46,6 @@ vi.mock('@/server/aws', async () => {
     return {
         ...actual,
         storeS3File: vi.fn(),
-        triggerScanForStudyJob: vi.fn(),
         deleteFolderContents: vi.fn(),
         createSignedUploadUrl: vi.fn().mockResolvedValue('https://mock-s3-url.example.com'),
         signedUrlForFile: vi.fn().mockResolvedValue('https://mock-s3-url.example.com/starter.R'),
@@ -305,11 +304,14 @@ describe('StudyCode component', () => {
             { name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' },
         ])
 
-        expect(notifications.show).toHaveBeenCalledWith(
-            expect.objectContaining({
-                title: 'Code submitted.',
-                'data-toast-kind': 'success',
-            }),
+        // The toast follows the refetch of the study's queries, which the write waits for.
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    title: 'Code submitted.',
+                    'data-toast-kind': 'success',
+                }),
+            ),
         )
     })
 
@@ -334,6 +336,7 @@ describe('StudyCode component', () => {
         await waitFor(async () => {
             expect(await codeSubmittedCount(study.id)).toBe(1)
         })
+        await waitForPendingMutations()
 
         await expectStudyJobRecords(study.id, [{ name: 'analysis.r', fileType: 'MAIN-CODE' }])
     })
@@ -1262,6 +1265,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toEqual(['extra.R', 'main.R'])
             })
+            await waitForPendingMutations()
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'extra.R is uploaded.', 'data-toast-kind': 'success' }),
             )
@@ -1297,6 +1301,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ title: 'extra.R failed to upload.' }),
                 )
             })
+            await waitForPendingMutations()
             // Nothing landed, so the page must not claim otherwise.
             expect(screen.queryByText('All changes saved')).not.toBeInTheDocument()
         })
@@ -1312,6 +1317,7 @@ describe('StudyCode component', () => {
             await waitFor(async () => {
                 expect(await workspaceNames(study.id)).toContain('good.R')
             })
+            await waitForPendingMutations()
             // Each file reports its own outcome, which is what later work keys off.
             expect(notifications.show).toHaveBeenCalledWith(
                 expect.objectContaining({ title: 'bad.R failed to upload.', 'data-toast-kind': 'error' }),
@@ -1332,6 +1338,7 @@ describe('StudyCode component', () => {
                     expect.objectContaining({ 'data-toast-kind': 'success' }),
                 )
             })
+            await waitForPendingMutations()
         })
 
         describe('duplicate file names', () => {
@@ -1352,6 +1359,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toContain('fresh.R')
                 })
+                await waitForPendingMutations()
                 const heading = await screen.findByText('Replace existing file?')
                 expect(heading.closest('[role="dialog"]')).toHaveTextContent('A file named main.R already exists')
             })
@@ -1388,6 +1396,7 @@ describe('StudyCode component', () => {
                         expect.objectContaining({ title: 'main.R is uploaded.' }),
                     )
                 })
+                await waitForPendingMutations()
                 // Same name, new contents: no second file appears.
                 expect(await workspaceNames(study.id)).toEqual(['main.R'])
             })
@@ -1406,6 +1415,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
             })
 
             it('suffixes the arriving file on Keep both, leaving the original alone', async () => {
@@ -1416,6 +1426,7 @@ describe('StudyCode component', () => {
                 await waitFor(async () => {
                     expect(await workspaceNames(study.id)).toEqual(['main (1).R', 'main.R'])
                 })
+                await waitForPendingMutations()
                 expect(notifications.show).toHaveBeenCalledWith(
                     expect.objectContaining({ title: 'main (1).R is uploaded.' }),
                 )
@@ -1612,6 +1623,8 @@ describe('StudyCode component', () => {
             vi.mocked(createUserAndWorkspace).mockClear()
             await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
             await waitFor(() => expect(vi.mocked(createUserAndWorkspace)).toHaveBeenCalled())
+            // The retried launch fails the same way; it has to settle before the test ends.
+            await waitForPendingMutations()
         })
 
         it('keeps the generic text when no reason is available', async () => {
@@ -1724,6 +1737,8 @@ describe('StudyCode component', () => {
                     .execute()
                 expect(rows).toEqual([{ fileName: 'fresh.R', action: 'UPLOADED' }])
             })
+            // The upload stays pending until the file list it changed has refetched.
+            await waitForPendingMutations()
         })
 
         it('records an IDE edit against the file whose pencil was clicked', async () => {
@@ -1750,10 +1765,9 @@ describe('StudyCode component', () => {
 
     describe('template badge (OTTER-693)', () => {
         /**
-         * The workspace file is `Main.R`, not the `main.R` the Data Partner uploaded: the copy
-         * renames the first starter file after the code env's language, and the badge matches that
-         * derived name. `baseline` decides whether it still counts as untouched: the badge keys off
-         * the file's mtime sitting at or before the baseline job, which is how the copy backdates it.
+         * The badge matches the first starter file's uploaded name. `baseline` decides whether it
+         * still counts as untouched: the badge keys off the file's mtime sitting at or before the
+         * baseline job, which is how the copy backdates it.
          */
         const renderWithTemplate = async ({
             baseline,
@@ -1774,12 +1788,12 @@ describe('StudyCode component', () => {
             const root = await createWorkspaceDir('study-code')
             workspaceRoots.push(root)
             await writeWorkspaceFiles(root, study.id, {
-                'Main.R': 'print("starter")',
+                'main.R': 'print("starter")',
                 'mine.R': 'print("mine")',
             })
             // What the pre-load persists, set before render because the page reads it on mount.
             if (isMain) {
-                await db.updateTable('study').set({ mainCodeFileName: 'Main.R' }).where('id', '=', study.id).execute()
+                await db.updateTable('study').set({ mainCodeFileName: 'main.R' }).where('id', '=', study.id).execute()
             }
 
             renderWithProviders(
@@ -1802,7 +1816,7 @@ describe('StudyCode component', () => {
             await renderWithTemplate({ baseline: 'pristine', isMain: true })
 
             await waitFor(() => {
-                expect(screen.getByRole('radio', { name: 'Main.R is the main file' })).toBeInTheDocument()
+                expect(screen.getByRole('radio', { name: 'main.R is the main file' })).toBeInTheDocument()
             })
             expect(screen.getByRole('radio', { name: 'Set mine.R as main file' })).toBeInTheDocument()
         })
@@ -1815,7 +1829,7 @@ describe('StudyCode component', () => {
 
                 await waitFor(() => expect(screen.getByText('Template')).toBeInTheDocument())
                 expect(screen.getAllByText('Template')).toHaveLength(1)
-                const templateRow = screen.getByRole('button', { name: 'View Main.R' }).closest('tr')
+                const templateRow = screen.getByRole('button', { name: 'View main.R' }).closest('tr')
                 expect(templateRow).toHaveTextContent('Template')
             },
         )
@@ -2033,11 +2047,14 @@ describe('StudyCode component', () => {
                 { name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' },
             ])
 
-            expect(notifications.show).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    title: 'Code submitted.',
-                    'data-toast-kind': 'success',
-                }),
+            // The toast follows the refetch of the study's queries, which the write waits for.
+            await waitFor(() =>
+                expect(notifications.show).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        title: 'Code submitted.',
+                        'data-toast-kind': 'success',
+                    }),
+                ),
             )
         })
     })

@@ -218,9 +218,9 @@ test('Reviewer approves submitted code', async ({ browser, studyFeatures }) => {
     })
 })
 
-// Owns the outputs-available surface end to end (OTTER-668 + OTTER-676): decrypt, the
-// validation gate, and sharing the outputs through the confirmation modal. Seeds a
-// JOB-READY job, uploads an encrypted result via the debug script (no runner), then
+// Owns the outputs-available surface end to end (OTTER-668 + OTTER-676): a blank-key click
+// (OTTER-1059), decrypt, the validation gate, and sharing the outputs through the confirmation
+// modal. Seeds a JOB-READY job, uploads an encrypted result via the debug script (no runner), then
 // drives the UI, then ends on the researcher's side: sharing records FILES-APPROVED, which is
 // what surfaces the approved-results message on their study view.
 test('Successful results review', async ({ browser, studyFeatures }) => {
@@ -229,7 +229,9 @@ test('Successful results review', async ({ browser, studyFeatures }) => {
     study.uploadResults(jobId!)
 
     await withRole(browser, 'reviewer', async (page) => {
-        await study.reviewerDecryptsAvailableOutputs(page, studyTitle)
+        await study.reviewerOpensAvailableOutputs(page, studyTitle)
+        await study.reviewerClicksViewFilesWithBlankKey(page)
+        await study.reviewerDecryptsOpenOutputs(page)
         await study.reviewerPreviewsCsvOutput(page)
         await study.reviewerSeesValidationOnBlankSubmit(page)
         await study.reviewerSharesOutputs(page, 'Reviewed the outputs — no sensitive or restricted data present.')
@@ -695,9 +697,10 @@ test('ProposalReviewView for study without code', async ({ browser, studyFeature
 // Required-field blur validation (OTTER-647)
 // ============================================================================
 
-// Owns the blur-validation surface: leaving a required field incomplete must flag it
-// rather than silently disabling submit. Drives Step 1 and Step 2 live because the
-// behavior is the interaction itself and cannot be seeded.
+// Owns the blur-validation surface: an incomplete required field must be flagged rather than
+// silently disabling submit. Step 1 flags its blank title on the click, not on blur (OTTER-964).
+// Drives Step 1 and Step 2 live because the behavior is the interaction itself and cannot be
+// seeded.
 //
 // OTTER-690 reshaped Step 1: Save & continue is never disabled, because clicking it is what
 // surfaces the errors, and the title is validated here rather than on Step 2.
@@ -718,11 +721,13 @@ test('Incomplete required fields are flagged when the researcher moves on', asyn
         await expect(page.getByText('Select a Data Partner before continuing.')).toBeHidden()
         await expect(page.getByText('Enter a study title before continuing.')).toBeHidden()
 
-        // Focusing the title and leaving it empty raises its error on blur.
+        // Focusing the title and leaving it empty does not flag it: the error waits for the click.
         const title = page.getByLabel(/Study title/)
         await title.click()
         await page.getByTestId('org-select').click()
-        await expect(page.getByText('Enter a study title before continuing.')).toBeVisible()
+        // Focus has moved, so the title's blur has run before the hidden check below.
+        await expect(page.getByTestId('org-select')).toBeFocused()
+        await expect(page.getByText('Enter a study title before continuing.')).toBeHidden()
         await page.keyboard.press('Escape')
 
         // Clicking with everything blank flags every visible field at once. Two, not three: the

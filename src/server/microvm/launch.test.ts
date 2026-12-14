@@ -12,7 +12,6 @@ vi.mock('@/server/config', async (importOriginal) => ({
 }))
 vi.stubEnv('IDE_BACKEND', 'microvm')
 vi.mock('@/server/coder/workspaces', () => ({
-    buildWorkspaceEnvironment: async () => [],
     initializeWorkspaceCodeFiles: async () => undefined,
 }))
 vi.mock('@/server/workspace-files', () => ({

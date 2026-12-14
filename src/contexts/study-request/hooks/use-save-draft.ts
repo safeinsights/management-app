@@ -1,9 +1,10 @@
 import { useCallback } from 'react'
 import { reportMutationError } from '@/components/errors'
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation } from '@/common'
 import { actionResult } from '@/lib/utils'
 import { onSaveDraftStudyAction, onUpdateDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import type { StudyProposalFormValues, MutationOptions } from '../study-request-types'
+import { queryKeys } from '@/lib/query-keys'
 
 export interface UseSaveDraftOptions {
     studyId: string | null
@@ -17,8 +18,6 @@ export interface UseSaveDraftReturn {
 }
 
 export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: UseSaveDraftOptions): UseSaveDraftReturn {
-    const queryClient = useQueryClient()
-
     const mutation = useMutation({
         mutationFn: async (formValues: StudyProposalFormValues) => {
             // OTTER-690: Step 1 is the single writer of `study.title` on a DRAFT. The one place it
@@ -59,12 +58,13 @@ export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: Use
 
             return { studyId: result.studyId }
         },
+        invalidates: () => [
+            queryKeys.researcherOrgStudiesAll(),
+            queryKeys.researcherUserStudies(),
+            queryKeys.userOrgs(),
+        ],
         onSuccess({ studyId: newStudyId }) {
             onStudyCreated?.(newStudyId)
-            queryClient.invalidateQueries({ queryKey: ['draft-study', newStudyId] })
-            queryClient.invalidateQueries({ queryKey: ['researcher-studies'] })
-            queryClient.invalidateQueries({ queryKey: ['user-researcher-studies'] })
-            queryClient.invalidateQueries({ queryKey: ['user-orgs'] })
         },
         onError: reportMutationError('Failed to save draft'),
     })

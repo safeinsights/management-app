@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+    act,
     faker,
     fireEvent,
     insertTestStudyJobData,
@@ -66,6 +67,20 @@ describe('DecryptAndViewOutputs', () => {
             screen.getByText('The outputs are encrypted. Enter your security key to view them again.'),
         ).toBeInTheDocument()
         expect(screen.queryByTestId('code-run-outputs')).not.toBeInTheDocument()
+    })
+
+    // The key is optional once the decision is shared, so leaving it blank is not an error.
+    it('shows no error when the key field is left blank', async () => {
+        renderView()
+        await screen.findByRole('button', { name: 'View files' })
+        const keyInput = within(screen.getByTestId('security-key-form')).getByRole('textbox')
+
+        act(() => {
+            keyInput.focus()
+            keyInput.blur()
+        })
+
+        expect(screen.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
     })
 
     it('puts the latest run feedback inside the code run card, below the output files', async () => {

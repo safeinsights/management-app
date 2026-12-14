@@ -15,7 +15,7 @@ import { getS3Client } from '@/server/aws'
 import { APP_BASE_URL, env } from '@/server/config'
 import { fetchCodeEnvForStudyId } from '@/server/db/queries'
 import { currentDb } from '@/server/request-context'
-import { buildWorkspaceEnvironment, initializeWorkspaceCodeFiles } from '@/server/coder/workspaces'
+import { initializeWorkspaceCodeFiles } from '@/server/coder/workspaces'
 import type { WorkspaceLaunchStatus } from '@/server/coder/types'
 import { listStudyFiles, studyFileStore } from '@/server/workspace-files'
 import logger from '@/lib/logger'
@@ -104,13 +104,15 @@ async function sampleDataEnvironment(config: MicrovmConfig): Promise<Record<stri
     return Object.fromEntries(entries.flat())
 }
 
+async function codeEnvEnvironment(studyId: string): Promise<Record<string, string>> {
+    const codeEnv = await fetchCodeEnvForStudyId(studyId, currentDb())
+    return Object.fromEntries((codeEnv.settings?.environment ?? []).map(({ name, value }) => [name, value]))
+}
+
 /** Every variable a study's code gets: the code environment's own, and the sample-data credentials. */
 export async function studyEnvironment(config: MicrovmConfig, studyId: string): Promise<Record<string, string>> {
-    const [own, sampleData] = await Promise.all([
-        buildWorkspaceEnvironment(await fetchCodeEnvForStudyId(studyId, currentDb())),
-        sampleDataEnvironment(config),
-    ])
-    return { ...Object.fromEntries(own.map(({ name, value }) => [name, value])), ...sampleData }
+    const [own, sampleData] = await Promise.all([codeEnvEnvironment(studyId), sampleDataEnvironment(config)])
+    return { ...own, ...sampleData }
 }
 
 async function studyPayload(studyId: string) {
@@ -122,8 +124,7 @@ async function studyPayload(studyId: string) {
             mtime: Math.floor(file.mtime.getTime() / 1000),
         })),
     )
-    const environment = await buildWorkspaceEnvironment(await fetchCodeEnvForStudyId(studyId, currentDb()))
-    return { files, env: Object.fromEntries(environment.map(({ name, value }) => [name, value])) }
+    return { files, env: await codeEnvEnvironment(studyId) }
 }
 
 // Secrets stay out of the run hook payload, which Lambda logs and keeps with the MicroVM.
