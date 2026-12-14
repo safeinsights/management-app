@@ -8,7 +8,13 @@ import {
     RunMicrovmCommand,
     type MicrovmState,
 } from '@aws-sdk/client-lambda-microvms'
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3ServiceException } from '@aws-sdk/client-s3'
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    NoSuchKey,
+    PutObjectCommand,
+    S3ServiceException,
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import type { DBExecutor } from '@/database'
 import type { CommandLines } from '@/database/types-manual'
@@ -70,10 +76,15 @@ const lostRace = (e: unknown) => e instanceof S3ServiceException && [409, 412].i
 /**
  * Claims the right to start the study's runner, replacing `current` (null when there is no record).
  * A conditional write, so of two requests that both found no usable runner only one starts a VM.
+ * Returns the claim, with its etag, or null when another request claimed first.
  */
-async function claimRunner(bucket: string, studyId: string, current: StoredRecord | null): Promise<boolean> {
+async function claimRunner(
+    bucket: string,
+    studyId: string,
+    current: StoredRecord | null,
+): Promise<{ etag?: string } | null> {
     try {
-        await getS3Client().send(
+        const put = await getS3Client().send(
             new PutObjectCommand({
                 Bucket: bucket,
                 Key: recordKey(studyId),
@@ -81,9 +92,9 @@ async function claimRunner(bucket: string, studyId: string, current: StoredRecor
                 ...(current ? { IfMatch: current.etag } : { IfNoneMatch: '*' }),
             }),
         )
-        return true
+        return { etag: put.ETag }
     } catch (e) {
-        if (lostRace(e)) return false
+        if (lostRace(e)) return null
         throw e
     }
 }
@@ -187,14 +198,29 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
     if (stored && isRunner(stored.body) && vm && REUSABLE.includes(vm.state)) {
         record = stored.body
     } else {
-        if (!(await claimRunner(config.workspacesBucket, studyId, stored))) {
+        const claim = await claimRunner(config.workspacesBucket, studyId, stored)
+        if (!claim) {
             // Another request claimed it first; its runner is the study's.
             const winner = await readRecord(config.workspacesBucket, studyId)
             if (!winner || !isRunner(winner.body)) return starting
             record = winner.body
             vm = await waitUntilStarted(record.microvmId)
         } else {
-            record = await startRunner(config, studyId, image)
+            try {
+                record = await startRunner(config, studyId, image)
+            } catch (e) {
+                // Released so the next request retries now instead of reporting "starting" until the claim expires.
+                await getS3Client()
+                    .send(
+                        new DeleteObjectCommand({
+                            Bucket: config.workspacesBucket,
+                            Key: recordKey(studyId),
+                            IfMatch: claim.etag,
+                        }),
+                    )
+                    .catch((release) => logger.warn(`[runner study=${studyId}] could not release claim`, release))
+                throw e
+            }
             vm = await waitUntilStarted(record.microvmId)
         }
     }

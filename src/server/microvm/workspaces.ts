@@ -1,5 +1,4 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { gzipSync } from 'node:zlib'
 import {
     AccessDeniedException,
     GetMicrovmCommand,
@@ -8,7 +7,13 @@ import {
     RunMicrovmCommand,
     type MicrovmState,
 } from '@aws-sdk/client-lambda-microvms'
-import { GetObjectCommand, NoSuchKey, PutObjectCommand } from '@aws-sdk/client-s3'
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    NoSuchKey,
+    PutObjectCommand,
+    S3ServiceException,
+} from '@aws-sdk/client-s3'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { getS3Client } from '@/server/aws'
@@ -24,7 +29,6 @@ import { getMicrovmConfig, type MicrovmConfig } from './config'
 // terminated; its files are already in S3 by then.
 const MAX_DURATION_SECONDS = 8 * 60 * 60
 const MAX_IDLE_SECONDS = 15 * 60
-const RUN_HOOK_PAYLOAD_LIMIT = 4096
 // Long enough to cover a restore from snapshot, short of the Lambda's 30 s timeout.
 export const READY_WAIT_MS = 15_000
 const READY_POLL_MS = 200
@@ -34,7 +38,14 @@ const LAUNCH_TOKEN_SECONDS = 60
 const LIVE_STATES: MicrovmState[] = ['PENDING', 'RUNNING', 'SUSPENDING', 'SUSPENDED']
 
 type MicrovmRecord = { microvmId: string; syncTokenHash: string }
+// Written before a MicroVM starts, so a second launch for the study sees one is on its way.
+type LaunchClaim = { claimedAt: number }
+type StoredRecord = { body: MicrovmRecord | LaunchClaim; etag: string }
 
+// Longer than a launch takes: a claim older than this belongs to a request that died.
+export const CLAIM_TTL_MS = 2 * 60_000
+
+const isLaunched = (body: MicrovmRecord | LaunchClaim): body is MicrovmRecord => 'microvmId' in body
 const recordKey = (studyId: string) => `studies/${studyId}/microvm.json`
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const managedConnector = (name: string) =>
@@ -49,12 +60,46 @@ async function requireConfig(): Promise<MicrovmConfig> {
     return config
 }
 
-async function readRecord(bucket: string, studyId: string): Promise<MicrovmRecord | null> {
+async function readStored(bucket: string, studyId: string): Promise<StoredRecord | null> {
     try {
         const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: recordKey(studyId) }))
-        return JSON.parse(await object.Body!.transformToString())
+        return { body: JSON.parse(await object.Body!.transformToString()), etag: object.ETag! }
     } catch (e) {
         if (e instanceof NoSuchKey) return null
+        throw e
+    }
+}
+
+/** The study's launched MicroVM, or null while there is none or one is still being claimed. */
+async function readRecord(bucket: string, studyId: string): Promise<MicrovmRecord | null> {
+    const stored = await readStored(bucket, studyId)
+    return stored && isLaunched(stored.body) ? stored.body : null
+}
+
+const lostRace = (e: unknown) => e instanceof S3ServiceException && [409, 412].includes(e.$metadata.httpStatusCode ?? 0)
+
+/**
+ * Claims the right to launch the study's MicroVM, replacing `current` (null when there is no record).
+ * A conditional write, so of two requests that both found no live MicroVM only one launches. Returns
+ * the claim, with its etag, or null when another request claimed first.
+ */
+async function claimLaunch(
+    bucket: string,
+    studyId: string,
+    current: StoredRecord | null,
+): Promise<{ etag?: string } | null> {
+    try {
+        const put = await getS3Client().send(
+            new PutObjectCommand({
+                Bucket: bucket,
+                Key: recordKey(studyId),
+                Body: JSON.stringify({ claimedAt: Date.now() } satisfies LaunchClaim),
+                ...(current ? { IfMatch: current.etag } : { IfNoneMatch: '*' }),
+            }),
+        )
+        return { etag: put.ETag }
+    } catch (e) {
+        if (lostRace(e)) return null
         throw e
     }
 }
@@ -118,13 +163,18 @@ export async function studyEnvironment(config: MicrovmConfig, studyId: string): 
 export async function studyPayload(studyId: string) {
     const store = await studyFileStore()
     const files = await Promise.all(
-        (await store.list(studyId)).map(async (file) => ({
-            path: file.name,
-            content: ((await store.read(studyId, file.name)) ?? Buffer.alloc(0)).toString('base64'),
-            mtime: Math.floor(file.mtime.getTime() / 1000),
-        })),
+        (await store.list(studyId)).map(async (file) => {
+            const content = await store.read(studyId, file.name)
+            // Gone since the listing: deleted while the launch ran, so it must not come back.
+            if (!content) return null
+            return {
+                path: file.name,
+                content: content.toString('base64'),
+                mtime: Math.floor(file.mtime.getTime() / 1000),
+            }
+        }),
     )
-    return { files }
+    return { files: files.filter((file) => file !== null) }
 }
 
 // The environment and the secrets stay out of the run hook payload, which Lambda logs and keeps with
@@ -146,11 +196,10 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
         new GetObjectCommand({ Bucket: config.workspacesBucket, Key: configKey }),
         { expiresIn: 300 },
     )
-    // The study rides in the payload when it fits, so the MicroVM's /run hook needs no network call.
-    const inline = JSON.stringify({ f: gzipSync(JSON.stringify(study)).toString('base64'), c: configUrl })
-    const fitsInline = inline.length <= RUN_HOOK_PAYLOAD_LIMIT
+    // The study's files stay out of the run hook payload as well: a synced dotfile such as .Renviron
+    // can hold credentials, and the payload is logged.
     const launchConfig = {
-        study: fitsInline ? undefined : study,
+        study,
         ...(await launchSecrets(config, studyId)),
         sync: { url: `${APP_BASE_URL}/api/microvm/files`, token: syncToken, identity: { studyId } },
     }
@@ -172,7 +221,7 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
             },
             logging: { cloudWatch: { logGroup: config.logGroup } },
             maximumDurationInSeconds: MAX_DURATION_SECONDS,
-            runHookPayload: fitsInline ? inline : JSON.stringify({ c: configUrl }),
+            runHookPayload: JSON.stringify({ c: configUrl }),
             clientToken: randomUUID(),
         }),
     )
@@ -184,19 +233,42 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
             Body: JSON.stringify(record),
         }),
     )
-    logger.info(`${logCtx} started ${record.microvmId} (study ${fitsInline ? 'inline' : 'in config'})`)
+    logger.info(`${logCtx} started ${record.microvmId}`)
     return record.microvmId
 }
 
-/** Starts a MicroVM for the study unless one that still holds its files is running or suspended. */
-export async function ensureMicrovm(studyId: string): Promise<{ microvmId: string }> {
+/**
+ * Starts a MicroVM for the study unless one that still holds its files is running or suspended.
+ * Returns a null id when another request is launching it; the launch status reports it as starting.
+ */
+export async function ensureMicrovm(studyId: string): Promise<{ microvmId: string | null }> {
     const config = await requireConfig()
-    const record = await readRecord(config.workspacesBucket, studyId)
-    if (record) {
-        const vm = await microvmState(record.microvmId)
-        if (vm && LIVE_STATES.includes(vm.state)) return { microvmId: record.microvmId }
+    const stored = await readStored(config.workspacesBucket, studyId)
+    if (stored && isLaunched(stored.body)) {
+        const vm = await microvmState(stored.body.microvmId)
+        if (vm && LIVE_STATES.includes(vm.state)) return { microvmId: stored.body.microvmId }
     }
-    return { microvmId: await launchMicrovm(config, studyId) }
+    if (stored && !isLaunched(stored.body) && Date.now() - stored.body.claimedAt < CLAIM_TTL_MS) {
+        return { microvmId: null }
+    }
+
+    const claim = await claimLaunch(config.workspacesBucket, studyId, stored)
+    if (!claim) return { microvmId: null }
+    try {
+        return { microvmId: await launchMicrovm(config, studyId) }
+    } catch (e) {
+        // Released so the next request retries now instead of reporting "starting" until the claim expires.
+        await getS3Client()
+            .send(
+                new DeleteObjectCommand({
+                    Bucket: config.workspacesBucket,
+                    Key: recordKey(studyId),
+                    IfMatch: claim.etag,
+                }),
+            )
+            .catch((release) => logger.warn(`[microvm-launch study=${studyId}] could not release claim`, release))
+        throw e
+    }
 }
 
 export type WorkspaceLaunchStatus = {
@@ -249,8 +321,10 @@ export async function getMicrovmLaunchStatus(
     waitMs = READY_WAIT_MS,
 ): Promise<WorkspaceLaunchStatus> {
     const config = await requireConfig()
-    const record = await readRecord(config.workspacesBucket, studyId)
-    if (!record) return status({ failed: true, reason: 'no MicroVM has been launched' })
+    const stored = await readStored(config.workspacesBucket, studyId)
+    if (!stored) return status({ failed: true, reason: 'no MicroVM has been launched' })
+    if (!isLaunched(stored.body)) return status({ reason: 'MicroVM is starting' })
+    const record = stored.body
 
     const deadline = Date.now() + Math.min(waitMs, READY_WAIT_MS)
     for (;;) {
@@ -279,7 +353,6 @@ export type MicrovmFileSync = {
     deleted: string[]
 }
 
-/** Applies a MicroVM's file changes. Returns false when the token is not the study's MicroVM's. */
 /** Whether token is the one the study's IDE was launched with. Every call from an IDE proves its study this way. */
 export async function verifySyncToken(studyId: string, token: string): Promise<boolean> {
     const config = await requireConfig()
@@ -290,6 +363,7 @@ export async function verifySyncToken(studyId: string, token: string): Promise<b
     return expected.length === actual.length && timingSafeEqual(expected, actual)
 }
 
+/** Applies a MicroVM's file changes. Returns false when the token is not the study's MicroVM's. */
 export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string): Promise<boolean> {
     if (!(await verifySyncToken(sync.studyId, token))) return false
 

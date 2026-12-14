@@ -1,8 +1,15 @@
-import { gunzipSync } from 'node:zlib'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
-import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+    DeleteObjectCommand,
+    GetObjectCommand,
+    type GetObjectCommandOutput,
+    NoSuchKey,
+    PutObjectCommand,
+    S3Client,
+    S3ServiceException,
+} from '@aws-sdk/client-s3'
 import { LambdaMicrovmsClient, RunMicrovmCommand } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { ensureMicrovm } from './workspaces'
@@ -19,11 +26,16 @@ const storedFiles: Record<string, string> = vi.hoisted(() => ({
     '.Rprofile': 'options(x = 1)',
     'empty.R': '',
 }))
+// Listed, then deleted before the launch reads them.
+const deletedDuringLaunch: Set<string> = vi.hoisted(() => new Set())
+const body = (value: object) =>
+    ({ transformToString: async () => JSON.stringify(value) }) as unknown as GetObjectCommandOutput['Body']
 vi.mock('@/server/workspace-files', () => ({
     studyFileStore: async () => ({
         list: async () =>
             Object.entries(storedFiles).map(([name, body]) => ({ name, size: body.length, mtime: new Date(0) })),
-        read: async (_studyId: string, name: string) => Buffer.from(storedFiles[name]),
+        read: async (_studyId: string, name: string) =>
+            deletedDuringLaunch.has(name) ? null : Buffer.from(storedFiles[name]),
     }),
 }))
 vi.mock('@/server/db/queries', () => ({
@@ -41,6 +53,7 @@ const studyId = '01a11e77-c475-76d9-a1c2-765bf7fd232d'
 
 beforeEach(() => {
     for (const client of [ssm, s3, microvms, secrets]) client.reset()
+    deletedDuringLaunch.clear()
     ssm.on(GetParameterCommand).resolves({
         Parameter: {
             Value: JSON.stringify({
@@ -73,29 +86,67 @@ it('launches the IDE from the one SafeInsights image, whatever the state of the 
     expect(run.args[0].input.imageVersion).toBeUndefined()
 })
 
-const inlineStudy = (payload: string) => {
-    const { f } = JSON.parse(payload)
-    return JSON.parse(gunzipSync(Buffer.from(f, 'base64')).toString())
+const launchConfig = () => {
+    const put = s3
+        .commandCalls(PutObjectCommand)
+        .map((call) => call.args[0].input)
+        .find((input) => input.Key!.startsWith('launch/'))!
+    return JSON.parse(put.Body as string)
 }
 
 // A new MicroVM must get back every file the last one synced, a .Rprofile or an empty file included.
 it('sends every stored file to a new MicroVM', async () => {
     await ensureMicrovm(studyId)
 
-    const study = inlineStudy(microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!)
-    expect(study.files.map((file: { path: string }) => file.path).sort()).toEqual(['.Rprofile', 'Main.R', 'empty.R'])
+    const paths = launchConfig().study.files.map((file: { path: string }) => file.path)
+    expect(paths.sort()).toEqual(['.Rprofile', 'Main.R', 'empty.R'])
 })
 
-// Lambda logs the run hook payload, and a code environment's variables can hold credentials.
-it('keeps the environment out of the run hook payload and in the launch config', async () => {
+it('does not bring back a file deleted while the launch listed the files', async () => {
+    deletedDuringLaunch.add('Main.R')
+    await ensureMicrovm(studyId)
+
+    const paths = launchConfig().study.files.map((file: { path: string }) => file.path)
+    expect(paths.sort()).toEqual(['.Rprofile', 'empty.R'])
+})
+
+// Lambda logs the run hook payload; a code environment's variables and a synced .Renviron can hold credentials.
+it('keeps the environment and the files out of the run hook payload, in the launch config', async () => {
     await ensureMicrovm(studyId)
 
     const payload = microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!
-    expect(inlineStudy(payload).env).toBeUndefined()
-    expect(payload).not.toContain('hunter2')
-    const config = s3
-        .commandCalls(PutObjectCommand)
-        .map((call) => call.args[0].input)
-        .find((input) => input.Key!.startsWith('launch/'))!
-    expect(JSON.parse(config.Body as string).env).toEqual({ DB_PASSWORD: 'hunter2' })
+    expect(JSON.parse(payload)).toEqual({ c: 'https://s3/config' })
+    expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2' })
+})
+
+describe('when two requests race to launch the IDE', () => {
+    it('launches nothing while another request holds a fresh claim', async () => {
+        s3.on(GetObjectCommand).resolves({ Body: body({ claimedAt: Date.now() }), ETag: '"claim"' })
+
+        expect(await ensureMicrovm(studyId)).toEqual({ microvmId: null })
+        expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+    })
+
+    it('launches nothing when another request claims first', async () => {
+        s3.on(PutObjectCommand).rejects(
+            new S3ServiceException({
+                name: 'PreconditionFailed',
+                $fault: 'client',
+                $metadata: { httpStatusCode: 412 },
+            }),
+        )
+
+        expect(await ensureMicrovm(studyId)).toEqual({ microvmId: null })
+        expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+    })
+
+    it('releases its claim when the launch fails, so the next request can retry', async () => {
+        s3.on(PutObjectCommand).resolves({ ETag: '"mine"' })
+        s3.on(DeleteObjectCommand).resolves({})
+        microvms.on(RunMicrovmCommand).rejects(new Error('quota'))
+
+        await expect(ensureMicrovm(studyId)).rejects.toThrow('quota')
+        const [release] = s3.commandCalls(DeleteObjectCommand)
+        expect(release.args[0].input).toMatchObject({ Key: `studies/${studyId}/microvm.json`, IfMatch: '"mine"' })
+    })
 })
