@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server'
 import { errorToString, isActionError } from '@/lib/errors'
 import { ensureWorkspaceAction, getWorkspaceLaunchStatusAction } from '@/server/actions/workspaces.actions'
+import { READY_WAIT_MS } from '@/server/microvm/workspaces'
 
 // The Launch IDE button opens this in a new tab during the click, so no popup blocker stands in the
 // way and the study page shows no progress modal: this tab waits for the MicroVM, then becomes the
-// IDE. The actions carry the same study access checks as the button's own launch path. Short of the
-// Lambda's 30 s timeout.
+// IDE. The actions carry the same study access checks as the button's own launch path.
+// Counted from the start of the request, launch included, so the failure page always comes back
+// before the Lambda's 30 s timeout cuts the request off.
 const READY_DEADLINE_MS = 25_000
 const POLL_MS = 1_000
 
@@ -21,18 +23,19 @@ const failurePage = (message: string) =>
     )
 
 export async function GET(_req: Request, { params }: { params: Promise<{ studyId: string }> }) {
+    const deadline = Date.now() + READY_DEADLINE_MS
     const { studyId } = await params
 
     const ensured = await ensureWorkspaceAction({ studyId })
     if (isActionError(ensured)) return failurePage(errorToString(ensured.error))
 
-    const deadline = Date.now() + READY_DEADLINE_MS
     for (;;) {
-        const status = await getWorkspaceLaunchStatusAction({ studyId })
+        const waitMs = Math.min(READY_WAIT_MS, Math.max(0, deadline - Date.now()))
+        const status = await getWorkspaceLaunchStatusAction({ studyId, waitMs })
         if (isActionError(status)) return failurePage(errorToString(status.error))
         if (status.url) return NextResponse.redirect(status.url)
         if (status.failed) return failurePage(status.reason || 'The IDE failed to start.')
-        if (Date.now() > deadline) return failurePage('The IDE is still starting.')
+        if (Date.now() + POLL_MS >= deadline) return failurePage('The IDE is still starting.')
         await new Promise((resolve) => setTimeout(resolve, POLL_MS))
     }
 }

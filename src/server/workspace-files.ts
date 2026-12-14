@@ -6,6 +6,7 @@ import {
     NoSuchKey,
     NotFound,
     PutObjectCommand,
+    type _Object,
 } from '@aws-sdk/client-s3'
 import { getS3Client, s3BucketName } from '@/server/aws'
 import { getMicrovmConfig } from '@/server/microvm/config'
@@ -31,11 +32,17 @@ const MTIME_METADATA = 'mtime'
 const s3Store = (bucket: string): StudyFileStore => ({
     async list(studyId) {
         const prefix = studyFilesPrefix(studyId)
-        const { Contents = [] } = await getS3Client().send(
-            new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, Delimiter: '/' }),
-        )
+        const objects: _Object[] = []
+        let ContinuationToken: string | undefined
+        do {
+            const page = await getS3Client().send(
+                new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, Delimiter: '/', ContinuationToken }),
+            )
+            objects.push(...(page.Contents ?? []))
+            ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
+        } while (ContinuationToken)
         return Promise.all(
-            Contents.map(async ({ Key, Size, LastModified }) => {
+            objects.map(async ({ Key, Size, LastModified }) => {
                 const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: Key! }))
                 const seconds = Number(head.Metadata?.[MTIME_METADATA])
                 return {

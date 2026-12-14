@@ -2,7 +2,12 @@
 
 import { listStudyFiles } from '@/server/workspace-files'
 import { getMicrovmConfig } from '@/server/microvm/config'
-import { ensureMicrovm, getMicrovmLaunchStatus, type WorkspaceLaunchStatus } from '@/server/microvm/workspaces'
+import {
+    ensureMicrovm,
+    getMicrovmLaunchStatus,
+    READY_WAIT_MS,
+    type WorkspaceLaunchStatus,
+} from '@/server/microvm/workspaces'
 import { copyStarterCodeIntoWorkspace } from '@/server/starter-code'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
@@ -128,10 +133,16 @@ export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePrelo
     })
 
 export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStatusAction', {})
-    .params(z.object({ studyId: z.string().nonempty() }))
+    .params(
+        z.object({
+            studyId: z.string().nonempty(),
+            // How long to wait for a starting MicroVM; the /ide route passes what is left of its deadline.
+            waitMs: z.number().int().min(0).max(READY_WAIT_MS).optional(),
+        }),
+    )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .handler(async ({ db, params: { studyId }, session }): Promise<WorkspaceLaunchStatus> => {
+    .handler(async ({ db, params: { studyId, waitMs }, session }): Promise<WorkspaceLaunchStatus> => {
         if (!session) throw new Error('Unauthorized')
         if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)
 
@@ -141,7 +152,7 @@ export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStat
             .select('fullName')
             .where('id', '=', session.user.id)
             .executeTakeFirstOrThrow()
-        return await getMicrovmLaunchStatus(studyId, { id: session.user.id, name: fullName })
+        return await getMicrovmLaunchStatus(studyId, { id: session.user.id, name: fullName }, waitMs)
     })
 
 export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {})

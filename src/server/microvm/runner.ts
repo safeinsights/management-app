@@ -8,7 +8,7 @@ import {
     RunMicrovmCommand,
     type MicrovmState,
 } from '@aws-sdk/client-lambda-microvms'
-import { GetObjectCommand, NoSuchKey, PutObjectCommand } from '@aws-sdk/client-s3'
+import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3ServiceException } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import type { DBExecutor } from '@/database'
 import type { CommandLines } from '@/database/types-manual'
@@ -40,20 +40,50 @@ export type RunnerAnswer =
     | { ready: false; message: string }
 
 type RunnerRecord = { microvmId: string; imageVersion: string }
+// Written before a runner starts, so a second request for the study sees one is on its way.
+type RunnerClaim = { claimedAt: number }
+type StoredRecord = { body: RunnerRecord | RunnerClaim; etag: string }
+
+// Longer than a runner takes to start: a claim older than this belongs to a request that died.
+const CLAIM_TTL_MS = 2 * 60_000
 
 const recordKey = (studyId: string) => `studies/${studyId}/runner.json`
 const managedConnector = (name: string) =>
     `arn:aws:lambda:${env.AWS_REGION || 'us-east-1'}:aws:network-connector:aws-network-connector:${name}`
+const isRunner = (body: RunnerRecord | RunnerClaim): body is RunnerRecord => 'microvmId' in body
 
 let client: LambdaMicrovmsClient | undefined
 const microvms = () => (client ??= new LambdaMicrovmsClient())
 
-async function readRecord(bucket: string, studyId: string): Promise<RunnerRecord | null> {
+async function readRecord(bucket: string, studyId: string): Promise<StoredRecord | null> {
     try {
         const object = await getS3Client().send(new GetObjectCommand({ Bucket: bucket, Key: recordKey(studyId) }))
-        return JSON.parse(await object.Body!.transformToString())
+        return { body: JSON.parse(await object.Body!.transformToString()), etag: object.ETag! }
     } catch (e) {
         if (e instanceof NoSuchKey) return null
+        throw e
+    }
+}
+
+const lostRace = (e: unknown) => e instanceof S3ServiceException && [409, 412].includes(e.$metadata.httpStatusCode ?? 0)
+
+/**
+ * Claims the right to start the study's runner, replacing `current` (null when there is no record).
+ * A conditional write, so of two requests that both found no usable runner only one starts a VM.
+ */
+async function claimRunner(bucket: string, studyId: string, current: StoredRecord | null): Promise<boolean> {
+    try {
+        await getS3Client().send(
+            new PutObjectCommand({
+                Bucket: bucket,
+                Key: recordKey(studyId),
+                Body: JSON.stringify({ claimedAt: Date.now() } satisfies RunnerClaim),
+                ...(current ? { IfMatch: current.etag } : { IfNoneMatch: '*' }),
+            }),
+        )
+        return true
+    } catch (e) {
+        if (lostRace(e)) return false
         throw e
     }
 }
@@ -145,17 +175,30 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
         throw e
     }
 
-    let record = await readRecord(config.workspacesBucket, studyId)
+    const starting: RunnerAnswer = { ready: false, message: 'The run environment is starting.' }
+    let record: RunnerRecord
+    let vm: Awaited<ReturnType<typeof runnerVm>>
+    const stored = await readRecord(config.workspacesBucket, studyId)
+    if (stored && !isRunner(stored.body) && Date.now() - stored.body.claimedAt < CLAIM_TTL_MS) return starting
+
     // A runner that is in use keeps the image version it started with. A researcher's terminals are
     // sessions on that VM; a new image version reaches the study when this runner has ended.
-    let vm = record ? await runnerVm(record.microvmId) : null
-    if (!record || !vm || !REUSABLE.includes(vm.state)) {
-        record = await startRunner(config, studyId, image)
-        vm = await waitUntilStarted(record.microvmId)
+    vm = stored && isRunner(stored.body) ? await runnerVm(stored.body.microvmId) : null
+    if (stored && isRunner(stored.body) && vm && REUSABLE.includes(vm.state)) {
+        record = stored.body
+    } else {
+        if (!(await claimRunner(config.workspacesBucket, studyId, stored))) {
+            // Another request claimed it first; its runner is the study's.
+            const winner = await readRecord(config.workspacesBucket, studyId)
+            if (!winner || !isRunner(winner.body)) return starting
+            record = winner.body
+            vm = await waitUntilStarted(record.microvmId)
+        } else {
+            record = await startRunner(config, studyId, image)
+            vm = await waitUntilStarted(record.microvmId)
+        }
     }
-    if (!vm?.endpoint || vm.state === 'PENDING') {
-        return { ready: false, message: 'The run environment is starting.' }
-    }
+    if (!vm?.endpoint || vm.state === 'PENDING') return starting
 
     const auth = await microvms().send(
         new CreateMicrovmAuthTokenCommand({

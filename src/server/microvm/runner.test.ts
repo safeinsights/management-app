@@ -6,6 +6,7 @@ import {
     NoSuchKey,
     PutObjectCommand,
     S3Client,
+    S3ServiceException,
     type GetObjectCommandOutput,
 } from '@aws-sdk/client-s3'
 import {
@@ -135,8 +136,80 @@ describe('ensureRunner', () => {
 
         const record = s3
             .commandCalls(PutObjectCommand)
-            .find((call) => call.args[0].input.Key === `studies/${study.id}/runner.json`)
+            .filter((call) => call.args[0].input.Key === `studies/${study.id}/runner.json`)
+            .at(-1)
         expect(JSON.parse(String(record!.args[0].input.Body))).toEqual({ microvmId: 'runner-new', imageVersion: '2.0' })
+    })
+
+    // Two requests that both find no runner must not start two: the second would split the study's
+    // terminals and files across VMs and leave one running untracked.
+    describe('when two requests race to start the runner', () => {
+        const preconditionFailed = () =>
+            new S3ServiceException({ name: 'PreconditionFailed', $fault: 'client', $metadata: { httpStatusCode: 412 } })
+
+        it('claims a study with no record only if nobody else has', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+
+            await ensureRunner(study.id, db)
+
+            const [claim] = s3.commandCalls(PutObjectCommand, { Key: `studies/${study.id}/runner.json` })
+            expect(claim.args[0].input.IfNoneMatch).toBe('*')
+            expect(JSON.parse(String(claim.args[0].input.Body))).toHaveProperty('claimedAt')
+        })
+
+        it('replaces an ended runner only if the record is still the one it read', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            s3.on(GetObjectCommand, { Key: `studies/${study.id}/runner.json` }).resolves({
+                Body: body({ microvmId: 'runner-old', imageVersion: '2.0' }),
+                ETag: '"old-etag"',
+            })
+            microvms.on(GetMicrovmCommand, { microvmIdentifier: 'runner-old' }).resolves({ state: 'TERMINATED' })
+
+            await ensureRunner(study.id, db)
+
+            const [claim] = s3.commandCalls(PutObjectCommand, { Key: `studies/${study.id}/runner.json` })
+            expect(claim.args[0].input.IfMatch).toBe('"old-etag"')
+        })
+
+        it('uses the winner’s runner and starts none when it loses the claim', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            const key = `studies/${study.id}/runner.json`
+            s3.on(GetObjectCommand, { Key: key })
+                .rejectsOnce(new NoSuchKey({ message: 'none', $metadata: {} }))
+                .resolves({ Body: body({ microvmId: 'runner-winner', imageVersion: '2.0' }) })
+            s3.on(PutObjectCommand, { Key: key }).rejects(preconditionFailed())
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+            expect(answer).toMatchObject({ ready: true, id: 'runner-winner' })
+        })
+
+        it('says the runner is starting while another request holds a fresh claim', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            s3.on(GetObjectCommand, { Key: `studies/${study.id}/runner.json` }).resolves({
+                Body: body({ claimedAt: Date.now() }),
+            })
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+            expect(answer).toEqual({ ready: false, message: 'The run environment is starting.' })
+        })
+
+        it('takes over a claim left by a request that died', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            s3.on(GetObjectCommand, { Key: `studies/${study.id}/runner.json` }).resolves({
+                Body: body({ claimedAt: Date.now() - 10 * 60_000 }),
+                ETag: '"stale-claim"',
+            })
+
+            await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(1)
+            const [claim] = s3.commandCalls(PutObjectCommand, { Key: `studies/${study.id}/runner.json` })
+            expect(claim.args[0].input.IfMatch).toBe('"stale-claim"')
+        })
     })
 
     it.each(['RUNNING', 'SUSPENDED'] as const)('uses the runner the study has when it is %s', async (state) => {

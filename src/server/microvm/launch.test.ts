@@ -1,3 +1,4 @@
+import { gunzipSync } from 'node:zlib'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
@@ -13,11 +14,21 @@ vi.mock('@/server/config', async (importOriginal) => ({
 vi.mock('@/server/starter-code', () => ({
     initializeWorkspaceCodeFiles: async () => undefined,
 }))
-vi.mock('@/server/workspace-files', () => ({
-    listStudyFiles: async () => [],
-    studyFileStore: async () => ({}),
+const storedFiles: Record<string, string> = vi.hoisted(() => ({
+    'Main.R': 'print(1)',
+    '.Rprofile': 'options(x = 1)',
+    'empty.R': '',
 }))
-vi.mock('@/server/db/queries', () => ({ fetchCodeEnvForStudyId: async () => ({}) }))
+vi.mock('@/server/workspace-files', () => ({
+    studyFileStore: async () => ({
+        list: async () =>
+            Object.entries(storedFiles).map(([name, body]) => ({ name, size: body.length, mtime: new Date(0) })),
+        read: async (_studyId: string, name: string) => Buffer.from(storedFiles[name]),
+    }),
+}))
+vi.mock('@/server/db/queries', () => ({
+    fetchCodeEnvForStudyId: async () => ({ settings: { environment: [{ name: 'DB_PASSWORD', value: 'hunter2' }] } }),
+}))
 // Plain functions, not vi.fn(): the suite resets mock implementations between tests.
 vi.mock('@/server/request-context', () => ({ currentDb: () => ({}) }))
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: async () => 'https://s3/config' }))
@@ -60,4 +71,31 @@ it('launches the IDE from the one SafeInsights image, whatever the state of the 
         'arn:aws:lambda:us-east-1:123456789012:microvm-image:research-ide-test',
     )
     expect(run.args[0].input.imageVersion).toBeUndefined()
+})
+
+const inlineStudy = (payload: string) => {
+    const { f } = JSON.parse(payload)
+    return JSON.parse(gunzipSync(Buffer.from(f, 'base64')).toString())
+}
+
+// A new MicroVM must get back every file the last one synced, a .Rprofile or an empty file included.
+it('sends every stored file to a new MicroVM', async () => {
+    await ensureMicrovm(studyId)
+
+    const study = inlineStudy(microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!)
+    expect(study.files.map((file: { path: string }) => file.path).sort()).toEqual(['.Rprofile', 'Main.R', 'empty.R'])
+})
+
+// Lambda logs the run hook payload, and a code environment's variables can hold credentials.
+it('keeps the environment out of the run hook payload and in the launch config', async () => {
+    await ensureMicrovm(studyId)
+
+    const payload = microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!
+    expect(inlineStudy(payload).env).toBeUndefined()
+    expect(payload).not.toContain('hunter2')
+    const config = s3
+        .commandCalls(PutObjectCommand)
+        .map((call) => call.args[0].input)
+        .find((input) => input.Key!.startsWith('launch/'))!
+    expect(JSON.parse(config.Body as string).env).toEqual({ DB_PASSWORD: 'hunter2' })
 })

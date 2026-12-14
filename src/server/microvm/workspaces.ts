@@ -16,7 +16,7 @@ import { APP_BASE_URL, env } from '@/server/config'
 import { fetchCodeEnvForStudyId } from '@/server/db/queries'
 import { currentDb } from '@/server/request-context'
 import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
-import { listStudyFiles, studyFileStore } from '@/server/workspace-files'
+import { studyFileStore } from '@/server/workspace-files'
 import logger from '@/lib/logger'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
 
@@ -26,7 +26,7 @@ const MAX_DURATION_SECONDS = 8 * 60 * 60
 const MAX_IDLE_SECONDS = 15 * 60
 const RUN_HOOK_PAYLOAD_LIMIT = 4096
 // Long enough to cover a restore from snapshot, short of the Lambda's 30 s timeout.
-const READY_WAIT_MS = 15_000
+export const READY_WAIT_MS = 15_000
 const READY_POLL_MS = 200
 // The browser opens the IDE url as soon as this returns, so the token only has to survive that redirect.
 const LAUNCH_TOKEN_SECONDS = 60
@@ -114,22 +114,24 @@ export async function studyEnvironment(config: MicrovmConfig, studyId: string): 
     return { ...own, ...sampleData }
 }
 
-async function studyPayload(studyId: string) {
+// Every stored file, dotfiles and empty ones included: a new MicroVM must get back what the last one synced.
+export async function studyPayload(studyId: string) {
     const store = await studyFileStore()
     const files = await Promise.all(
-        (await listStudyFiles(studyId)).map(async (file) => ({
+        (await store.list(studyId)).map(async (file) => ({
             path: file.name,
-            content: (await store.read(studyId, file.name))!.toString('base64'),
+            content: ((await store.read(studyId, file.name)) ?? Buffer.alloc(0)).toString('base64'),
             mtime: Math.floor(file.mtime.getTime() / 1000),
         })),
     )
-    return { files, env: await codeEnvEnvironment(studyId) }
+    return { files }
 }
 
-// Secrets stay out of the run hook payload, which Lambda logs and keeps with the MicroVM.
-async function launchSecrets(config: MicrovmConfig) {
-    const [apiKey, sampleData] = await Promise.all([claudeApiKey(config), sampleDataEnvironment(config)])
-    return { claudeApiKey: apiKey, env: sampleData }
+// The environment and the secrets stay out of the run hook payload, which Lambda logs and keeps with
+// the MicroVM: a code environment's variables can hold credentials too.
+async function launchSecrets(config: MicrovmConfig, studyId: string) {
+    const [apiKey, env] = await Promise.all([claudeApiKey(config), studyEnvironment(config, studyId)])
+    return { claudeApiKey: apiKey, env }
 }
 
 async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<string> {
@@ -149,7 +151,7 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
     const fitsInline = inline.length <= RUN_HOOK_PAYLOAD_LIMIT
     const launchConfig = {
         study: fitsInline ? undefined : study,
-        ...(await launchSecrets(config)),
+        ...(await launchSecrets(config, studyId)),
         sync: { url: `${APP_BASE_URL}/api/microvm/files`, token: syncToken, identity: { studyId } },
     }
     await getS3Client().send(
@@ -241,12 +243,16 @@ async function launchToken(config: MicrovmConfig, studyId: string, user: LaunchU
  * Waits for the study's MicroVM to start, then returns the IDE url. The url carries a short-lived
  * launch token for the study, which the IDE's CloudFront login exchanges for access cookies.
  */
-export async function getMicrovmLaunchStatus(studyId: string, user: LaunchUser): Promise<WorkspaceLaunchStatus> {
+export async function getMicrovmLaunchStatus(
+    studyId: string,
+    user: LaunchUser,
+    waitMs = READY_WAIT_MS,
+): Promise<WorkspaceLaunchStatus> {
     const config = await requireConfig()
     const record = await readRecord(config.workspacesBucket, studyId)
     if (!record) return status({ failed: true, reason: 'no MicroVM has been launched' })
 
-    const deadline = Date.now() + READY_WAIT_MS
+    const deadline = Date.now() + Math.min(waitMs, READY_WAIT_MS)
     for (;;) {
         const vm = await microvmState(record.microvmId)
         if (!vm || !LIVE_STATES.includes(vm.state)) {
