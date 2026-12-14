@@ -283,6 +283,13 @@ If there are Playwright failures on GitHub Actions, the trace file is stored und
 is built and served by Playwright itself. The suite runs at `retries: 0` with full parallelism. See
 `docs/e2e-architecture.md`.
 
+### E2E against a deployed environment
+
+`pnpm test:deployed --project=smoke` (with `E2E_TARGET=qa|staging|production|demo|pr<N>`) checks a real
+deployment: real Clerk, S3, CodeBuild, Coder, the enclave and Mailgun. `--project=full` drives a study
+through every component. Credentials go in `.env.deployed` with qa-review's variable names; see
+`tests/deployed/README.md`.
+
 ### trivy vulnerability scanner
 
 To run trivy locally, you'll need to install it. For mac that would be e.g. `brew install trivy`
