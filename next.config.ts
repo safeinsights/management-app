@@ -85,6 +85,9 @@ const nextConfig: NextConfig = {
         ],
     },
     typedRoutes: true,
+    // The Lambda filesystem is read-only, so creating .next/cache/images rejects unhandled on every
+    // /_next/image request. The app renders no next/image, so the optimizer needs no disk cache.
+    images: { maximumDiskCacheSize: 0 },
     transpilePackages: ['si-encryption'],
     env: {
         // sets the DSN for Sentry in the client bundle at build time
