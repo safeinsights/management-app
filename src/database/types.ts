@@ -244,15 +244,29 @@ export interface ResearcherPosition {
 }
 
 export interface ResearcherProfile {
+    additionalDetails: Json | null
     createdAt: Generated<Timestamp>
     detailedPublicationsUrl: string | null
     educationDegree: string | null
+    educationExpectedCompletionYear: number | null
     educationFieldOfStudy: string | null
     educationInstitution: string | null
     educationIsCurrentlyPursuing: Generated<boolean>
     featuredPublicationsUrls: Generated<string[]>
+    professionalBackgroundUrl: string | null
     researchInterests: Generated<string[]>
+    savedAt: Timestamp | null
     updatedAt: Generated<Timestamp>
+    userId: string
+}
+
+export interface ResearcherResearchWork {
+    createdAt: Generated<Timestamp>
+    description: string
+    id: Generated<string>
+    sortOrder: Generated<number>
+    updatedAt: Generated<Timestamp>
+    url: string
     userId: string
 }
 
@@ -432,6 +446,7 @@ export interface DB {
     pendingUser: PendingUser
     researcherPosition: ResearcherPosition
     researcherProfile: ResearcherProfile
+    researcherResearchWork: ResearcherResearchWork
     study: Study
     studyJob: StudyJob
     studyJobFile: StudyJobFile
