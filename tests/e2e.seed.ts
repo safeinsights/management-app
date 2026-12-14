@@ -815,7 +815,7 @@ const DISPOSABLE_DB_HOSTS = ['localhost', '127.0.0.1', 'postgres', 'db', 'db-uni
 
 // No CI exemption on purpose: CI service hostnames are already in the list above, so a bypass
 // would only remove the check where no human is looking at the target database.
-const assertDisposableDatabase = () => {
+export const assertDisposableDatabase = () => {
     // Unset is refused rather than tolerated: databaseURL() falls back to the DB_SECRET_ARN secret,
     // which is how a deployed environment resolves its database.
     const databaseUrl = process.env.DATABASE_URL
@@ -824,8 +824,9 @@ const assertDisposableDatabase = () => {
     const { hostname } = new URL(databaseUrl)
     if (!DISPOSABLE_DB_HOSTS.includes(hostname)) {
         throw new Error(
-            `refusing to publish seeded legal documents to '${hostname}': Terms of Service and Privacy Notice are ` +
-                'global, so every user of that environment would be blocked until they acknowledged a test stub',
+            `refusing to seed '${hostname}': the published Terms of Service and Privacy Notice are global, so ` +
+                'every user of that environment would be blocked until they acknowledged a test stub, and ' +
+                "the fixture users' keys are replaced with the committed test key",
         )
     }
 }
