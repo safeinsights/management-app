@@ -29,6 +29,12 @@ bin/app-test, bin/ci-server, bin/test-e2e-up    the hermetic harness
 - One UI surface is driven live by exactly one test; a seeded or API-driven state is used elsewhere.
 - Global legal documents are never published inside a spec; the `legal` role belongs to one spec.
 - Locators are roles and labels; `data-testid` only where the hermetic specs already use one.
+- A run drives one desktop browser (`E2E_BROWSER`, default `chromium`). PR checks
+  and `./bin/docker-e2e` run Chromium; `.github/workflows/e2e-browsers.yml` runs Firefox and WebKit
+  nightly, one run each. Browsers do not share a run because they would race on global state (Terms
+  of Service drafts, the `legal` user's acknowledgement), which global setup reseeds per run.
+  A browser difference is handled in a flow helper (`pressTab` for Safari's Tab order), not with a
+  per-browser skip, unless Playwright itself cannot do the step there.
 
 ## How it runs
 
