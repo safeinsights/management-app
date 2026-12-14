@@ -30,3 +30,31 @@ describe('client Sentry init', () => {
         expect(options.release).toBe('v1.6.9')
     })
 })
+
+describe('client Sentry network failures', () => {
+    const send = (error: unknown) => options.beforeSend({ exception: { values: [] } }, { originalException: error })
+    const fetchFailure = () => new TypeError('Failed to fetch (app.safeinsights.org)')
+
+    it('reports a failed request while the page stays open', () => {
+        window.dispatchEvent(new Event('pageshow'))
+        expect(send(fetchFailure())).not.toBeNull()
+    })
+
+    it('drops a request the browser aborted because the page is unloading', () => {
+        window.dispatchEvent(new Event('pagehide'))
+        expect(send(fetchFailure())).toBeNull()
+        expect(send(new TypeError('Load failed'))).toBeNull()
+    })
+
+    it('still reports other errors while the page is unloading', () => {
+        window.dispatchEvent(new Event('pagehide'))
+        expect(send(new Error('Failed to fetch'))).not.toBeNull()
+        expect(send(new TypeError('x is undefined'))).not.toBeNull()
+    })
+
+    it('reports failures again when the page is restored from the back-forward cache', () => {
+        window.dispatchEvent(new Event('pagehide'))
+        window.dispatchEvent(new Event('pageshow'))
+        expect(send(fetchFailure())).not.toBeNull()
+    })
+})
