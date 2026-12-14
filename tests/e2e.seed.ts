@@ -6,10 +6,24 @@ import { PutObjectCommand } from '@aws-sdk/client-s3'
 import { v7 as uuidv7 } from 'uuid'
 import { db, sql } from '@/database'
 import type { Language, StudyJobStatus, StudyStatus } from '@/database/types'
-import { pathForLegalDocumentVersion } from '@/lib/paths'
+import { pathForLegalDocumentVersion, pathForStudyJobCodeFile } from '@/lib/paths'
 import { findOrCreateLegalDocument, writeStudyAgreementVersion } from '@/server/db/legal-document'
 import { getS3Client, s3BucketName, withS3Prefix } from '@/server/aws'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
+import { createHash, createPublicKey } from 'crypto'
+import fs from 'fs'
+import path from 'path'
+import { fileURLToPath } from 'url'
+
+const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url))
+const CODE_FIXTURE = path.join(TESTS_DIR, 'fixtures', 'code-samples', 'analysis.r')
+const PDF_FIXTURE = path.join(TESTS_DIR, 'assets', 'empty.pdf')
+
+async function uploadObject(key: string, body: Buffer | string, contentType?: string) {
+    await getS3Client().send(
+        new PutObjectCommand({ Bucket: s3BucketName(), Key: withS3Prefix(key), Body: body, ContentType: contentType }),
+    )
+}
 import { openStudyJob, writeJobStatus } from '@/database/job-status-writer'
 
 // Matches the split a UI-created study produces (submittedByOrgId = lab, orgId = enclave).
@@ -24,6 +38,10 @@ const FIXED_USER_IDS = {
     researcher: '00000000-0000-4000-8000-000000000002',
     reviewer: '00000000-0000-4000-8000-000000000003',
     legal: '00000000-0000-4000-8000-000000000004',
+    // The persistent QA accounts (qa-review+*@safeinsights.org), the only ones /api/qa/* may touch.
+    'qa-admin': '00000000-0000-4000-8000-000000000011',
+    'qa-dp': '00000000-0000-4000-8000-000000000012',
+    'qa-researcher': '00000000-0000-4000-8000-000000000013',
 } as const
 
 type SeedRole = keyof typeof FIXED_USER_IDS
@@ -35,6 +53,9 @@ const ROLE_EMAIL_ENV: Record<SeedRole, string> = {
     // Faked-auth only, never provisioned in Clerk, so this env var never resolves and the
     // fixed seed id wins.
     legal: 'CLERK_LEGAL_EMAIL',
+    'qa-admin': 'CLERK_QA_ADMIN_EMAIL',
+    'qa-dp': 'CLERK_QA_DP_EMAIL',
+    'qa-researcher': 'CLERK_QA_RESEARCHER_EMAIL',
 }
 
 const userIdCache = new Map<SeedRole, string>()
@@ -136,13 +157,15 @@ type StudyOverrides = {
     // have something to narrow.
     enclaveSlug?: string
     labSlug?: string
+    // Defaults to the researcher fixture; the QA API specs need studies owned by a qa- account.
+    researcherId?: string
 }
 
 async function insertStudy(overrides: StudyOverrides) {
     const [enclave, lab, researcherId, reviewerId] = await Promise.all([
         resolveOrg(overrides.enclaveSlug ?? ENCLAVE_SLUG),
         resolveOrg(overrides.labSlug ?? LAB_SLUG),
-        resolveUserId('researcher'),
+        overrides.researcherId ?? resolveUserId('researcher'),
         resolveUserId('reviewer'),
     ])
 
@@ -194,7 +217,11 @@ async function seedAcknowledgedStudyAgreement(studyId: string) {
         publishedBy: await resolveUserId('admin'),
         signedAt: '2026-01-01',
     })
+    await acknowledgeStudyAgreementForParties(studyId, version.id)
+    return version
+}
 
+async function acknowledgeStudyAgreementForParties(studyId: string, versionId: string) {
     const parties = await db
         .selectFrom('orgUser')
         .select('userId')
@@ -214,7 +241,7 @@ async function seedAcknowledgedStudyAgreement(studyId: string) {
 
     await db
         .insertInto('legalDocumentAcknowledgement')
-        .values(parties.map(({ userId }) => ({ legalDocumentVersionId: version.id, userId })))
+        .values(parties.map(({ userId }) => ({ legalDocumentVersionId: versionId, userId })))
         .onConflict((oc) => oc.constraint('legal_document_acknowledgement_unique').doNothing())
         .execute()
 }
@@ -249,8 +276,6 @@ const seededStatusActor = (status: StudyJobStatus, ids: { researcherId: string; 
     return ids.researcherId
 }
 
-const seededMainCodePath = (studyId: string, jobId: string) => `studies/${studyId}/${jobId}/analysis.r`
-
 // `statuses` are inserted oldest-first; the newest is what `latestJobForStudy` resolves.
 async function insertSubmittedJob(
     studyId: string,
@@ -269,14 +294,19 @@ async function insertSubmittedJob(
     const job = await openStudyJob(db, studyId, { actor: 'qa', at: new Date(statusAt(0).getTime() - 1000) })
 
     if (withMainCode) {
+        // Where the app reads a code file from (src/server/storage.ts), with the object behind it, so
+        // the reviewer's code viewer and /dl/study-code serve the fixture rather than a load error.
+        const enclave = await db
+            .selectFrom('study')
+            .innerJoin('org', 'org.id', 'study.orgId')
+            .select('org.slug')
+            .where('study.id', '=', studyId)
+            .executeTakeFirstOrThrow()
+        const codePath = pathForStudyJobCodeFile({ orgSlug: enclave.slug, studyId, studyJobId: job.id }, 'analysis.r')
+        await uploadObject(codePath, fs.readFileSync(CODE_FIXTURE), 'text/plain')
         await db
             .insertInto('studyJobFile')
-            .values({
-                studyJobId: job.id,
-                name: 'analysis.r',
-                path: seededMainCodePath(studyId, job.id),
-                fileType: 'MAIN-CODE',
-            })
+            .values({ studyJobId: job.id, name: 'analysis.r', path: codePath, fileType: 'MAIN-CODE' })
             .execute()
     }
 
@@ -311,9 +341,34 @@ export async function seedProposalPendingReview(title: string): Promise<SeedResu
     return { studyId: study.id }
 }
 
-export async function seedApprovedNoCode(title: string): Promise<SeedResult> {
-    const { study } = await insertStudy({ title, status: 'APPROVED', approvedAt: new Date() })
+export async function seedApprovedNoCode(
+    title: string,
+    { language = 'R' }: { language?: Language } = {},
+): Promise<SeedResult> {
+    const { study } = await insertStudy({ title, status: 'APPROVED', approvedAt: new Date(), language })
     return { studyId: study.id }
+}
+
+// A Step 1 draft the researcher never carried further: the dashboard's delete control is its only exit.
+export async function seedDraft(title: string): Promise<SeedResult> {
+    const { study } = await insertStudy({ title, status: 'DRAFT', submittedAt: null })
+    return { studyId: study.id }
+}
+
+// Approved, acknowledged by every member of both orgs, and with the PDF behind the version so the
+// personal legal page's link (/dl/legal/:versionId) resolves to a real object.
+export async function seedApprovedWithAcknowledgedStudyAgreementPdf(
+    title: string,
+): Promise<SeedResult & { versionId: string }> {
+    const { study } = await insertStudy({
+        title,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        withStudyAgreement: false,
+    })
+    const version = await seedAcknowledgedStudyAgreement(study.id)
+    await uploadObject(version.filePath, fs.readFileSync(PDF_FIXTURE), 'application/pdf')
+    return { studyId: study.id, versionId: version.id }
 }
 
 // Study-scoped, unlike the Terms of Service, so publishing one inside a spec cannot reach another
@@ -357,10 +412,31 @@ export async function seedCodeSubmitted(title: string): Promise<Required<SeedRes
     return { studyId: study.id, jobId: job.id }
 }
 
-// The seeds insert only the file row. A spec that renders the code body needs the object too, or the
-// body never leaves its loading state.
+// The enclave-side stages between code approval and outputs, as the containerizer and the job
+// API record them. The furthest stage in the history is what the pills read (study-job-status.ts).
+export type SeededJobStage = 'JOB-PACKAGING' | 'JOB-PROVISIONING' | 'JOB-RUNNING'
+
+const JOB_STAGE_HISTORY: Record<SeededJobStage, StudyJobStatus[]> = {
+    'JOB-PACKAGING': ['JOB-PACKAGING'],
+    'JOB-PROVISIONING': ['JOB-PACKAGING', 'JOB-READY', 'JOB-PROVISIONING'],
+    'JOB-RUNNING': ['JOB-PACKAGING', 'JOB-READY', 'JOB-PROVISIONING', 'JOB-RUNNING'],
+}
+
+export async function seedJobStage(title: string, stage: SeededJobStage): Promise<SeedResult> {
+    const { study } = await insertStudy({ title, status: 'APPROVED', approvedAt: new Date(), agreementsAcked: true })
+    const job = await insertSubmittedJob(study.id, ['CODE-SUBMITTED', 'CODE-APPROVED', ...JOB_STAGE_HISTORY[stage]])
+    return { studyId: study.id, jobId: job.id }
+}
+
+// A spec that asserts on the code body overwrites the fixture the seed stored with known content.
 export async function storeSeededMainCode(studyId: string, jobId: string) {
-    await uploadSeedObject(seededMainCodePath(studyId, jobId), 'summary(read.csv("data.csv"))\n')
+    const file = await db
+        .selectFrom('studyJobFile')
+        .select('path')
+        .where('studyJobId', '=', jobId)
+        .where('fileType', '=', 'MAIN-CODE')
+        .executeTakeFirstOrThrow()
+    await uploadSeedObject(file.path, 'summary(read.csv("data.csv"))\n')
 }
 
 export async function seedSupplementalCode(studyId: string, jobId: string, names: string[]) {
@@ -492,6 +568,189 @@ export async function seedCodeRejected(title: string): Promise<SeedResult> {
     return { studyId: study.id }
 }
 
+// Owned by the qa-researcher fixture, so the QA routes (which refuse any study whose researcher is
+// not a qa- account) will act on it. Everything else matches the researcher fixture's studies.
+export async function seedQaOwnedStudy(
+    title: string,
+    { status = 'APPROVED', researcherId }: { status?: StudyStatus; researcherId?: string } = {},
+): Promise<SeedResult> {
+    const { study } = await insertStudy({
+        title,
+        status,
+        approvedAt: status === 'APPROVED' ? new Date() : null,
+        researcherId: researcherId ?? (await resolveUserId('qa-researcher')),
+    })
+    return { studyId: study.id }
+}
+
+// A user that exists only to be acted on (invited, re-provisioned, deleted), never signed in as.
+export async function seedThrowawayUser({
+    emailPrefix,
+    orgSlug,
+    isAdmin = false,
+    withPublicKey = false,
+}: {
+    emailPrefix: string
+    orgSlug?: string
+    isAdmin?: boolean
+    withPublicKey?: boolean
+}): Promise<{ userId: string; email: string }> {
+    const email = `${emailPrefix}-${Date.now().toString(36)}-${uuidv7().slice(-6)}@example.com`
+    const user = await db
+        .insertInto('user')
+        .values({ clerkId: `e2e-${uuidv7()}`, email, firstName: 'E2E', lastName: 'Throwaway' })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    if (orgSlug) {
+        const org = await resolveOrg(orgSlug)
+        await db.insertInto('orgUser').values({ userId: user.id, orgId: org.id, isAdmin }).execute()
+    }
+    if (withPublicKey) await upsertTestPublicKey(user.id)
+    return { userId: user.id, email }
+}
+
+// Mirrors the migration seed's code environment, with the scan the app opens on creation.
+export async function seedCodeEnv({
+    orgSlug,
+    name,
+    identifier,
+    language = 'R',
+    scanStatus = 'SCAN-PENDING',
+}: {
+    orgSlug: string
+    name: string
+    identifier: string
+    language?: Language
+    scanStatus?: SeededScanStatus
+}): Promise<{ codeEnvId: string; name: string }> {
+    const org = await resolveOrg(orgSlug)
+    const env = await db
+        .insertInto('orgCodeEnv')
+        .values({
+            orgId: org.id,
+            name,
+            identifier,
+            language,
+            url: 'public.ecr.aws/docker/library/r-base:latest',
+            commandLines: { r: 'Rscript main.r' },
+            starterCodeFileNames: ['main.r'],
+            isTesting: false,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    await db.insertInto('codeScan').values({ codeEnvId: env.id, status: scanStatus }).execute()
+    return { codeEnvId: env.id, name }
+}
+
+export type SeededScanStatus = 'SCAN-PENDING' | 'SCAN-RUNNING' | 'SCAN-COMPLETE' | 'SCAN-FAILED'
+
+export type SeededOrgRef = { id: string; slug: string; name: string }
+
+// A fresh organization for the admin specs, so renaming, deleting, publishing a participation
+// agreement or designating a test lab never touches the fixture orgs that every other worker uses.
+// Enclaves get the test public key, as the dev seed gives openstax.
+export async function seedOrg({
+    type,
+    adminRoles = [],
+    memberRoles = [],
+}: {
+    type: 'enclave' | 'lab'
+    adminRoles?: SeedRole[]
+    memberRoles?: SeedRole[]
+}): Promise<SeededOrgRef> {
+    const suffix = `${Date.now().toString(36)}-${uuidv7().slice(-5)}`
+    const slug = `e2e-${type}-${suffix}`
+    const name = `E2E ${type === 'enclave' ? 'Partner' : 'Lab'} ${suffix}`
+    const org = await db
+        .insertInto('org')
+        .values({
+            slug,
+            name,
+            email: `${slug}@example.com`,
+            type,
+            settings: type === 'enclave' ? { publicKey: readSupportFile('public_key.pem') } : {},
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+
+    const memberships = [
+        ...adminRoles.map((role) => ({ role, isAdmin: true })),
+        ...memberRoles.map((role) => ({ role, isAdmin: false })),
+    ]
+    for (const membership of memberships) {
+        await db
+            .insertInto('orgUser')
+            .values({ orgId: org.id, userId: await resolveUserId(membership.role), isAdmin: membership.isAdmin })
+            .execute()
+    }
+    return { id: org.id, slug, name }
+}
+
+// An open invitation, as orgAdminInviteUserAction leaves it.
+export async function seedInvite({
+    orgSlug,
+    email,
+    isAdmin = false,
+}: {
+    orgSlug: string
+    email: string
+    isAdmin?: boolean
+}): Promise<{ inviteId: string }> {
+    const org = await resolveOrg(orgSlug)
+    const invite = await db
+        .insertInto('pendingUser')
+        .values({ orgId: org.id, email, isAdmin, invitedByUserId: await resolveUserId('admin') })
+        .returning('id')
+        .executeTakeFirstOrThrow()
+    return { inviteId: invite.id }
+}
+
+// A saved-but-unpublished draft of a global document outlives the run that saved it, and the upload
+// modal resumes on it. Cleared by the one spec that drafts, so it meets the upload step every time.
+export async function seedClearUnpublishedLegalDrafts(type: 'TOS' | 'PN') {
+    const { id: legalDocumentId } = await findOrCreateLegalDocument(db, { type })
+    await db
+        .deleteFrom('legalDocumentVersion')
+        .where('legalDocumentId', '=', legalDocumentId)
+        .where('publishedAt', 'is', null)
+        .execute()
+}
+
+// Approved, with no Study Agreement yet: the state the SI admin's upload form lists.
+export async function seedApprovedAwaitingStudyAgreement(title: string): Promise<SeedResult> {
+    const { study } = await insertStudy({
+        title,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        withStudyAgreement: false,
+    })
+    return { studyId: study.id }
+}
+
+// Read-only views for the API specs, which have no screen to assert through.
+export async function jobStatusRows(jobId: string) {
+    return db
+        .selectFrom('jobStatusChange')
+        .select(['status', 'message'])
+        .where('studyJobId', '=', jobId)
+        .orderBy('createdAt')
+        .orderBy('id')
+        .execute()
+}
+
+export async function jobFileTypes(jobId: string): Promise<string[]> {
+    const rows = await db.selectFrom('studyJobFile').select('fileType').where('studyJobId', '=', jobId).execute()
+    return rows.map((row) => row.fileType)
+}
+
+export async function studyExists(studyId: string): Promise<boolean> {
+    return !!(await db.selectFrom('study').select('id').where('id', '=', studyId).executeTakeFirst())
+}
+
+export async function userExists(userId: string): Promise<boolean> {
+    return !!(await db.selectFrom('user').select('id').where('id', '=', userId).executeTakeFirst())
+}
+
 // Legal documents are GLOBALLY scoped, so publishing one obliges every user of the database it
 // lands in. Kept out of src/database/seeds, which also runs in deployed environments.
 
@@ -525,9 +784,7 @@ const TOS_CONTENT = [
 ]
 const PN_CONTENT = ['# Privacy Notice\n\nVersion 1. Seeded for end-to-end tests.\n']
 
-async function uploadSeedObject(key: string, content: string) {
-    await getS3Client().send(new PutObjectCommand({ Bucket: s3BucketName(), Key: withS3Prefix(key), Body: content }))
-}
+const uploadSeedObject = (key: string, content: string) => uploadObject(key, content)
 
 const seededFileName = (type: 'TOS' | 'PN', index: number) => `${type}-v${index + 1}.md`
 
@@ -629,6 +886,45 @@ export async function seedLegalDocuments() {
     )
 
     await acknowledgeVersions([legalUserId], [...tosVersionIds.slice(0, 1), ...pnVersionIds.slice(-1)])
+}
+
+const readSupportFile = (name: string) => fs.readFileSync(path.join(TESTS_DIR, 'support', name), 'utf8')
+
+/**
+ * Pins a fixture user's key back to tests/support/public_key.pem. Every decrypt flow opens outputs
+ * with the matching private key, so a key regenerated against this database (by a spec, or by hand)
+ * would strand the next run at the Security key step. Runs from global.setup.ts for every role.
+ */
+export async function seedRestoreTestPublicKey(role: SeedRole) {
+    await upsertTestPublicKey(await resolveUserId(role))
+}
+
+// The SPKI DER of tests/support/public_key.pem, the same bytes si-encryption's pemToArrayBuffer
+// yields, without importing its TypeScript sources, which Node will not type-strip from node_modules.
+const testPublicKeyDer = () =>
+    createPublicKey(readSupportFile('public_key.pem')).export({ type: 'spki', format: 'der' })
+
+// Its hex SHA-256, as si-encryption's fingerprintKeyData computes it and the migration seed stores it;
+// public_key.sig holds the same digest behind openssl's "SHA2-256(stdin)= " prefix.
+export const testPublicKeyFingerprint = () => createHash('sha256').update(testPublicKeyDer()).digest('hex')
+
+export async function userPublicKeyFingerprint(role: SeedRole): Promise<string | null> {
+    const row = await db
+        .selectFrom('userPublicKey')
+        .select('fingerprint')
+        .where('userId', '=', await resolveUserId(role))
+        .executeTakeFirst()
+    return row?.fingerprint ?? null
+}
+
+async function upsertTestPublicKey(userId: string) {
+    const publicKey = testPublicKeyDer()
+    const fingerprint = testPublicKeyFingerprint()
+    await db
+        .insertInto('userPublicKey')
+        .values({ userId, publicKey, fingerprint })
+        .onConflict((oc) => oc.column('userId').doUpdateSet({ publicKey, fingerprint }))
+        .execute()
 }
 
 export { ENCLAVE_SLUG, LAB_SLUG, REVIEWER_ADMIN_ORG_SLUG }
