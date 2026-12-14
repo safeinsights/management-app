@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@/tests/unit.helpers'
+import { afterEach, beforeEach, describe, expect, it, restoreRealTimers, vi } from '@/tests/unit.helpers'
 import { lexicalJson } from '@/lib/lexical'
 import {
     MAX_RESEARCH_WORK,
@@ -100,14 +100,30 @@ describe('profileSchema', () => {
     })
 
     describe('expected completion year', () => {
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] })
+            vi.setSystemTime(new Date('2026-06-15T12:00:00'))
+        })
+        afterEach(restoreRealTimers)
+
         it('is required while the degree is being pursued', () => {
             expect(errorsFor({ isCurrentlyPursuing: true })).toEqual({
                 expectedCompletionYear: PROFILE_REQUIRED_ERRORS.expectedCompletionYear,
             })
         })
 
-        it('is accepted once chosen', () => {
-            expect(errorsFor({ isCurrentlyPursuing: true, expectedCompletionYear: 2028 })).toEqual({})
+        it.each([2026, 2036])('accepts %i, from this year to ten years ahead', (year) => {
+            expect(errorsFor({ isCurrentlyPursuing: true, expectedCompletionYear: year })).toEqual({})
+        })
+
+        it.each([2025, 2037])('reports %i as not chosen, since the list does not offer it', (year) => {
+            expect(errorsFor({ isCurrentlyPursuing: true, expectedCompletionYear: year })).toEqual({
+                expectedCompletionYear: PROFILE_REQUIRED_ERRORS.expectedCompletionYear,
+            })
+        })
+
+        it('ignores a year outside the list while the field is hidden', () => {
+            expect(errorsFor({ isCurrentlyPursuing: false, expectedCompletionYear: 2020 })).toEqual({})
         })
     })
 

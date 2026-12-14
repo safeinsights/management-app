@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DEGREE_OPTIONS } from '@/lib/degree-options'
+import { DEGREE_OPTIONS, expectedCompletionYearOptions } from '@/lib/degree-options'
 import { countCharacters } from '@/lib/field-limits'
 import { countCharactersFromLexical, isValidLexicalState } from '@/lib/lexical'
 import { httpUrl, httpUrlOptionalItem, isHttpUrl } from './url'
@@ -155,6 +155,8 @@ export const researchWorkSchema = z
 
 export type ResearchWorkValues = z.infer<typeof researchWorkSchema>
 
+const isOfferedCompletionYear = (year: number | null) => year !== null && expectedCompletionYearOptions().includes(year)
+
 export const profileSchema = z
     .object({
         affiliations: z.array(affiliationSchema).min(1, PROFILE_REQUIRED_ERRORS.affiliation),
@@ -176,7 +178,7 @@ export const profileSchema = z
             }),
     })
     .superRefine(({ isCurrentlyPursuing, expectedCompletionYear }, ctx) => {
-        if (isCurrentlyPursuing && expectedCompletionYear === null) {
+        if (isCurrentlyPursuing && !isOfferedCompletionYear(expectedCompletionYear)) {
             ctx.addIssue({
                 code: 'custom',
                 path: ['expectedCompletionYear'],
