@@ -5,9 +5,8 @@ import { getMicrovmConfig } from './config'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
-    CODER_DISABLED: false,
+    DEPLOYED_ENV: true,
 }))
-vi.stubEnv('IDE_BACKEND', 'microvm')
 
 const ssm = mockClient(SSMClient)
 

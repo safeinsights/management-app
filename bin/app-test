@@ -9,7 +9,7 @@
 #
 # E2E_FAKE_CLERK aliases @clerk/nextjs[/server] to the in-app fake (src/lib/clerk-fake)
 # at BUILD time — it must be set for `next build`, not just at server start. CI=true makes
-# the server behave like CI (skips the prod-only Mailgun guard, disables Coder).
+# the server behave like CI (skips the prod-only Mailgun guard, disables the IDE launch).
 # SINGLE_USER_EDITING renders the standalone editor (no hocuspocus websocket).
 #
 # Usage: ./bin/app-test [--no-build]   (--no-build reuses an existing .next build)
@@ -34,7 +34,6 @@ export E2E_FAKE_CLERK=1
 export SINGLE_USER_EDITING=t
 export PORT=4100
 export ASSETS_PREFIX=/
-export CODER_FILES=./coder-files
 # .env.test sets AWS_PROFILE, which makes the AWS SDK prefer (expired) SSO over the static
 # local-S3 creds — S3 calls then hang ~30s and time out the upload-heavy specs. Drop it so
 # the static AWS_ACCESS_KEY_ID/SECRET (SeaweedFS) are used, matching CI.
@@ -51,7 +50,6 @@ fi
 # output: 'standalone' means the runnable server is .next/standalone/server.js; copy the
 # static assets next to it the way bin/ci-server does.
 cp -r public .next/standalone/ 2>/dev/null || true
-mkdir -p .next/standalone/coder-files
 cp -r .next/static .next/standalone/.next/ 2>/dev/null || true
 
 echo "app-test: starting standalone server on :4100 (CI=true, E2E_FAKE_CLERK=1, SINGLE_USER_EDITING=t)"

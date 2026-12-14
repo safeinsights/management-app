@@ -25,7 +25,7 @@ const config = {
     runnerLogGroup: '/aws/lambda-microvms/runner-test',
 }
 // Plain functions: the suite resets vi.fn() implementations between tests.
-vi.mock('./config', () => ({ getMicrovmConfig: async () => config, isMicrovmBackend: () => true }))
+vi.mock('./config', () => ({ getMicrovmConfig: async () => config }))
 vi.mock('./workspaces', () => ({ studyEnvironment: async () => ({ DATA_PATH: 's3://bucket/sample' }) }))
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: async () => 'https://s3/launch-config' }))
 

@@ -3,8 +3,8 @@ import { NextResponse } from 'next/server'
 import { applyMicrovmFileSync } from '@/server/microvm/workspaces'
 import logger from '@/lib/logger'
 
-// Pushed by a research IDE MicroVM as the researcher edits, standing in for the shared EFS home
-// directory Coder workspaces have. The bearer token is the one the MicroVM was launched with.
+// Pushed by a research IDE MicroVM as the researcher edits, since the MicroVM has no storage the app
+// can read. The bearer token is the one the MicroVM was launched with.
 const schema = z.object({
     studyId: z.string().uuid(),
     files: z.array(z.object({ path: z.string(), content: z.string(), mtime: z.number() })),

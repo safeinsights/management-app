@@ -57,11 +57,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     const headerAction = (
         <Group gap="md">
             <CodeSubmissionPresence provider={presence.provider} />
-            <IdeLaunchAction
-                ide={ide}
-                isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })}
-                showLockHelper={false}
-            />
+            <IdeLaunchAction ide={ide} isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })} />
         </Group>
     )
 

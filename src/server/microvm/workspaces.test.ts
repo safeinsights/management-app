@@ -15,9 +15,8 @@ import { applyMicrovmFileSync, getMicrovmLaunchStatus } from './workspaces'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
-    CODER_DISABLED: false,
+    DEPLOYED_ENV: true,
 }))
-vi.stubEnv('IDE_BACKEND', 'microvm')
 
 const ssm = mockClient(SSMClient)
 const s3 = mockClient(S3Client)
@@ -103,7 +102,7 @@ describe('getMicrovmLaunchStatus', () => {
 
         const status = await getMicrovmLaunchStatus(studyId, user)
 
-        expect(status.ready).toBe(true)
+        expect(status.failed).toBe(false)
         const url = new URL(status.url!)
         expect(`${url.origin}${url.pathname}`).toBe(`https://${config.ideDomain}/_auth/${studyId}/`)
         const [payload, signature] = url.searchParams.get('t')!.split('.')
@@ -115,7 +114,7 @@ describe('getMicrovmLaunchStatus', () => {
 
     it('treats a suspended MicroVM as ready, since it resumes on the first request', async () => {
         microvms.on(GetMicrovmCommand).resolves({ state: 'SUSPENDED' })
-        expect((await getMicrovmLaunchStatus(studyId, user)).ready).toBe(true)
+        expect((await getMicrovmLaunchStatus(studyId, user)).url).not.toBeNull()
     })
 
     it('fails when the MicroVM has terminated', async () => {

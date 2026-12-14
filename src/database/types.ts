@@ -286,7 +286,6 @@ export interface Study {
     deletedAt: Timestamp | null
     descriptionDocPath: string | null
     id: Generated<string>
-    ideOwnerId: string | null
     impact: Json | null
     irbDocPath: string | null
     irbProtocols: string | null

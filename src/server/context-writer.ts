@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Language } from '@/database/types'
 import { ContextName, getAgentContext } from '@/lib/agent-context'
@@ -39,40 +37,17 @@ async function buildContextString(language: Language, orgId: string, logCtx: str
     return combinedContextString
 }
 
-type ContextFiles = {
-    describe: string
-    read(name: string): Promise<string | null>
-    write(name: string, content: string, mtime: Date): Promise<void>
-}
-
-const directoryFiles = (dir: string): ContextFiles => ({
-    describe: dir,
-    async read(name) {
-        try {
-            return await fs.readFile(path.join(dir, name), 'utf-8')
-        } catch (e) {
-            if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return null
-            throw e
-        }
-    },
-    async write(name, content, mtime) {
-        const filePath = path.join(dir, name)
-        await fs.mkdir(dir, { recursive: true })
-        await fs.writeFile(filePath, content, 'utf-8')
-        await fs.utimes(filePath, mtime, mtime)
-    },
-})
-
-const studyFiles = async (studyId: string): Promise<ContextFiles> => {
+const studyFiles = async (studyId: string) => {
     const store = await studyFileStore()
     return {
         describe: `study ${studyId}`,
-        read: async (name) => (await store.read(studyId, name))?.toString('utf-8') ?? null,
-        write: (name, content, mtime) => store.write(studyId, name, content, mtime),
+        read: async (name: string) => (await store.read(studyId, name))?.toString('utf-8') ?? null,
+        write: (name: string, content: string, mtime: Date) => store.write(studyId, name, content, mtime),
     }
 }
 
-export type WriteAgentContextOptions = ({ targetDir: string } | { studyId: string }) & {
+export type WriteAgentContextOptions = {
+    studyId: string
     language: Language
     orgId: string
     pastDate: Date
@@ -82,14 +57,14 @@ export type WriteAgentContextOptions = ({ targetDir: string } | { studyId: strin
 // Overwrites only when the file is missing or still matches the last generated content, and
 // backdates the mtime so Submit's "files changed" gate does not trip.
 export async function writeAgentContext({
+    studyId,
     language,
     orgId,
     pastDate,
     logCtx = '[agent-context]',
-    ...target
 }: WriteAgentContextOptions): Promise<void> {
     const generated = await buildContextString(language, orgId, logCtx)
-    const files = 'studyId' in target ? await studyFiles(target.studyId) : directoryFiles(target.targetDir)
+    const files = await studyFiles(studyId)
 
     const existing = await files.read(CONTEXT_FILE_NAME)
 

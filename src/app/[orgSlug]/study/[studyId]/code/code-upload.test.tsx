@@ -112,7 +112,6 @@ const codeSubmittedCount = async (studyId: string) => {
 
 describe('CodeUploadPage', () => {
     beforeEach(() => {
-        delete process.env.CODER_FILES
         memoryRouter.setCurrentUrl('/')
     })
 

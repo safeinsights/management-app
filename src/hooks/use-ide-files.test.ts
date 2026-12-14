@@ -1,7 +1,6 @@
 import {
     act,
     afterEach,
-    beforeEach,
     cleanupWorkspaceDirs,
     createTestQueryWrapper,
     createWorkspaceDir,
@@ -38,10 +37,6 @@ const setupResubmittableStudy = async () => {
 // OTTER-558 regression: the footer's Cancel toggle must key on real session edits, not the
 // mtime-based `filesChanged`, which is already true on load.
 describe('useIDEFiles userEditedFiles (OTTER-558)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -88,10 +83,6 @@ describe('useIDEFiles userEditedFiles (OTTER-558)', () => {
 })
 
 describe('useIDEFiles mainFile (OTTER-729)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -200,10 +191,6 @@ describe('useIDEFiles mainFile (OTTER-729)', () => {
 // OTTER-516 regression: reading a png as utf-8 corrupts it beyond rendering, so the action hands
 // back an ArrayBuffer as stored.
 describe('useIDEFiles viewFile (OTTER-516)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })

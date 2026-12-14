@@ -4,10 +4,10 @@ import { getConfigValue } from '@/server/config'
 import { awsCredentials } from './clients'
 
 async function connectToPgAdmin(database = 'postgres'): Promise<PG.Client> {
-    const hostPort = await getConfigValue('CODER_SAMPLE_DATA_POSTGRES_HOST')
+    const hostPort = await getConfigValue('SAMPLE_DATA_POSTGRES_HOST')
     const [hostname, portStr] = hostPort.split(':')
     const port = parseInt(portStr, 10)
-    const username = await getConfigValue('CODER_SAMPLE_DATA_ADMIN_POSTGRES_USER')
+    const username = await getConfigValue('SAMPLE_DATA_ADMIN_POSTGRES_USER')
 
     const signer = new Signer({
         hostname,

@@ -1,5 +1,5 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
-import { CODER_DISABLED, env } from '@/server/config'
+import { DEPLOYED_ENV } from '@/server/config'
 
 // Written by iac's ManagementAppMicrovmStack.
 const CONFIG_PARAMETER = '/safeinsights/microvm-ide'
@@ -33,15 +33,14 @@ const loadConfig = async (): Promise<MicrovmConfig> => {
     return JSON.parse(Parameter!.Value!)
 }
 
-// Set by iac's ManagementAppStack where the research IDE runs in Lambda MicroVMs instead of Coder.
-export const isMicrovmBackend = () => !CODER_DISABLED && env.IDE_BACKEND === 'microvm'
-
+// Null locally and in CI, which have no MicroVM stack: there the IDE cannot launch and study files
+// live in the app bucket.
 // `fresh` is for the callers that act on layerHash: a deploy changes it while this instance stays warm,
 // and a build or a reconcile on the old value would undo what an instance with the new one did.
 export function getMicrovmConfig(opts: { fresh?: boolean } = {}): Promise<MicrovmConfig | null> {
-    if (!isMicrovmBackend()) return Promise.resolve(null)
+    if (!DEPLOYED_ENV) return Promise.resolve(null)
     if (opts.fresh) configPromise = undefined
-    // A failed load is not cached, so the next request retries instead of falling back to Coder.
+    // A failed load is not cached, so the next request retries.
     configPromise ??= loadConfig().catch((e) => {
         configPromise = undefined
         throw e

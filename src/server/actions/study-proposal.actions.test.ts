@@ -35,7 +35,7 @@ import { submitCodeReviewDecisionAction } from '@/server/actions/code-review.act
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { fetchNavUnreadAction } from '@/server/actions/study-dashboard.actions'
 import type { StudyJobStatus } from '@/database/types'
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { SendMessageCommand } from '@aws-sdk/client-sqs'
 import { deliver } from '@/server/mailgun'
 import { CLERK_ADMIN_ORG_SLUG } from '@/lib/types'
@@ -99,10 +99,6 @@ const expectCodeLocked = (result: unknown) =>
     expect(result).toMatchObject({ error: { code: expect.stringContaining('submitted for review') } })
 
 describe('Request Study Actions', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })

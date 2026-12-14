@@ -23,8 +23,6 @@ const baseProps = {
     mainFile: '',
     templateFileNames: [],
     dataPartnerName: 'Test Data Partner',
-    canEditInIde: true,
-    ideOwnerName: null,
     onSelectMain: vi.fn(),
     onView: vi.fn(),
     onEdit: vi.fn(),

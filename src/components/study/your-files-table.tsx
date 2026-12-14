@@ -57,9 +57,6 @@ const TOOLTIPS = {
     deleteMain: 'Main file cannot be deleted. Set another file as main first.',
 } as const
 
-const editLockedTooltip = (ideOwnerName: string | null) =>
-    `Only ${ideOwnerName ?? 'the assigned researcher'} can edit this study files in the IDE`
-
 const COLUMN_WIDTHS = {
     mainFile: 108,
     fileName: 220,
@@ -175,8 +172,6 @@ type FileActionsProps = {
     fileName: string
     isMain: boolean
     isEditable: boolean
-    canEditInIde: boolean
-    ideOwnerName: string | null
     onEdit: (fileName: string) => void
     onDownload: (fileName: string) => void
     onDelete: (fileName: string) => void
@@ -184,29 +179,18 @@ type FileActionsProps = {
 
 const enabledIconColor = (isEnabled: boolean) => (isEnabled ? semanticColor('icon.light') : undefined)
 
-const FileActions: FC<FileActionsProps> = ({
-    fileName,
-    isMain,
-    isEditable,
-    canEditInIde,
-    ideOwnerName,
-    onEdit,
-    onDownload,
-    onDelete,
-}) => (
+const FileActions: FC<FileActionsProps> = ({ fileName, isMain, isEditable, onEdit, onDownload, onDelete }) => (
     <Group gap="xs" justify="center" wrap="nowrap">
         {/* Transparent so none of these glyphs sit on a tile, including on hover. */}
-        {/* Two reasons the pencil goes dead, and they need different tooltips: the page is
-            view-only, or another researcher holds the IDE. */}
-        <Tooltip label={canEditInIde ? TOOLTIPS.edit : editLockedTooltip(ideOwnerName)} withArrow multiline maw={240}>
+        <Tooltip label={TOOLTIPS.edit} withArrow multiline maw={240}>
             <ActionIcon
                 variant="transparent"
                 color="grey"
-                disabled={!isEditable || !canEditInIde}
+                disabled={!isEditable}
                 aria-label={`Edit ${fileName} in IDE`}
                 onClick={() => onEdit(fileName)}
             >
-                <PencilSimpleIcon size={20} weight="bold" color={enabledIconColor(isEditable && canEditInIde)} />
+                <PencilSimpleIcon size={20} weight="bold" color={enabledIconColor(isEditable)} />
             </ActionIcon>
         </Tooltip>
         <Tooltip label={TOOLTIPS.download} withArrow>
@@ -241,8 +225,6 @@ type FileRowProps = {
     isTemplate: boolean
     dataPartnerName: string
     isEditable: boolean
-    canEditInIde: boolean
-    ideOwnerName: string | null
     onSelectMain: (fileName: string) => void
     onView: (fileName: string) => void
     onEdit: (fileName: string) => void
@@ -256,8 +238,6 @@ const FileRow: FC<FileRowProps> = ({
     isTemplate,
     dataPartnerName,
     isEditable,
-    canEditInIde,
-    ideOwnerName,
     onSelectMain,
     onView,
     onEdit,
@@ -288,8 +268,6 @@ const FileRow: FC<FileRowProps> = ({
                     fileName={file.name}
                     isMain={isMain}
                     isEditable={isEditable}
-                    canEditInIde={canEditInIde}
-                    ideOwnerName={ideOwnerName}
                     onEdit={onEdit}
                     onDownload={onDownload}
                     onDelete={onDelete}
@@ -314,8 +292,6 @@ type YourFilesTableProps = {
     templateFileNames?: string[]
     dataPartnerName: string
     isEditable?: boolean
-    canEditInIde?: boolean
-    ideOwnerName?: string | null
     onSelectMain: (fileName: string) => void
     onView: (fileName: string) => void
     onEdit: (fileName: string) => void
@@ -329,8 +305,6 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
     templateFileNames = [],
     dataPartnerName,
     isEditable = true,
-    canEditInIde = true,
-    ideOwnerName = null,
     onSelectMain,
     onView,
     onEdit,
@@ -372,8 +346,6 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
                             isTemplate={templateFileNames.includes(file.name)}
                             dataPartnerName={dataPartnerName}
                             isEditable={isEditable}
-                            canEditInIde={canEditInIde}
-                            ideOwnerName={ideOwnerName}
                             onSelectMain={onSelectMain}
                             onView={onView}
                             onEdit={onEdit}

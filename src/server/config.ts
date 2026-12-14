@@ -26,20 +26,14 @@ const envSchema = z.object({
     CONTAINERIZER_PROJECT_NAME: z.string().optional(),
     SCANNER_PROJECT_NAME: z.string().optional(),
     MICROVM_IMAGE_PROJECT_NAME: z.string().optional(),
-    // Set to 'microvm' by iac where the research IDE runs in Lambda MicroVMs instead of Coder.
-    IDE_BACKEND: z.string().optional(),
     SEMGREP_RULES_BUCKET: z.string().optional(),
     SEMGREP_RULES_BUCKET_OWNER: z.string().optional(),
     SEMGREP_RULESET_ENV: z.string().optional(),
     SEMGREP_RULESET_UPSTREAM_ENV: z.string().optional(),
     SEMGREP_RUNNER_FUNCTION_NAME: z.string().optional(),
     CODEBUILD_WEBHOOK_SECRET: z.string().optional(),
-    CODER_API_ENDPOINT: z.string().optional(),
-    CODER_TOKEN: z.string().optional(),
-    CODER_TEMPLATE: z.string().optional(),
-    CODER_FILES: z.string().optional(),
-    CODER_SAMPLE_DATA_POSTGRES_HOST: z.string().optional(),
-    CODER_SAMPLE_DATA_ADMIN_POSTGRES_USER: z.string().optional(),
+    SAMPLE_DATA_POSTGRES_HOST: z.string().optional(),
+    SAMPLE_DATA_ADMIN_POSTGRES_USER: z.string().optional(),
     CLERK_SECRET_KEY: z.string().optional(),
     CLERK_JWT_KEY: z.string().optional(),
     CLERK_AUTHORIZED_PARTIES: z.string().optional(),
@@ -101,7 +95,6 @@ export const SINGLE_USER_EDITING = env.SINGLE_USER_EDITING === 't'
 export const clerkOrgSyncEnabled = (vars: Record<string, string | undefined> = process.env) =>
     (vars.ENVIRONMENT_ID || 'local') !== 'local' && !/^pr\d+$/.test(vars.DEPLOY_ID ?? '')
 export const DEPLOYED_ENV = !CI_ENV && ENVIRONMENT_ID !== 'local'
-export const CODER_DISABLED = Boolean(CI_ENV || DEV_ENV)
 
 export const APP_BASE_URL = `http${PROD_BUILD ? 's' : ''}://${env.DOMAIN_NAME || 'safeinsights.org'}`
 

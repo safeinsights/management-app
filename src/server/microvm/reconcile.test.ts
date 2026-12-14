@@ -18,7 +18,7 @@ vi.mock('@/lib/logger', () => ({
     __esModule: true,
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
-vi.mock('./config', () => ({ getMicrovmConfig: vi.fn(), isMicrovmBackend: () => true }))
+vi.mock('./config', () => ({ getMicrovmConfig: vi.fn() }))
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
     SIMULATE_CODE_BUILD: false,

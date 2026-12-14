@@ -10,7 +10,7 @@ vi.mock('@/server/aws', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/aws')>()),
     triggerMicrovmImageBuild: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock('./config', () => ({ getMicrovmConfig: vi.fn(), isMicrovmBackend: () => true }))
+vi.mock('./config', () => ({ getMicrovmConfig: vi.fn() }))
 vi.mock('@/lib/logger', () => ({
     __esModule: true,
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },

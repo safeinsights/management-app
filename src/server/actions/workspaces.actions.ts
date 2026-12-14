@@ -2,16 +2,10 @@
 
 import { listStudyFiles } from '@/server/workspace-files'
 import { getMicrovmConfig } from '@/server/microvm/config'
-import { ensureMicrovm, getMicrovmLaunchStatus } from '@/server/microvm/workspaces'
+import { ensureMicrovm, getMicrovmLaunchStatus, type WorkspaceLaunchStatus } from '@/server/microvm/workspaces'
+import { copyStarterCodeIntoWorkspace } from '@/server/starter-code'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import {
-    copyStarterCodeIntoWorkspace,
-    createUserAndWorkspace,
-    getCoderWorkspaceLaunchStatus,
-    type WorkspaceLaunchStatus,
-} from '../coder'
-import { CODER_DISABLED } from '@/server/config'
 import {
     latestActivityPerWorkspaceFile,
     latestCodeSubmissionAt,
@@ -19,9 +13,7 @@ import {
     latestSubmittedJobForStudy,
 } from '@/server/db/queries'
 import { ensureRoundJobForLaunch, markStudyOpened } from '@/server/db/mutations'
-import { copyStarterCodeIntoDevWorkspace, initializeDevWorkspaceFiles } from '@/server/dev'
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
-import { type DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
@@ -75,15 +67,7 @@ export const listWorkspaceFilesAction = new Action('listWorkspaceFilesAction', {
         }
     })
 
-const requireIdeOwner = async (db: DBExecutor, studyId: string, userId: string) => {
-    const { ideOwnerId } = await db
-        .selectFrom('study')
-        .select('ideOwnerId')
-        .where('id', '=', studyId)
-        .executeTakeFirstOrThrow()
-
-    if (ideOwnerId !== userId) throw new ActionFailure('The IDE for this study is locked to another researcher')
-}
+const IDE_NOT_DEPLOYED = 'The IDE runs only in deployed environments. Upload your code files instead.'
 
 // Kept out of the polled status action: the baseline reset and build POST must run once per
 // launch, not on every refetch.
@@ -95,48 +79,20 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    // A middleware, not an in-handler check: the claim below is irreversible, so a closed round has
-    // to be refused before ideOwnerId is written.
+    // A middleware, not an in-handler check: a launch opens a round job, so a closed round has to be
+    // refused before anything is written.
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId }, session }) => {
         if (!session) throw new Error('Unauthorized')
+        if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)
 
-        // Every researcher with IDE access shares the study's one MicroVM and edits in it together,
-        // so the one-owner lock below is Coder's alone.
-        if (await getMicrovmConfig()) {
-            const hasWorkspaceFiles = await studyHasWorkspaceFiles(studyId)
-            const roundJob = await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
-            if (roundJob.created) await markStudyOpened(db, { studyId, userId: session.user.id })
-            const { microvmId } = await ensureMicrovm(studyId)
-            return { success: true, workspace: { id: microvmId } }
-        }
-
-        // OTTER-693: claiming here rather than in the UI covers both entry points the card names,
-        // since the Launch IDE button and the table's pencil both land on this action. The `is null`
-        // guard is what makes it first-come: a later launch by anyone leaves the owner alone.
-        await db
-            .updateTable('study')
-            .set({ ideOwnerId: session.user.id })
-            .where('id', '=', studyId)
-            .where('ideOwnerId', 'is', null)
-            .execute()
-
-        // Reading the claim back is what makes the lock real: 'load IDE' is granted to the whole
-        // lab, and the Coder workspace is keyed on the study, so without this a teammate's launch
-        // would hand them the owner's workspace.
-        await requireIdeOwner(db, studyId, session.user.id)
-
+        // Every researcher with IDE access shares the study's one MicroVM and edits in it together.
         const hasWorkspaceFiles = await studyHasWorkspaceFiles(studyId)
         const roundJob = await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
         // Only opening a round moves the badges; a relaunch from the table pencil must not clear what others changed.
         if (roundJob.created) await markStudyOpened(db, { studyId, userId: session.user.id })
-        if (CODER_DISABLED) {
-            return {
-                success: true,
-                workspace: { id: `dev-workspace-${studyId}` },
-            }
-        }
-        return await createUserAndWorkspace(studyId)
+        const { microvmId } = await ensureMicrovm(studyId)
+        return { success: true, workspace: { id: microvmId } }
     })
 
 /**
@@ -155,9 +111,7 @@ export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePrelo
         const state = await studyCodeStateFor(db, studyId)
         if (!state || !canResearcherChangeCodeFiles(state)) return { preloaded: false }
 
-        const templateName = CODER_DISABLED
-            ? await copyStarterCodeIntoDevWorkspace(studyId, db)
-            : await copyStarterCodeIntoWorkspace(studyId, db)
+        const templateName = await copyStarterCodeIntoWorkspace(studyId, db)
         if (!templateName) return { preloaded: false }
 
         // Starring it here rather than in the client: the card wants the main file marked on the
@@ -173,55 +127,21 @@ export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePrelo
         return { preloaded: true }
     })
 
-const cursorsSchema = z
-    .object({
-        build: z.number().nullable(),
-        agent: z.number().nullable(),
-    })
-    .optional()
-
 export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStatusAction', {})
-    .params(
-        z.object({
-            studyId: z.string().nonempty(),
-            cursors: cursorsSchema,
-        }),
-    )
+    .params(z.object({ studyId: z.string().nonempty() }))
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .handler(async ({ db, params: { studyId, cursors }, session }): Promise<WorkspaceLaunchStatus> => {
+    .handler(async ({ db, params: { studyId }, session }): Promise<WorkspaceLaunchStatus> => {
         if (!session) throw new Error('Unauthorized')
+        if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)
 
         // Shared by everyone with IDE access; see ensureWorkspaceAction.
-        if (await getMicrovmConfig()) {
-            const { fullName } = await db
-                .selectFrom('user')
-                .select('fullName')
-                .where('id', '=', session.user.id)
-                .executeTakeFirstOrThrow()
-            return await getMicrovmLaunchStatus(studyId, { id: session.user.id, name: fullName })
-        }
-
-        // Defence in depth behind ensureWorkspaceAction: this hands back the workspace url, so it
-        // must not answer a researcher the study's IDE is not locked to.
-        await requireIdeOwner(db, studyId, session.user.id)
-
-        if (CODER_DISABLED) {
-            await initializeDevWorkspaceFiles(studyId)
-            return {
-                buildStatus: 'running',
-                buildLogLines: [],
-                agentStatus: null,
-                agentLogLines: [],
-                ready: true,
-                failed: false,
-                reason: 'dev workspace ready',
-                failureMessage: null,
-                cursors: { build: null, agent: null },
-                url: `https://coder.dev.example.com/workspace/${studyId}`,
-            }
-        }
-        return await getCoderWorkspaceLaunchStatus(studyId, cursors)
+        const { fullName } = await db
+            .selectFrom('user')
+            .select('fullName')
+            .where('id', '=', session.user.id)
+            .executeTakeFirstOrThrow()
+        return await getMicrovmLaunchStatus(studyId, { id: session.user.id, name: fullName })
     })
 
 export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {})
@@ -278,40 +198,5 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
             createdAt: studyJob.createdAt.toISOString(),
             mainFileName: null,
             fileNames: [],
-        }
-    })
-
-/**
- * OTTER-693: who, if anyone, holds this study's IDE. `isOwnedByViewer` is resolved here rather than
- * handing the id to the client, so the UI never has to know the caller's own user id to decide
- * whether the pencil and Launch IDE are theirs to use.
- */
-export const getIdeOwnerAction = new Action('getIdeOwnerAction', {})
-    .params(z.object({ studyId: z.string() }))
-    .middleware(withStudySubject)
-    .requireAbilityTo('load', 'IDE')
-    .handler(async ({ db, params: { studyId }, session }) => {
-        if (!session) throw new Error('Unauthorized')
-
-        // Everyone with IDE access shares the study's MicroVM (see ensureWorkspaceAction), so to each
-        // viewer it reads as theirs: the controls enable and the one-owner lock warning stays hidden.
-        if (await getMicrovmConfig()) return { isClaimed: true, isOwnedByViewer: true, ownerName: null, isShared: true }
-
-        const study = await db
-            .selectFrom('study')
-            .leftJoin('user', 'user.id', 'study.ideOwnerId')
-            .select(['study.ideOwnerId', 'user.fullName as ownerName'])
-            .where('study.id', '=', studyId)
-            .executeTakeFirst()
-
-        if (!study?.ideOwnerId) {
-            return { isClaimed: false, isOwnedByViewer: false, ownerName: null, isShared: false }
-        }
-
-        return {
-            isClaimed: true,
-            isOwnedByViewer: study.ideOwnerId === session.user.id,
-            ownerName: study.ownerName,
-            isShared: false,
         }
     })

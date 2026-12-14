@@ -3,12 +3,8 @@ import { StudyCodeEmptyView } from './study-code-empty-view'
 
 const baseProps = {
     launchWorkspace: vi.fn(),
-    isLaunching: false,
     uploadFiles: vi.fn(),
     isUploading: false,
-    isIdeClaimed: false,
-    canEditInIde: true,
-    ideOwnerName: null,
     starterFiles: [],
 }
 

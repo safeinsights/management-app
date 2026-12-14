@@ -15,8 +15,7 @@ import { getS3Client } from '@/server/aws'
 import { APP_BASE_URL, env } from '@/server/config'
 import { fetchCodeEnvForStudyId } from '@/server/db/queries'
 import { currentDb } from '@/server/request-context'
-import { initializeWorkspaceCodeFiles } from '@/server/coder/workspaces'
-import type { WorkspaceLaunchStatus } from '@/server/coder/types'
+import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
 import { listStudyFiles, studyFileStore } from '@/server/workspace-files'
 import logger from '@/lib/logger'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
@@ -87,8 +86,8 @@ async function claudeApiKey(config: MicrovmConfig): Promise<string | undefined> 
     return config.claudeApiKeySecret ? secretString(config.claudeApiKeySecret) : undefined
 }
 
-// Each sample-data secret holds one <PARTNER>_<DB>_DB_URL key, which the Coder template exposed as an
-// environment variable of the same name. A database whose secret is missing is skipped rather than
+// Each sample-data secret holds one <PARTNER>_<DB>_DB_URL key, which the IDE reads from an environment
+// variable of the same name. A database whose secret is missing is skipped rather than
 // failing the launch, as a cluster may not be deployed in every environment.
 async function sampleDataEnvironment(config: MicrovmConfig): Promise<Record<string, string>> {
     const entries = await Promise.all(
@@ -162,7 +161,7 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
             imageIdentifier: config.imageArn,
             executionRoleArn: config.executionRoleArn,
             ingressNetworkConnectors: [managedConnector('HTTP_INGRESS')],
-            // Through the VPC, so the IDE reaches the sample-data databases as Coder workspaces did.
+            // Through the VPC, so the IDE reaches the sample-data databases.
             egressNetworkConnectors: [config.egressConnectorArn],
             idlePolicy: {
                 maxIdleDurationSeconds: MAX_IDLE_SECONDS,
@@ -198,18 +197,16 @@ export async function ensureMicrovm(studyId: string): Promise<{ microvmId: strin
     return { microvmId: await launchMicrovm(config, studyId) }
 }
 
-const status = (
-    fields: Partial<WorkspaceLaunchStatus> & Pick<WorkspaceLaunchStatus, 'reason'>,
-): WorkspaceLaunchStatus => ({
-    buildStatus: 'running',
-    buildLogLines: [],
-    agentStatus: null,
-    agentLogLines: [],
-    ready: false,
-    failed: false,
-    cursors: { build: null, agent: null },
+export type WorkspaceLaunchStatus = {
+    /** Set once the IDE is ready; the browser goes there. */
+    url: string | null
+    failed: boolean
+    reason: string
+}
+
+const status = (fields: Partial<WorkspaceLaunchStatus> & Pick<WorkspaceLaunchStatus, 'reason'>) => ({
     url: null,
-    failureMessage: null,
+    failed: false,
     ...fields,
 })
 
@@ -247,20 +244,20 @@ async function launchToken(config: MicrovmConfig, studyId: string, user: LaunchU
 export async function getMicrovmLaunchStatus(studyId: string, user: LaunchUser): Promise<WorkspaceLaunchStatus> {
     const config = await requireConfig()
     const record = await readRecord(config.workspacesBucket, studyId)
-    if (!record) return status({ failed: true, buildStatus: 'failed', reason: 'no MicroVM has been launched' })
+    if (!record) return status({ failed: true, reason: 'no MicroVM has been launched' })
 
     const deadline = Date.now() + READY_WAIT_MS
     for (;;) {
         const vm = await microvmState(record.microvmId)
         if (!vm || !LIVE_STATES.includes(vm.state)) {
             const reason = `MicroVM ${record.microvmId} is ${vm?.state ?? 'gone'}: ${vm?.reason ?? ''}`
-            return status({ failed: true, buildStatus: 'failed', reason })
+            return status({ failed: true, reason })
         }
         // A suspended MicroVM resumes on its first request, so it is as good as running.
         if (vm.state !== 'PENDING') {
             const token = await launchToken(config, studyId, user)
             const url = `https://${config.ideDomain}/_auth/${studyId}/?t=${token}`
-            return status({ ready: true, reason: `MicroVM ${vm.state}`, url })
+            return status({ reason: `MicroVM ${vm.state}`, url })
         }
         if (Date.now() > deadline) return status({ reason: 'MicroVM is starting' })
         await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS))

@@ -133,7 +133,6 @@ build_app_if_changed() {
     }
     # The same copy steps as bin/app-test and bin/ci-server.
     cp -r public .next/standalone/
-    mkdir -p .next/standalone/coder-files
     cp -r .next/static .next/standalone/.next/
     echo "$want" >"$FINGERPRINT_FILE"
     app_rebuilt=true

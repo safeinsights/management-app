@@ -8,10 +8,9 @@ import { ensureMicrovm } from './workspaces'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
-    CODER_DISABLED: false,
+    DEPLOYED_ENV: true,
 }))
-vi.stubEnv('IDE_BACKEND', 'microvm')
-vi.mock('@/server/coder/workspaces', () => ({
+vi.mock('@/server/starter-code', () => ({
     initializeWorkspaceCodeFiles: async () => undefined,
 }))
 vi.mock('@/server/workspace-files', () => ({
