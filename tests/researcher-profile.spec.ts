@@ -1,26 +1,32 @@
 import { Routes } from '@/lib/routes/definitions'
 import { authFileFor, expect, goto, reload, test, TestingUsers, withRole, type Page } from './e2e.helpers'
-import { ENCLAVE_SLUG, resolveUserId, seedProposalPendingReview } from './e2e.seed'
+import {
+    ENCLAVE_SLUG,
+    resolveUserId,
+    seedEmptyResearcherProfile,
+    seedProposalPendingReview,
+    withSharedStateLock,
+} from './e2e.seed'
 
 // The researcher's professional profile, written by its owner and read by a reviewer from a study.
 
 test.use({ storageState: authFileFor('researcher') })
 
-// A section is its card. It opens for editing on its own while incomplete, or through its Edit button.
+// A section is its card, and it opens for editing on its own while incomplete.
 function section(page: Page, heading: string) {
     return page
         .locator('.mantine-Paper-root')
         .filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
 }
 
-async function openSection(page: Page, heading: string) {
-    const card = section(page, heading)
-    if ((await card.locator('form').count()) === 0) await card.getByRole('button', { name: 'Edit' }).click()
-    return card.locator('form')
-}
-
+// The profile belongs to the fixture user every worker shares, so copies of this test take turns.
 test('Researcher fills in their professional profile', async ({ page }) => {
+    await withSharedStateLock('researcher-profile', () => fillInProfile(page))
+})
+
+async function fillInProfile(page: Page) {
     const stamp = Date.now().toString(36)
+    await seedEmptyResearcherProfile('researcher')
     await goto(page, Routes.researcherProfile)
     await expect(page.getByRole('heading', { name: 'Researcher profile', level: 1 })).toBeVisible()
 
@@ -28,23 +34,15 @@ test('Researcher fills in their professional profile', async ({ page }) => {
     // workers' assertions carry the fixture's name.
     await expect(section(page, 'Personal information')).toContainText(TestingUsers.researcher.identifier)
 
-    const education = await openSection(page, 'Highest level of education')
+    const education = section(page, 'Highest level of education').locator('form')
     await education.locator('#educationalInstitution').fill(`Rice University ${stamp}`)
-    // Picking the option already chosen would deselect it (Mantine's allowDeselect), so only choose
-    // the degree when an earlier run has not.
-    const degree = "Master's degree (M.A., M.S., M.Ed.)"
-    if ((await education.locator('#degree').inputValue()) !== degree) {
-        await education.locator('#degree').click()
-        await page.getByRole('option', { name: degree }).click()
-    }
+    await education.locator('#degree').click()
+    await page.getByRole('option', { name: "Master's degree (M.A., M.S., M.Ed.)" }).click()
     await education.locator('#fieldOfStudy').fill('Learning sciences')
     await education.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Education updated')).toBeVisible()
 
     const positions = section(page, 'Current institutional information')
-    if ((await positions.locator('#affiliation').count()) === 0) {
-        await positions.getByText('+ Add another current position').click()
-    }
     await positions.locator('#affiliation').fill(`OpenStax ${stamp}`)
     await positions.locator('#position').fill('Research scientist')
     await positions.locator('#profileUrl').fill('https://example.com/profile')
@@ -52,12 +50,9 @@ test('Researcher fills in their professional profile', async ({ page }) => {
     await expect(page.getByText('Current institutional information updated')).toBeVisible()
     await expect(positions.getByRole('row').filter({ hasText: `OpenStax ${stamp}` })).toBeVisible()
 
-    const research = await openSection(page, 'Research details')
-    // At most five interests, and an earlier run may have left one; the URL is what changes per run.
-    if ((await research.locator('.mantine-Pill-root').count()) === 0) {
-        await research.locator('#researchInterests').fill('Learning analytics')
-        await research.locator('#researchInterests').press('Enter')
-    }
+    const research = section(page, 'Research details').locator('form')
+    await research.locator('#researchInterests').fill('Learning analytics')
+    await research.locator('#researchInterests').press('Enter')
     await research.locator('#detailedPublicationsUrl').fill(`https://example.com/publications/${stamp}`)
     await research.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Research details updated')).toBeVisible()
@@ -66,7 +61,7 @@ test('Researcher fills in their professional profile', async ({ page }) => {
     await expect(page.getByText(`Rice University ${stamp}`)).toBeVisible()
     await expect(page.getByText(`OpenStax ${stamp}`)).toBeVisible()
     await expect(page.getByText(`https://example.com/publications/${stamp}`)).toBeVisible()
-})
+}
 
 test('Reviewer reads the researcher profile from the study', async ({ browser, page, studyFeatures }) => {
     const { studyId } = await seedProposalPendingReview(studyFeatures.uniqueTitle('profile-view'))

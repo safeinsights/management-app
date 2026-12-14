@@ -96,12 +96,11 @@ export async function uploadResubmitFilesExpectingInheritedMain(page: Page) {
     // /resubmit renders the same table as /code, so the same selectors apply.
     await uploadAndExpectFiles(page, ['tests/fixtures/code-samples/analysis.r', 'tests/fixtures/code-samples/code.r'])
     const replaceDialog = page.getByRole('dialog', { name: 'Replace existing file?' })
-    // The rows show before the upload settles, and until it does the drop zone ignores new files, so
-    // the duplicate is offered again until the app asks about it.
-    await expect(async () => {
-        await page.locator('input[type="file"]').setInputFiles('tests/fixtures/code-samples/analysis.r')
-        expect(await replaceDialog.isVisible()).toBe(true)
-    }).toPass()
+    // The rows show before the upload settles, and until it does the drop zone is disabled and
+    // ignores new files.
+    const fileInput = page.locator('input[type="file"]')
+    await expect(page.locator('[data-disabled]').filter({ has: fileInput })).toHaveCount(0)
+    await fileInput.setInputFiles('tests/fixtures/code-samples/analysis.r')
     await expect(replaceDialog).toContainText('A file named analysis.r already exists')
     await replaceDialog.getByRole('button', { name: 'Replace', exact: true }).click()
     await expect(replaceDialog).not.toBeVisible()

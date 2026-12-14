@@ -18,6 +18,8 @@ import {
     navigateToCodeUpload,
     uploadAndExpectFiles,
     confirmStep1,
+    electMainFile,
+    submitCodeForReview,
 } from './study.helpers'
 
 // The study lifecycle's variants: the states and branches tests/study-flow.spec.ts does not drive.
@@ -36,17 +38,8 @@ test('Researcher submits a Python study and the reviewer opens the file', async 
         // collide with it on a case-insensitive filesystem, as analysis.r does for Main.R.
         await uploadAndExpectFiles(page, ['tests/fixtures/code-samples/analysis.py'])
         // Two files now (the template and the upload), so the main one is picked explicitly.
-        await expect(async () => {
-            await page.getByRole('radio', { name: 'Set analysis.py as main file', exact: true }).click()
-            await expect(page.getByRole('radio', { name: 'analysis.py is the main file', exact: true })).toBeVisible()
-        }).toPass()
-
-        const submitButton = page.getByRole('button', { name: /Submit code/i })
-        await expect(submitButton).toBeEnabled()
-        await submitButton.click()
-        const confirmDialog = page.getByRole('dialog', { name: 'Submit code for review?' })
-        await confirmDialog.getByRole('button', { name: 'Submit code', exact: true }).click()
-        await expect(page.getByTestId('status-alert')).toContainText('Code submitted to')
+        await electMainFile(page, 'analysis.py')
+        await submitCodeForReview(page)
     })
 
     await withRole(browser, 'reviewer', async (page) => {

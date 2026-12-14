@@ -204,30 +204,6 @@ const eslintConfig = [
         files: ['src/server/db/queries/**'],
         rules: { 'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone] }] },
     },
-    // A flow takes its inputs as arguments: the deployed tier runs the same file against a real
-    // environment, where there is no shell and the environment is resolved by its own config.
-    {
-        files: ['tests/flows/**/*.ts'],
-        rules: {
-            'no-restricted-imports': [
-                'error',
-                {
-                    paths: [
-                        ...restrictedImportPaths,
-                        { name: 'child_process', message: 'Flows drive the page; call services from tests/api.' },
-                        { name: 'node:child_process', message: 'Flows drive the page; call services from tests/api.' },
-                    ],
-                },
-            ],
-            'no-restricted-syntax': [
-                'error',
-                {
-                    selector: "MemberExpression[object.name='process'][property.name='env']",
-                    message: 'Flows take their inputs as arguments; read the environment in the spec or the config.',
-                },
-            ],
-        },
-    },
     // Custom rules and project-specific configuration
     {
         plugins: {
@@ -255,6 +231,31 @@ const eslintConfig = [
             ],
             semi: ['error', 'never'],
             'import/no-duplicates': 'error',
+        },
+    },
+    // After the block above, whose no-restricted-imports would otherwise replace this one.
+    // A flow takes its inputs as arguments: the deployed tier runs the same file against a real
+    // environment, where there is no shell and the environment is resolved by its own config.
+    {
+        files: ['tests/flows/**/*.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    paths: [
+                        ...restrictedImportPaths,
+                        { name: 'child_process', message: 'Flows drive the page; call services from tests/api.' },
+                        { name: 'node:child_process', message: 'Flows drive the page; call services from tests/api.' },
+                    ],
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "MemberExpression[object.name='process'][property.name='env']",
+                    message: 'Flows take their inputs as arguments; read the environment in the spec or the config.',
+                },
+            ],
         },
     },
     // One way to get a database handle: currentDb() or a required executor. Only the two files

@@ -40,13 +40,14 @@ test('an enclave runs a job end to end over the API', { tag: '@api' }, async ({ 
         containerLocation: `test-container:${jobId}`,
     })
 
-    // Every key of the Data Partner's members, to encrypt the outputs for; the seeds share one key.
+    // Every key of the Data Partner's members, to encrypt the outputs for. The fixture users share one
+    // key; a member added to this database by hand may hold another.
     const fingerprint = await testKeyFingerprint()
     const { keys } = (await (await enclave.jobKeys(jobId!)).json()) as {
         keys: { jobId: string; fingerprint: string }[]
     }
-    expect(keys.length).toBeGreaterThan(0)
-    for (const key of keys) expect(key).toMatchObject({ jobId, fingerprint })
+    expect(keys.map((key) => key.fingerprint)).toContain(fingerprint)
+    for (const key of keys) expect(key).toMatchObject({ jobId })
 
     for (const stage of ['JOB-PROVISIONING', 'JOB-RUNNING'] as const) {
         const response = await enclave.setJobStatus(jobId!, stage)

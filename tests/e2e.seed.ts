@@ -686,6 +686,61 @@ export async function seedOrg({
     return { id: org.id, slug, name }
 }
 
+export async function orgMemberIsAdmin(userId: string, orgSlug: string): Promise<boolean> {
+    const org = await resolveOrg(orgSlug)
+    const row = await db
+        .selectFrom('orgUser')
+        .select('isAdmin')
+        .where('userId', '=', userId)
+        .where('orgId', '=', org.id)
+        .executeTakeFirst()
+    return row?.isAdmin ?? false
+}
+
+// seedOrg orgs outlive their run, and a fixture user who stayed a member of every one would carry
+// hundreds of them in the side nav after a few dozen local runs. Runs from global.setup.ts.
+export async function seedSweepLeftoverOrgMemberships() {
+    const leftover = db
+        .selectFrom('org')
+        .select('id')
+        .where((eb) => eb.or([eb('slug', 'like', 'e2e-enclave-%'), eb('slug', 'like', 'e2e-lab-%')]))
+    await db.deleteFrom('pendingUser').where('orgId', 'in', leftover).execute()
+    await db.deleteFrom('orgUser').where('orgId', 'in', leftover).execute()
+}
+
+// Serializes the tests that write a row every worker shares (a global legal draft, the agent
+// context, a fixture user's profile), so copies of one test under --repeat-each cannot interleave.
+export async function withSharedStateLock<T>(name: string, run: () => Promise<T>): Promise<T> {
+    return db.connection().execute(async (connection) => {
+        await sql`select pg_advisory_lock(hashtext(${name}))`.execute(connection)
+        try {
+            return await run()
+        } finally {
+            await sql`select pg_advisory_unlock(hashtext(${name}))`.execute(connection)
+        }
+    })
+}
+
+// Every section of the profile page opens for editing while incomplete, so an empty profile gives
+// the spec that fills it in one path, whatever an earlier run saved.
+export async function seedEmptyResearcherProfile(role: SeedRole) {
+    const userId = await resolveUserId(role)
+    await db.deleteFrom('researcherPosition').where('userId', '=', userId).execute()
+    await db
+        .updateTable('researcherProfile')
+        .set({
+            educationInstitution: null,
+            educationDegree: null,
+            educationFieldOfStudy: null,
+            educationIsCurrentlyPursuing: false,
+            researchInterests: [],
+            detailedPublicationsUrl: null,
+            featuredPublicationsUrls: [],
+        })
+        .where('userId', '=', userId)
+        .execute()
+}
+
 // An open invitation, as orgAdminInviteUserAction leaves it.
 export async function seedInvite({
     orgSlug,

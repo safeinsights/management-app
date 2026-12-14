@@ -9,6 +9,7 @@ import {
     REVIEWER_ADMIN_ORG_SLUG,
     seedLegalDocuments,
     seedRestoreTestPublicKey,
+    seedSweepLeftoverOrgMemberships,
 } from './e2e.seed'
 
 const ROLES: TestingRole[] = ['researcher', 'reviewer', 'admin', 'legal']
@@ -57,6 +58,8 @@ export default async function globalSetup(config: FullConfig) {
     for (const role of ROLES) {
         await seedRestoreTestPublicKey(role)
     }
+
+    await seedSweepLeftoverOrgMemberships()
 
     // Cannot happen in a spec: legal documents are global, so publishing one mid-run would
     // block every other worker's user.

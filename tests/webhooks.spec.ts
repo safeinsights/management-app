@@ -2,12 +2,12 @@ import { Routes } from '@/lib/routes/definitions'
 import { expect, goto, readTestSupportFile, reload, test, visitAsRole, withRole, type Page } from './e2e.helpers'
 import {
     ENCLAVE_SLUG,
-    REVIEWER_ADMIN_ORG_SLUG,
     jobFileTypes,
     jobStatusRows,
     seedCodeApprovedJobReady,
     seedCodeEnv,
     seedCodeSubmitted,
+    seedOrg,
 } from './e2e.seed'
 import { createWebhookClient } from './api/webhook-client'
 import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './study.helpers'
@@ -120,13 +120,15 @@ test(
     { tag: '@webhook' },
     async ({ browser, request, studyFeatures }) => {
         const suffix = studyFeatures.uniqueTitle('scan').replace(/\W+/g, '-').toLowerCase()
+        // Its own org, so the rows never pile up on the settings page other specs drive.
+        const org = await seedOrg({ type: 'enclave', adminRoles: ['reviewer'] })
         const passing = await seedCodeEnv({
-            orgSlug: 'reviewer-is-org-admin',
+            orgSlug: org.slug,
             name: `Env ${suffix}`,
             identifier: `e2e_${suffix}`,
         })
         const failing = await seedCodeEnv({
-            orgSlug: 'reviewer-is-org-admin',
+            orgSlug: org.slug,
             name: `Env failing ${suffix}`,
             identifier: `e2e_fail_${suffix}`,
         })
@@ -134,7 +136,7 @@ test(
         const results = 'EVERYTHING IS FINE!'
 
         await withRole(browser, 'reviewer', async (page) => {
-            await visitAsRole(page, Routes.adminSettings({ orgSlug: REVIEWER_ADMIN_ORG_SLUG }))
+            await visitAsRole(page, Routes.adminSettings({ orgSlug: org.slug }))
             await expect(codeEnvRow(page, passing.name)).toContainText('Scan Pending')
 
             expect(

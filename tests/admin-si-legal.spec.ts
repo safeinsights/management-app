@@ -1,7 +1,12 @@
 import { Routes } from '@/lib/routes/definitions'
 import type { Locator } from '@playwright/test'
 import { authFileFor, expect, goto, test, TestingUsers, withRole, type Page } from './e2e.helpers'
-import { seedApprovedAwaitingStudyAgreement, seedClearUnpublishedLegalDrafts, seedOrg } from './e2e.seed'
+import {
+    seedApprovedAwaitingStudyAgreement,
+    seedClearUnpublishedLegalDrafts,
+    seedOrg,
+    withSharedStateLock,
+} from './e2e.seed'
 import { openStudy } from './study.helpers'
 
 // The SI admin's legal page: the global documents (drafted but never published here, since a
@@ -14,7 +19,12 @@ test.use({ storageState: authFileFor('admin') })
 const SIGNED_ON = '2026-01-15'
 const SIGNED_ON_SHOWN = 'Jan 15, 2026'
 
+// There is one Terms of Service draft per database, so copies of this test take turns.
 test('SI admin saves a Terms of Service draft without publishing it', { tag: '@admin' }, async ({ page }) => {
+    await withSharedStateLock('tos-draft', () => saveTermsOfServiceDraft(page))
+})
+
+async function saveTermsOfServiceDraft(page: Page) {
     // The draft this test saves would otherwise greet the next run on the review step.
     await seedClearUnpublishedLegalDrafts('TOS')
     await goto(page, Routes.adminSafeinsightsLegal)
@@ -58,7 +68,7 @@ test('SI admin saves a Terms of Service draft without publishing it', { tag: '@a
     await expect(panel.getByRole('heading', { name: 'Terms of Service acknowledgements' })).toBeVisible()
     const adminRow = await findRowAcrossPages(panel, TestingUsers.admin.identifier)
     await expect(adminRow.getByRole('cell', { name: '2', exact: true })).toBeVisible()
-})
+}
 
 // Walks a paginated datatable until a row with `text` is on the page; fails on the last page.
 async function findRowAcrossPages(table: Locator, text: string) {

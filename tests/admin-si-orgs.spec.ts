@@ -1,5 +1,6 @@
 import { Routes } from '@/lib/routes/definitions'
-import { authFileFor, expect, goto, readTestSupportFile, reload, test } from './e2e.helpers'
+import { authFileFor, expect, goto, readTestSupportFile, reload, test, type Page } from './e2e.helpers'
+import { withSharedStateLock } from './e2e.seed'
 
 // The SI admin's organization table and the AI assistant's context, on /admin/safeinsights.
 // Only the SI admin can open it; orgs created here are the test's own and are deleted again.
@@ -61,8 +62,13 @@ test('SI admin creates, edits and deletes an organization', { tag: '@admin' }, a
 
 const CONTEXT_LABELS = ['System context', 'R context', 'Python context'] as const
 
-// The three editors are the global rows of agent_context; the values are unique per run.
+// The three editors are the global rows of agent_context, so copies of this test take turns; the
+// values are unique per run.
 test('SI admin saves the AI assistant context', { tag: '@admin' }, async ({ page }) => {
+    await withSharedStateLock('agent-context', () => saveAgentContext(page))
+})
+
+async function saveAgentContext(page: Page) {
     const stamp = Date.now().toString(36)
     const valueFor = (label: string) => `${label} written by the e2e suite ${stamp}`
 
@@ -79,4 +85,4 @@ test('SI admin saves the AI assistant context', { tag: '@admin' }, async ({ page
     for (const label of CONTEXT_LABELS) {
         await expect(page.getByLabel(label, { exact: true })).toHaveValue(valueFor(label))
     }
-})
+}
