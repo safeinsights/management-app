@@ -105,7 +105,8 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
         // so the one-owner lock below is Coder's alone.
         if (await getMicrovmConfig()) {
             const hasWorkspaceFiles = await studyHasWorkspaceFiles(studyId)
-            await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
+            const roundJob = await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
+            if (roundJob.created) await markStudyOpened(db, { studyId, userId: session.user.id })
             const { microvmId } = await ensureMicrovm(studyId)
             return { success: true, workspace: { id: microvmId } }
         }
