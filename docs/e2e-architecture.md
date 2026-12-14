@@ -22,6 +22,7 @@ tests/
   deployed/     config (every timeout constant, target resolution), env (qa-review's account
                 variables), totp, auth (real Clerk sign-in), fixtures, mail.tm, sign-up, lifecycle
                 helpers, smoke/ and full/ specs, README
+  e2e-coverage.ts, e2e-coverage.exceptions.ts   the route coverage check and map
   no-inline-deployed-timeouts.mjs               the lint rule behind "no inline timeouts" (deployed tier)
 bin/app-test, bin/ci-server, bin/test-e2e-up    the hermetic harness
 bin/e2e-deployed                                the deployed wrapper CI and laptops use
@@ -57,6 +58,10 @@ webhook specs sign with `CODEBUILD_WEBHOOK_SECRET`. The enclave side of the job 
 in-process (`tests/api/enclave-client.ts` signs with `tests/support/private_key.pem`, which every
 fixture user also holds as their public key, so the decrypt flows work on both sides).
 
+`pnpm run checks` fails when a route in `src/lib/routes/definitions.ts` or under `src/app/api/**`
+has neither a test nor an entry in `tests/e2e-coverage.exceptions.ts`. `pnpm run e2e:coverage-map`
+writes the full route-to-test map to `docs/e2e-coverage.md`, which is not checked in.
+
 Not yet covered here: the collaborative editor itself. The default run sets `SINGLE_USER_EDITING`,
 so the editor service never starts. Running `services/editor` locally against the Clerk fake needs
 the service to accept a fake token when `E2E_FAKE_CLERK` is set, which is a product change
@@ -83,7 +88,7 @@ deleted by the test that ends the chain or by `global.teardown.ts`.
 
 ## Where things stand (2026-10-27)
 
-- Hermetic: 100 tests, three consecutive green runs at `retries: 0`.
+- Hermetic: 100 tests, three consecutive green runs at `retries: 0`, every route covered or excepted.
 - Deployed: the anonymous smoke checks pass against Dev; everything that signs in needs the shared
   accounts' credentials, which only a qa-review keyring holder can export. The account-dependent
   specs are written against the product's current copy and selectors and have been linted,
