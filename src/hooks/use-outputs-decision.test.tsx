@@ -3,6 +3,7 @@ import * as Y from 'yjs'
 import {
     act,
     createTestQueryWrapper,
+    db,
     describe,
     expect,
     faker,
@@ -20,6 +21,7 @@ import { memoryRouter } from 'next-router-mock'
 import { createFakeYjsProvider } from '@/tests/yjs.helpers'
 import { OUTPUTS_DECISION_MAP_NAME } from '@/lib/collaboration-documents'
 import { lexicalJson } from '@/lib/lexical'
+import { Routes } from '@/lib/routes'
 import {
     isOutputsReviewEditable,
     OUTPUTS_DECIDED_NOTICE,
@@ -28,7 +30,6 @@ import {
     OUTPUTS_FEEDBACK_MAX_CHARACTERS,
 } from '@/lib/outputs-review'
 import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
-import { Routes } from '@/lib/routes'
 import {
     OutputsReviewFeedbackProviderShare,
     usePublishOutputsReviewFeedbackProvider,
@@ -313,6 +314,57 @@ describe('useOutputsDecision with a collaborative provider', () => {
 
         expect(result.current.selected).toBe('share-outputs')
         expect(doc.getMap(OUTPUTS_DECISION_MAP_NAME).get('decision')).toBe('share-outputs')
+    })
+})
+
+describe('useOutputsDecision with a decidable job', () => {
+    it('a double confirm records one decision and stays locked until the page leaves', async () => {
+        memoryRouter.setCurrentUrl('/start')
+        const { org: enclave } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job } = await insertTestStudyJobData({ org: enclave, jobStatus: 'RUN-COMPLETE' })
+        const QueryWrapper = createTestQueryWrapper()
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryWrapper>
+                <OutputsReviewFeedbackProviderShare>{children}</OutputsReviewFeedbackProviderShare>
+            </QueryWrapper>
+        )
+        const { result } = renderHook(
+            () =>
+                useOutputsDecision({
+                    orgSlug: enclave.slug,
+                    studyId: study.id,
+                    jobId: job.id,
+                    labName: LAB,
+                    decryptedFiles: [],
+                }),
+            { wrapper },
+        )
+
+        act(() => result.current.onFeedbackChange(lexicalJson('Outputs look clean, no PII observed.')))
+        act(() => result.current.onSelect('share-feedback-only'))
+        act(() => result.current.attemptSubmit())
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.confirmSubmit()
+            result.current.confirmSubmit()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id })),
+        )
+        const decisions = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('reviewKind', '=', 'RESULTS')
+            .execute()
+        expect(decisions).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: OUTPUTS_DECISION_FAILURE.title }),
+        )
+        expect(result.current.isSubmitting).toBe(true)
     })
 })
 

@@ -31,12 +31,7 @@ export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutatio
     const pathname = usePathname()
     const { tabId } = useStudyEvents()
     const triggerKickOut = useTriggerStudyKickOut()
-    const {
-        mutate,
-        isPending,
-        isSuccess,
-        variables: pendingReview,
-    } = useMutation({
+    const mutation = useMutation({
         mutationFn: (args: SubmitCodeReviewArgs) =>
             submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabId }),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
@@ -54,8 +49,7 @@ export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutatio
         },
     })
 
-    const submitReview = useSubmitOnce(mutate)
+    const { submit: submitReview, isSubmitting } = useSubmitOnce(mutation)
 
-    // isPending clears when the action resolves, before the decided page replaces this one.
-    return { submitReview, isSubmitting: isPending || isSuccess, pendingReview }
+    return { submitReview, isSubmitting, pendingReview: mutation.variables }
 }

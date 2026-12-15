@@ -156,15 +156,6 @@ export const StudyCode = ({
         openConfirm()
     }
 
-    /**
-     * The confirmation deliberately stays open with both buttons dead until the submission
-     * resolves, which is what stops a second click becoming a second submission.
-     */
-    const handleConfirmSubmit = () => {
-        if (ide.isDirectSubmitting) return
-        ide.submitDirectly()
-    }
-
     return (
         <>
             <Stack gap="xxl">
@@ -207,7 +198,7 @@ export const StudyCode = ({
             <SubmitConfirmationModal
                 isOpen={confirmOpen}
                 onClose={closeConfirm}
-                onConfirm={handleConfirmSubmit}
+                onConfirm={ide.submitDirectly}
                 isSubmitting={ide.isDirectSubmitting}
                 {...submitCodeModalCopy(dataPartnerName)}
             />
