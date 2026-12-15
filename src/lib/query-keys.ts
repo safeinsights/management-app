@@ -17,7 +17,6 @@ export const queryKeys = {
     workspaceFiles: (studyId: string) => ['study', studyId, 'workspace-files'] as const,
     lastJob: (studyId: string) => ['study', studyId, 'last-job'] as const,
     starterCodeInfo: (studyId: string) => ['study', studyId, 'starter-code-info'] as const,
-    starterCodePreload: (studyId: string) => ['study', studyId, 'starter-code-preload'] as const,
     workspaceBuildStatus: (studyId: string) => ['study', studyId, 'workspace-build-status'] as const,
     ideOwner: (studyId: string) => ['study', studyId, 'ide-owner'] as const,
     studyResearcherProfile: (studyId: string, userId: string) =>
@@ -25,12 +24,16 @@ export const queryKeys = {
     // Shared by the layout's gate and the proposal step's notice, so one request answers both.
     studyAgreement: (studyId: string) => ['study', studyId, 'agreement'] as const,
 
+    // A write, so outside the study prefix: an invalidation of study(studyId) must not run it again.
+    starterCodePreload: (studyId: string) => ['starter-code-preload', studyId] as const,
+
     jobAll: () => ['job'] as const,
     job: (jobId: string) => ['job', jobId] as const,
     jobCodeFile: (jobId: string, fileName: string | null) => ['job', jobId, 'code-file', fileName] as const,
     // A resubmit reuses the job id, so the round's submit time keeps the previous round's analysis
     // from being served as current (OTTER-775 review).
     jobAnalysis: (jobId: string, submittedAtMs: number) => ['job', jobId, 'analysis', submittedAtMs] as const,
+    jobFileActivityAll: (jobId: string) => ['job', jobId, 'file-activity'] as const,
     jobFileActivity: (jobId: string, orgSlug: string) => ['job', jobId, 'file-activity', orgSlug] as const,
     // Role is part of the key so a dual-role user is not served the other role's cache.
     jobEncryptedFiles: (jobId: string, role: 'researcher' | 'reviewer', fingerprint?: string) =>

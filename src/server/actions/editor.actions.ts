@@ -5,21 +5,7 @@ import { latestJobQuery } from '@/server/db/queries'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 
-export const getYjsDocumentUpdatedAtAction = new Action('getYjsDocumentUpdatedAtAction')
-    .params(z.object({ documentName: z.string(), studyId: z.string() }))
-    .middleware(withStudyAccessSubject)
-    .requireAbilityTo('view', 'Study')
-    .handler(async ({ db, params: { documentName } }) => {
-        const row = await db
-            .selectFrom('yjsDocument')
-            .select('updatedAt')
-            .where('name', '=', documentName)
-            .executeTakeFirst()
-
-        return row?.updatedAt?.toISOString() ?? null
-    })
-
-// Status-poll fallback for clients that miss the live stateless kick-out event. `studyJobId` is for
+// Status-poll fallback for clients that miss the server's study change event. `studyJobId` is for
 // screens whose round is closed by a job status: the newest row alone can hide a decision, because an
 // asynchronous CODE-SCANNED row may land after FILES-APPROVED on the same job (OTTER-726).
 export const getStudyStatusAction = new Action('getStudyStatusAction')

@@ -6,10 +6,9 @@ import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
 import { FormField, nativeFieldProps } from '@/components/form-field'
-import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
 import { ProposalStepHeader } from '@/components/study/proposal-step-header'
 import type { PageHeaderStep } from '@/components/page-header'
-import { DatasetMultiSelect } from '@/components/dataset-multi-select'
+import { DatasetMultiSelect, useDatasetsLoadError } from '@/components/dataset-multi-select'
 import {
     SaveStatusAnnouncer,
     SaveStatusIndicator,
@@ -17,7 +16,7 @@ import {
     type SaveStatusValue,
 } from '@/components/save-status'
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
-import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
+import { useIsAwaitingSavedValues, type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
 import { languageLabels } from '@/lib/languages'
 import type { Language } from '@/database/types'
@@ -56,14 +55,20 @@ interface ProposalFieldsSectionProps {
     explorePanel?: ReactNode
 }
 
-function useDatasetsHandlers(form: UseFormReturnType<ProposalFormValues>, yjsForm: ReturnType<typeof useYjsFormMap>) {
+function useDatasetsField(
+    form: UseFormReturnType<ProposalFormValues>,
+    yjsForm: ReturnType<typeof useYjsFormMap>,
+    enclaveOrgSlug?: string,
+) {
     const onChange = (datasets: string[]) => {
         form.setFieldValue('datasets', datasets)
         yjsForm.pushField('datasets', datasets)
     }
     const onBlur = () => form.validateField('datasets')
 
-    return { onChange, onBlur }
+    const loadError = useDatasetsLoadError(enclaveOrgSlug)
+
+    return { onChange, onBlur, error: loadError ?? form.errors.datasets }
 }
 
 interface DatasetsOfInterestFieldProps {
@@ -72,6 +77,7 @@ interface DatasetsOfInterestFieldProps {
     orgName: string
     enclaveOrgSlug?: string
     saveStatus: SaveStatusValue
+    isAwaitingSavedValues: boolean
 }
 
 const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
@@ -80,8 +86,9 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     orgName,
     enclaveOrgSlug,
     saveStatus,
+    isAwaitingSavedValues,
 }) => {
-    const { onChange, onBlur } = useDatasetsHandlers(form, yjsForm)
+    const { onChange, onBlur, error } = useDatasetsField(form, yjsForm, enclaveOrgSlug)
 
     return (
         <FormField
@@ -89,7 +96,7 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
             label="Dataset(s) of interest"
             required
             description={datasetsDescription(orgName)}
-            error={form.errors.datasets}
+            error={error}
             validatesOnBlur
         >
             <Group align="center" gap="xxl">
@@ -100,9 +107,10 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
                         value={form.values.datasets}
                         onChange={onChange}
                         onBlur={onBlur}
-                        error={form.errors.datasets}
+                        error={error}
                         suppressOwnError
                         required
+                        isAwaitingValue={isAwaitingSavedValues}
                         orgSlug={enclaveOrgSlug}
                         // The card removes placeholder text from every input.
                         placeholder=""
@@ -151,9 +159,16 @@ interface PrincipalInvestigatorFieldProps {
     yjsForm: ReturnType<typeof useYjsFormMap>
     members: MemberOption[]
     saveStatus: SaveStatusValue
+    isAwaitingSavedValues: boolean
 }
 
-const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form, yjsForm, members, saveStatus }) => {
+const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({
+    form,
+    yjsForm,
+    members,
+    saveStatus,
+    isAwaitingSavedValues,
+}) => {
     const { onChange, onBlur } = usePrincipalInvestigatorHandlers(form, yjsForm, members)
 
     return (
@@ -173,6 +188,7 @@ const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form,
                     searchable
                     data={members}
                     value={form.values.piUserId || null}
+                    disabled={isAwaitingSavedValues}
                     onChange={onChange}
                     onBlur={onBlur}
                     {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
@@ -182,16 +198,6 @@ const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({ form,
         </FormField>
     )
 }
-
-// Figma measures each gap from the input box, so the row a field renders under it (FormField's
-// reserved error line, the editor's counter) comes out of the gap.
-const ERROR_ROW_HEIGHT = `calc(var(--mantine-spacing-xs) + ${ERROR_LINE_MIN_HEIGHT})`
-const COUNTER_ROW_HEIGHT =
-    'calc(var(--mantine-spacing-xxs) + var(--mantine-font-size-xs) * var(--mantine-line-height-xs))'
-
-const GapBelow: FC<{ gap: 'xl' | 'xxl'; rowHeight: string; children: ReactNode }> = ({ gap, rowHeight, children }) => (
-    <Box mb={`calc(var(--mantine-spacing-${gap}) - ${rowHeight})`}>{children}</Box>
-)
 
 const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) => (
     <Group gap="xs" wrap="nowrap">
@@ -223,7 +229,7 @@ type ProposalFieldListProps = Pick<
     | 'researcherName'
     | 'enclaveOrgSlug'
     | 'isDraftCreator'
-> & { datasetsSaveStatus: SaveStatusValue; piSaveStatus: SaveStatusValue }
+> & { datasetsSaveStatus: SaveStatusValue; piSaveStatus: SaveStatusValue; isAwaitingSavedValues: boolean }
 
 const ProposalFieldList: FC<ProposalFieldListProps> = ({
     studyId,
@@ -237,32 +243,37 @@ const ProposalFieldList: FC<ProposalFieldListProps> = ({
     isDraftCreator = false,
     datasetsSaveStatus,
     piSaveStatus,
+    isAwaitingSavedValues,
 }) => (
-    <Stack gap={0}>
-        <GapBelow gap="xl" rowHeight={ERROR_ROW_HEIGHT}>
+    <Stack gap="xxl">
+        <Stack gap="xl">
             <DatasetsOfInterestField
                 form={form}
                 yjsForm={yjsForm}
                 orgName={orgName}
                 enclaveOrgSlug={enclaveOrgSlug}
                 saveStatus={datasetsSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
             />
-        </GapBelow>
 
-        {editableTextFields.map((field) => (
-            <GapBelow key={field.id} gap="xl" rowHeight={COUNTER_ROW_HEIGHT}>
+            {editableTextFields.map((field) => (
                 <ProposalTextFieldEntry
+                    key={field.id}
                     field={field}
                     form={form}
                     studyId={studyId}
                     websocketProvider={websocketProvider}
                 />
-            </GapBelow>
-        ))}
+            ))}
 
-        <GapBelow gap="xxl" rowHeight={ERROR_ROW_HEIGHT}>
-            <PrincipalInvestigatorField form={form} yjsForm={yjsForm} members={members} saveStatus={piSaveStatus} />
-        </GapBelow>
+            <PrincipalInvestigatorField
+                form={form}
+                yjsForm={yjsForm}
+                members={members}
+                saveStatus={piSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
+            />
+        </Stack>
 
         <ResearcherField researcherName={researcherName} orgName={orgName} isDraftCreator={isDraftCreator} />
     </Stack>
@@ -292,6 +303,9 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     // once (OTTER-675); the editors keep their own regions.
     const fieldsAnnouncedStatus = announcedSaveStatus([datasetsSaveStatus, piSaveStatus])
 
+    // Datasets and PI share the one doc, so they unlock together.
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
+
     const intro = proposalIntroText(orgName)
 
     return (
@@ -311,6 +325,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                                 orgName={orgName}
                                 datasetsSaveStatus={datasetsSaveStatus}
                                 piSaveStatus={piSaveStatus}
+                                isAwaitingSavedValues={isAwaitingSavedValues}
                             />
                         </Stack>
                     </Stack>

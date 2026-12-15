@@ -21,6 +21,9 @@ function useStarterCodePreload(studyId: string) {
         queryKey: queryKeys.starterCodePreload(studyId),
         queryFn: () => ensureStarterCodePreloadAction({ studyId }),
         staleTime: Infinity,
+        // A write, so off the global poll and the study key prefix: a refetch would bring back a
+        // template emptied out in the IDE.
+        refetchInterval: false,
         // Best-effort like /code: a failed copy still shows the files, straight away.
         retry: false,
     })
@@ -33,7 +36,7 @@ type ExploreFilesProps = { studyId: string; dataPartnerName: string }
 const ExploreFilesSection: FC<ExploreFilesProps> = ({ studyId, dataPartnerName }) => {
     const ide = useIDEFiles({ studyId })
 
-    return <YourFilesSection ide={ide} dataPartnerName={dataPartnerName} isExploreMode />
+    return <YourFilesSection ide={ide} dataPartnerName={dataPartnerName} layout="explore" />
 }
 
 const ExploreFiles: FC<ExploreFilesProps> = ({ studyId, dataPartnerName }) => {

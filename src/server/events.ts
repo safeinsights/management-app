@@ -10,7 +10,7 @@ import * as Sentry from '@sentry/nextjs'
 import dayjs from 'dayjs'
 import { after } from 'next/server'
 import { enqueueJob, isJobQueueConfigured } from './jobs/queue'
-import { runJob, type JobMessage, type JobPayload } from './jobs/registry'
+import type { JobMessage, JobPayload } from './jobs/registry'
 import { getOrgInfoForUserId, siUser } from './db/queries'
 
 // These run after the calling action has completed, and inside a performsMutations action only once
@@ -168,7 +168,11 @@ export const onStudyDraftCreated = deferred(async ({ studyId, userId }: StudyEve
     })
 })
 
-const runJobInProcess = deferred(runJob)
+// Loaded on use: the registry imports job-scan.ts, which imports this file through job-transitions.ts.
+const runJobInProcess = deferred(async (message: JobMessage) => {
+    const { runJob } = await import('./jobs/registry')
+    await runJob(message)
+})
 
 // Awaited from afterCommit, so the message is sent before the response and names committed rows.
 // A job can take minutes, which after() cannot hold open in a Lambda, so the queue is the real path

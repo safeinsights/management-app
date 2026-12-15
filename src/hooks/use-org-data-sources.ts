@@ -19,5 +19,8 @@ export function useOrgDataSources(orgSlugOverride?: string) {
     const dataSources = query.data && !isActionError(query.data) ? query.data : []
     const options = dataSources.map((ds) => ({ value: ds.id, label: ds.name }))
 
-    return { options, isLoading: query.isLoading }
+    // Only a failed first load: a failed background refetch still has the earlier options to show.
+    const loadError = query.isLoadingError ? query.error : null
+
+    return { options, isLoading: query.isLoading, loadError }
 }

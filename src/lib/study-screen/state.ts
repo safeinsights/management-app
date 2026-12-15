@@ -73,15 +73,17 @@ export function projectStudyState(raw: RawStudyState): StudyState {
     // Neither persistence layer clears itself on submit, so a submitted study would otherwise
     // report Step 2 progress it can no longer resume.
     const isDraft = raw.status === 'DRAFT'
+    const hasAnyJob = raw.jobs.length > 0
 
     return {
         status: raw.status,
         isDraft,
         // A job on a draft means the researcher launched the IDE from Explore example data, on Step 2.
-        hasStep2Progress: isDraft && (draftHasStep2Progress(raw) || raw.hasStep2CollabDoc || raw.jobs.length > 0),
+        hasStep2Progress: isDraft && (draftHasStep2Progress(raw) || raw.hasStep2CollabDoc || hasAnyJob),
         researcherAgreementsAcked: !!raw.researcherAgreementsAckedAt,
         reviewerAgreementsAcked: !!raw.reviewerAgreementsAckedAt,
-        hasAnyJob: raw.jobs.length > 0,
+        hasAnyJob,
+        hasCodeRound: hasAnyJob && (raw.status === 'APPROVED' || hasSubmittedCode),
         hasSubmittedCode,
         codeDecision,
         codeAwaitingDecision,

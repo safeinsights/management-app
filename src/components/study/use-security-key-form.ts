@@ -40,6 +40,8 @@ type UseSecurityKeyFormOptions = {
     /** Lets the caller hold the typed key, for a form that unmounts while its text must survive. */
     value?: string
     onValueChange?: (value: string) => void
+    /** Shows the empty-key error when the field is left blank, for a key the page requires. */
+    validateOnBlur?: boolean
 }
 
 // Shared with the code run history's up-front decrypt, so a row and its own key form read one
@@ -86,12 +88,15 @@ export function useSecurityKeyForm({
     onKeyAccepted,
     value: heldValue,
     onValueChange,
+    validateOnBlur = false,
 }: UseSecurityKeyFormOptions) {
     const [ownValue, setOwnValue] = useState('')
     const value = heldValue ?? ownValue
     const setValue = onValueChange ?? setOwnValue
     const [error, setError] = useState<string>()
     const inputRef = useRef<HTMLTextAreaElement>(null)
+    // Only a failed attempt takes focus back: an error raised on blur would trap the user in the field.
+    const refocusOnError = useRef(false)
     const queryClient = useQueryClient()
     const isResearcher = type === 'researcher'
 
@@ -101,9 +106,14 @@ export function useSecurityKeyForm({
         enabled: !isResearcher,
     })
 
-    const failInvalid = useCallback(() => setError(SECURITY_KEY_ERRORS.invalid), [])
+    const failAttempt = useCallback((message: string) => {
+        refocusOnError.current = true
+        setError(message)
+    }, [])
 
-    const failDecrypt = useCallback((err: Error) => setError(decryptErrorMessage(err)), [])
+    const failInvalid = useCallback(() => failAttempt(SECURITY_KEY_ERRORS.invalid), [failAttempt])
+
+    const failDecrypt = useCallback((err: Error) => failAttempt(decryptErrorMessage(err)), [failAttempt])
 
     const { decrypt, isPending } = useDecryptFiles({
         encryptedFiles,
@@ -128,10 +138,26 @@ export function useSecurityKeyForm({
     })
 
     useEffect(() => {
-        if (error && !isPending) {
+        if (error && !isPending && refocusOnError.current) {
+            refocusOnError.current = false
             inputRef.current?.focus()
         }
     }, [error, isPending])
+
+    const handleChange = useCallback(
+        (next: string) => {
+            setValue(next)
+            setError(undefined)
+        },
+        [setValue],
+    )
+
+    // A blur from the window losing focus (leaving to copy the key) is not the user leaving the field empty.
+    const handleBlur = useCallback(() => {
+        if (!validateOnBlur || value.trim() || !document.hasFocus()) return
+        refocusOnError.current = false
+        setError(SECURITY_KEY_ERRORS.empty)
+    }, [validateOnBlur, value])
 
     const handleSubmit = useCallback(() => {
         if (isPending) return
@@ -150,17 +176,18 @@ export function useSecurityKeyForm({
         // A reviewer's empty answer, or a failed fetch, is not a bad key. A researcher's empty answer
         // is: it holds only the wraps for the key entered, and decrypting nothing fails as invalid.
         if (!isResearcher && !encryptedFiles?.length) {
-            setError(SECURITY_KEY_ERRORS.noFiles)
+            failAttempt(SECURITY_KEY_ERRORS.noFiles)
             return
         }
 
         setError(undefined)
         decrypt(trimmed)
-    }, [isPending, isLoadingFiles, isResearcher, encryptedFiles, value, decrypt])
+    }, [isPending, isLoadingFiles, isResearcher, encryptedFiles, value, decrypt, failAttempt])
 
     return {
         value,
-        setValue,
+        handleChange,
+        handleBlur,
         error,
         isDecrypting: isPending,
         isLoadingFiles,

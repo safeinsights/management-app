@@ -216,6 +216,20 @@ describe('projectStudyState', () => {
         expect(s.hasStep2Progress).toBe(true)
     })
 
+    it('hasCodeRound: a job counts once the proposal is approved or code was submitted from it', () => {
+        const explored = [job(ID1, ['INITIATED'])]
+        for (const status of ['DRAFT', 'PENDING-REVIEW', 'CHANGE-REQUESTED', 'REJECTED'] as const) {
+            const s = projectStudyState(raw({ status, jobs: explored }))
+            expect(s.hasAnyJob).toBe(true)
+            expect(s.hasCodeRound).toBe(false)
+        }
+        expect(projectStudyState(raw({ status: 'APPROVED' })).hasCodeRound).toBe(false)
+        expect(projectStudyState(raw({ status: 'APPROVED', jobs: explored })).hasCodeRound).toBe(true)
+        // A code rejection that ended the study left it REJECTED with its submitted code.
+        const rejected = raw({ status: 'REJECTED', jobs: [job(ID1, ['CODE-SUBMITTED', 'CODE-REJECTED'])] })
+        expect(projectStudyState(rejected).hasCodeRound).toBe(true)
+    })
+
     // Neither persistence layer clears itself on submit, so the projection has to gate.
     it('hasStep2Progress: false for every non-DRAFT status, from any layer', () => {
         const statuses: RawStudyState['status'][] = ['PENDING-REVIEW', 'APPROVED', 'REJECTED', 'CHANGE-REQUESTED']

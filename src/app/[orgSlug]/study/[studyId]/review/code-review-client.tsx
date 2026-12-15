@@ -60,19 +60,7 @@ const flaggedFields = (
     [DECISION_GROUP_ID]: hasDecisionError,
 })
 
-function useCodeReview({
-    orgSlug,
-    studyId,
-    jobId,
-    tabSessionId,
-    labName,
-}: {
-    orgSlug: string
-    studyId: string
-    jobId: string
-    tabSessionId: string
-    labName: string
-}) {
+function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId: string; labName: string }) {
     const feedback = useReviewFeedback(`Enter your feedback for ${labName}.`)
     const decision = useReviewDecision<CodeDecision>()
     const [confirmOpen, { open: openConfirm, close: closeConfirm }] = useDisclosure(false)
@@ -98,7 +86,7 @@ function useCodeReview({
         },
     })
 
-    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId })
+    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, orgSlug })
 
     const handleSubmit = async () => {
         setHasAttemptedSubmit(true)
@@ -251,8 +239,6 @@ function NonEditableBody({ isVisible, nav }: NonEditableBodyProps) {
 }
 
 export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
-    const [tabSessionId] = useState(() => crypto.randomUUID())
-
     const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
     const labName = study.submittingLabName
     const proposalHref = Routes.studyReviewProposal({ orgSlug, studyId: study.id })
@@ -267,7 +253,7 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
         handleConfirmSubmit,
         isSubmitting,
         hasAttemptedSubmit,
-    } = useCodeReview({ orgSlug, studyId: study.id, jobId: job.id, tabSessionId, labName })
+    } = useCodeReview({ orgSlug, studyId: study.id, labName })
 
     return (
         <StudyKickOutProvider
@@ -282,7 +268,7 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
                 <CodeReviewSubmissionListener
                     orgSlug={orgSlug}
                     studyId={study.id}
-                    tabSessionId={tabSessionId}
+                    jobId={job.id}
                     enabled={initiallyEditable}
                 />
                 <EditableBody

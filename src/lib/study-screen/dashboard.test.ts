@@ -25,7 +25,13 @@ describe('resolveDashboardAction (researcher)', () => {
     it('APPROVED with a baseline job, no code submitted → /code', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasSubmittedCode: false }),
+            dstate({
+                status: 'APPROVED',
+                isDraft: false,
+                hasAnyJob: true,
+                hasCodeRound: true,
+                hasSubmittedCode: false,
+            }),
             ctx,
         )
         expect(a.href).toContain('/code')
@@ -37,6 +43,7 @@ describe('resolveDashboardAction (researcher)', () => {
                 status: 'APPROVED',
                 isDraft: false,
                 hasAnyJob: true,
+                hasCodeRound: true,
                 hasSubmittedCode: false,
                 nextCodeRoundInDraft: true,
             }),
@@ -48,7 +55,7 @@ describe('resolveDashboardAction (researcher)', () => {
     it('job activity with code submitted → /view', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasSubmittedCode: true }),
+            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasCodeRound: true, hasSubmittedCode: true }),
             ctx,
         )
         expect(a.href).toContain('/view')
@@ -74,7 +81,7 @@ describe('resolveDashboardAction (researcher)', () => {
     it('REJECTED with submitted code → /view', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'REJECTED', isDraft: false, hasAnyJob: true, hasSubmittedCode: true }),
+            dstate({ status: 'REJECTED', isDraft: false, hasAnyJob: true, hasCodeRound: true, hasSubmittedCode: true }),
             ctx,
         )
         expect(a.href).toBe(Routes.studyView(ctx))

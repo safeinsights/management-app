@@ -7,7 +7,7 @@ import { Routes } from '@/lib/routes'
 import { ProposalForm } from './form'
 import { ProposalProvider } from '@/contexts/proposal'
 import { StudyPageHeader } from '@/components/study/study-page-header'
-import { STUDY_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { countCharacters } from '@/lib/field-limits'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import { PageLayout } from '@/components/page-layout'
@@ -15,7 +15,7 @@ import { EXPLORE_DATA_BANNER_SUBJECT, SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audi
 import { IDE_ONBOARDING_VIDEO_URL } from '@/lib/config'
 import { fetchVideoDurationMinutes } from '@/server/vimeo'
 
-export const metadata: Metadata = { title: 'Study proposal' }
+export const metadata: Metadata = { title: SUBMIT_PROPOSAL_STEP.heading }
 
 export default async function StudyProposalRoute(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
@@ -59,7 +59,7 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
     ])
 
     return (
-        <PageLayout header={<StudyPageHeader study={result} step={STUDY_PROPOSAL_STEP} />}>
+        <PageLayout header={<StudyPageHeader study={result} step={SUBMIT_PROPOSAL_STEP} />}>
             <ProposalProvider
                 studyId={studyId}
                 draftData={{

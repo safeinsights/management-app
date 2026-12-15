@@ -40,11 +40,8 @@ const SHARE_SCREENS = {
 
 const isShareScreen = (screen: ScreenId): screen is SharedOutputsScreenId => screen in SHARE_SCREENS
 
-// Same rule table as the status badge, so the sentence and the badge never disagree.
-const researcherKeyDescription = (state: StudyState): string =>
-    resolvePillId('researcher', state) === 'outputs-reviewed'
-        ? OUTPUTS_KEY_DESCRIPTIONS.viewed
-        : OUTPUTS_KEY_DESCRIPTIONS.awaitingView
+// Same rule table as the status badge, so the key sentence and the badge never disagree.
+const hasViewedSharedOutputs = (state: StudyState) => resolvePillId('researcher', state) === 'outputs-reviewed'
 
 const NOT_FOUND = { title: 'Outputs not found', message: 'This study has no shared outputs to display yet.' }
 
@@ -71,6 +68,7 @@ export async function SharedOutputsScreen({
     const { job, entries, feedbackLoadError, dataPartner, decidedAt, priorRuns } = result
 
     const banner = researcherSharedOutputsBanner(descriptor.screen, { dataPartner })
+    const hasViewed = hasViewedSharedOutputs(projectStudyState(raw))
 
     return (
         <Box bg={semanticColor('surface.page')}>
@@ -82,7 +80,9 @@ export async function SharedOutputsScreen({
                     decidedAt={decidedAt}
                     banner={banner}
                     job={{ id: job.id }}
-                    keyDescription={researcherKeyDescription(projectStudyState(raw))}
+                    keyDescription={hasViewed ? OUTPUTS_KEY_DESCRIPTIONS.viewed : OUTPUTS_KEY_DESCRIPTIONS.awaitingView}
+                    // Like the data partner's post-review page, a revisit does not require the key.
+                    isKeyRequired={!hasViewed}
                     feedbackSection={
                         <CodeRunFeedback
                             feedback={latestRunFeedback(entries, job.id)}

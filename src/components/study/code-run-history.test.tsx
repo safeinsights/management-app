@@ -1,4 +1,5 @@
 import {
+    act,
     db,
     describe,
     expect,
@@ -648,6 +649,29 @@ describe('CodeRunHistory expanded row', () => {
         expect(await within(oldA).findByText('old-a.csv')).toBeVisible()
         expect(within(oldB).getByText(WRONG_KEY_ALERT)).toBeVisible()
         expect(keyInput(oldB)).toHaveValue('draft for b')
+    })
+
+    it("clears a row's key error on input, and leaves a blank row key unflagged on blur", async () => {
+        const { container } = await setupRuns()
+        await openHistory(container)
+        await unlockLatest(container)
+        await userEvent.click(within(container).getByRole('button', { name: 'View all runs' }))
+        const [, oldA] = rows(container)
+        await expandRow(oldA)
+        await within(oldA).findByText(WRONG_KEY_ALERT)
+
+        enterRowKey(oldA, 'not-a-real-key')
+        expect(await within(oldA).findByText(/Invalid key/)).toBeVisible()
+
+        fireEvent.change(keyInput(oldA), { target: { value: '' } })
+        expect(within(oldA).queryByText(/Invalid key/)).toBeNull()
+        expect(keyInput(oldA)).not.toHaveAttribute('aria-invalid', 'true')
+
+        act(() => {
+            keyInput(oldA).focus()
+            keyInput(oldA).blur()
+        })
+        expect(within(oldA).queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
     })
 
     it.each([false, true])(

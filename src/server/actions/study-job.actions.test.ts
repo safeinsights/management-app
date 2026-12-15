@@ -21,6 +21,7 @@ import {
     setTestStudyStatus,
     stampStudyOpened,
     studyOpenedAt,
+    captureStudyEvents,
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
@@ -504,6 +505,30 @@ describe('Study Job Actions', () => {
             ])
         })
 
+        test('the decision publishes one outputs event; the first decrypted visit publishes job-status', async () => {
+            const fixture = await setupResultApprovalFixture()
+            const events = captureStudyEvents()
+            await approve(fixture)
+            signInAsResearcher(fixture)
+            actionResult(
+                await markOutputsDecisionViewedAction({
+                    studyId: fixture.study.id,
+                    decrypted: true,
+                    originTabId: 'tab-1',
+                }),
+            )
+
+            expect(events.events).toEqual([
+                expect.objectContaining({
+                    studyId: fixture.study.id,
+                    jobId: fixture.job.id,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: expect.stringMatching(/.+/) },
+                }),
+                { studyId: fixture.study.id, jobId: fixture.job.id, change: 'job-status', originTabId: 'tab-1' },
+            ])
+        })
+
         test('does not count a visit to shared outputs that are still encrypted', async () => {
             const fixture = await setupResultApprovalFixture()
             await approve(fixture)
@@ -613,8 +638,9 @@ describe('Study Job Actions', () => {
         // than from the submitting client (OTTER-726).
         test('names the reviewer who decided', async () => {
             const { enclave, job, sharedFiles, reviewer } = await setupResultApprovalFixture()
+            const events = captureStudyEvents()
 
-            const result = actionResult(
+            actionResult(
                 await submitOutputsDecisionAction({
                     orgSlug: enclave.slug,
                     studyJobId: job.id,
@@ -624,7 +650,13 @@ describe('Study Job Actions', () => {
                 }),
             )
 
-            expect(result.submitterFullName).toBe(reviewer.fullName)
+            expect(events.events).toEqual([
+                expect.objectContaining({
+                    jobId: job.id,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: reviewer.fullName },
+                }),
+            ])
         })
 
         test('sharing the outputs approves the files, records the keys and stores the feedback', async () => {

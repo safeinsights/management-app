@@ -14,6 +14,7 @@ import { Doc } from 'yjs'
 import type { Provider } from '@lexical/yjs'
 
 import { parseAuthFailureReason, type AuthFailureCode } from '@/lib/realtime/auth-failure'
+import { INFRA_RETRY_DELAY_MS, resendHandshake } from '@/lib/realtime/resend-handshake'
 import { useConnectionPhase } from '@/lib/realtime/yjs-websocket-context'
 import { useProviderSaveStatus } from '@/lib/realtime/use-provider-save-status'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
@@ -214,17 +215,6 @@ const TERMINAL_AUTH_CODES = new Set<AuthFailureCode>([
     'NO_MEMBERSHIP',
     'UNKNOWN',
 ])
-
-// Gives the editor service time to self-heal its DB pool before we retry.
-const INFRA_RETRY_DELAY_MS = 5000
-
-// On a shared socket connect() is a no-op, and detach() leaves a CLOSE the server replays once
-// auth succeeds, dropping the new connection. Resending the handshake is what onOpen does.
-export async function resendHandshake(provider: HocuspocusProvider | null) {
-    if (!provider || provider.isAuthenticated) return
-    await provider.sendToken()
-    provider.startSync()
-}
 
 export function CollaborativeEditor({
     id,

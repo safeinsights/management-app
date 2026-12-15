@@ -2,7 +2,6 @@
 
 import { useCallback, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { useUser } from '@clerk/nextjs'
 import { captureException } from '@sentry/nextjs'
 import { useMutation } from '@/common'
 import { DECISION_GROUP_ID, FEEDBACK_INPUT_ID } from '@/components/study/outputs-decision-section'
@@ -12,12 +11,10 @@ import { focusFirstInvalid } from '@/lib/focus-first-invalid'
 import { buildSharedFiles } from '@/lib/re-wrap-results'
 import { Routes } from '@/lib/routes'
 import { actionResult } from '@/lib/utils'
-import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
-import { useBroadcastProvider } from '@/hooks/use-broadcast-provider'
 import { useOutputsDecisionMap } from '@/hooks/use-outputs-decision-map'
 import { useOutputsReviewFeedbackProvider } from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
-import type { SubmissionEvent } from '@/hooks/use-submission-redirect-listener'
+import { useStudyEvents } from '@/hooks/use-study-events'
 import { OUTPUTS_DECISION_ERRORS, OUTPUTS_FEEDBACK_MAX_CHARACTERS, type OutputsDecision } from '@/lib/outputs-review'
 import type { JobFileInfo } from '@/lib/types'
 import { submitOutputsDecisionAction } from '@/server/actions/study-job.actions'
@@ -29,27 +26,17 @@ type UseOutputsDecisionOptions = {
     jobId: string
     labName: string
     decryptedFiles: JobFileInfo[]
-    /** Distinguishes this tab from the same reviewer's other tabs, which are peers, not the author. */
-    tabSessionId: string
 }
 
 // Visual/DOM order, which is what "focus the first flagged field" means to the user.
 const FIELD_ORDER = [FEEDBACK_INPUT_ID, DECISION_GROUP_ID]
 
-export function useOutputsDecision({
-    orgSlug,
-    studyId,
-    jobId,
-    labName,
-    decryptedFiles,
-    tabSessionId,
-}: UseOutputsDecisionOptions) {
+export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decryptedFiles }: UseOutputsDecisionOptions) {
     const router = useRouter()
-    const { user } = useUser()
-    // The editor's own provider answers whether the feedback reached the service; the broadcast
-    // goes out on its own connection, which the action's document delete cannot take with it.
+    // Distinguishes this tab from the same reviewer's other tabs, which are peers, not the author.
+    const { tabId } = useStudyEvents()
+    // The editor's own provider answers whether the feedback reached the service.
     const provider = useOutputsReviewFeedbackProvider()
-    const broadcastProvider = useBroadcastProvider(outputsReviewFeedbackDocName(jobId))
     const triggerKickOut = useTriggerStudyKickOut()
 
     // The feedback lives in the collaborative document, so it is safe once the editor service has
@@ -96,6 +83,7 @@ export function useOutputsDecision({
                     decision,
                     feedback,
                     sharedFiles,
+                    originTabId: tabId,
                 }),
             )
         },
@@ -114,22 +102,8 @@ export function useOutputsDecision({
 
             showOutputsDecisionFailure({ error, isSaved: isFeedbackSaved() })
         },
-        onSuccess: (result) => {
+        onSuccess: () => {
             setConfirming(null)
-
-            // Closes the review in the other tabs at once. The editor service relays this only for
-            // a job that already carries its decision, so it cannot end a peer's review early.
-            const submittedByClerkId = user?.id
-            if (broadcastProvider && submittedByClerkId) {
-                const event: SubmissionEvent = {
-                    type: 'outputs-review-submitted',
-                    studyId,
-                    submittedByTabId: tabSessionId,
-                    submittedByClerkId,
-                    submittedByName: result.submitterFullName,
-                }
-                broadcastProvider.sendStateless(JSON.stringify(event))
-            }
 
             // The action's refresh() re-runs the server components in its own response, which
             // unmounts the decrypted form so no plaintext stays on screen.

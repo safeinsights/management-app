@@ -29,16 +29,10 @@ export const DASHBOARD_RULES: DashboardRule[] = [
     // Must precede the code-draft rule: /code renders a decided round view-only (OTTER-1073).
     { when: (s) => s.nextCodeRoundInDraft, action: (ctx) => ({ href: Routes.studyResubmit(ctx) }) },
     {
-        when: (s) => s.status === 'APPROVED' && s.hasAnyJob && !s.hasSubmittedCode,
+        when: (s) => s.hasCodeRound && !s.hasSubmittedCode,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),
     },
-    // A draft that explored example data carries its job through review, so a job alone no longer
-    // means code: it takes approval or a submission. A code rejection that ended the study left it
-    // REJECTED with submitted code.
-    {
-        when: (s) => s.hasAnyJob && (s.status === 'APPROVED' || s.hasSubmittedCode),
-        action: (ctx) => ({ href: Routes.studyView(ctx) }),
-    },
+    { when: (s) => s.hasCodeRound, action: (ctx) => ({ href: Routes.studyView(ctx) }) },
     {
         when: (s) => s.status === 'APPROVED' && s.researcherAgreementsAcked,
         action: (ctx) => ({ href: Routes.studyCode(ctx) }),

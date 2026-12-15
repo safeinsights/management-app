@@ -9,7 +9,7 @@ export const VERIFY_OUTPUTS_STEP: PageHeaderStep = { label: 'Step 4', heading: '
 export const REVIEW_OUTPUTS_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Review outputs' }
 export const SUBMIT_CODE_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Submit code' }
 export const EDIT_CODE_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Edit code' }
-export const STUDY_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Submit proposal' }
+export const SUBMIT_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Submit proposal' }
 export const EDIT_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Edit proposal' }
 export const SET_UP_STUDY_STEP: PageHeaderStep = { label: 'Step 1', heading: 'Set up study' }
 
