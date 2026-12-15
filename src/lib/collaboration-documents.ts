@@ -141,6 +141,7 @@ export const STUDY_CHANGES = [
     'code-submitted',
     'code-review-submitted',
     'outputs-review-submitted',
+    'job-file-activity',
     // Sent by the editor itself after its LISTEN connection comes back, never through pg_notify.
     'resync',
 ] as const

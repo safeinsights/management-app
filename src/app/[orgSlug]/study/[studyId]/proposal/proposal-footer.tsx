@@ -29,6 +29,8 @@ interface ProposalFooterProps {
     modalCopy: ConfirmModalCopy
     onSubmit: () => void
     isSubmitting: boolean
+    /** True while the form still holds values older than the saved draft; submitting would send those. */
+    isAwaitingSavedValues: boolean
     /** Validates every form on the page and returns the DOM ids of the fields that failed. */
     validate: () => Set<string>
     orderedFieldIds?: string[]
@@ -73,6 +75,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
     modalCopy,
     onSubmit,
     isSubmitting,
+    isAwaitingSavedValues,
     validate,
     orderedFieldIds,
     hasPreviousStep = false,
@@ -129,7 +132,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
                         id={SUBMIT_BUTTON_ID}
                         size="md"
                         variant="filled"
-                        disabled={isBusy}
+                        disabled={isBusy || isAwaitingSavedValues}
                         loading={isSubmitting}
                         onClick={attemptSubmit}
                     >

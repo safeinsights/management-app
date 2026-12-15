@@ -6,16 +6,21 @@ import {
     BLANK_UUID,
     describe,
     expect,
+    insertTestDataSource,
     it,
+    mockSessionWithTestData,
     renderWithProviders,
     screen,
     waitFor,
+    waitForPendingQueries,
     within,
 } from '@/tests/unit.helpers'
 import { ProposalProvider, useProposal } from '@/contexts/proposal'
+import { DATASETS_LOAD_ERROR } from '@/components/dataset-multi-select'
 import { fieldTestId } from '@/components/form-field'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { proposalFieldsDocName } from '@/lib/collaboration-documents'
+import { DATASETS_FIELD_ID } from './field-ids'
 import { DRAFT_REQUIRED_ERRORS, type ProposalFormValues } from './schema'
 import { ProposalFieldsSection } from './proposal-fields-section'
 
@@ -191,6 +196,41 @@ describe('ProposalFieldsSection datasets field (OTTER-762)', () => {
             screen.getByText(`Select the datasets available through ${ORG_NAME} for this study.`),
         ).toBeInTheDocument()
         expect(screen.queryByText(/You’ll find options based on the selected Data Partner/)).not.toBeInTheDocument()
+    })
+})
+
+describe('ProposalFieldsSection datasets field loading (OTTER-1066)', () => {
+    it('stays disabled and empty until the live draft has synced', async () => {
+        const { org } = await mockSessionWithTestData()
+        const dataSource = await insertTestDataSource({ orgId: org.id, name: 'Tutor Context' })
+        const pill = () => screen.queryByText('Tutor Context', { selector: '.mantine-Pill-label' })
+
+        const { container } = renderWithProviders(
+            <ProposalProvider studyId={STUDY_ID} draftData={{ ...draftData, datasets: [dataSource.id] }}>
+                <SectionOnPage enclaveOrgSlug={org.slug} />
+            </ProposalProvider>,
+        )
+        const field = () => container.querySelector(`input#${DATASETS_FIELD_ID}`)
+
+        await waitForPendingQueries()
+        expect(field()).toBeDisabled()
+        expect(pill()).toBeNull()
+
+        const provider = fieldsProvider()
+        act(() => {
+            provider.isSynced = true
+            provider.__emit('synced')
+        })
+
+        await waitFor(() => expect(pill()).toBeInTheDocument())
+        expect(field()).not.toBeDisabled()
+    })
+
+    it('puts the load failure on the field', async () => {
+        await renderSection({ enclaveOrgSlug: 'no-such-org' })
+
+        const field = within(screen.getByTestId(fieldTestId(DATASETS_FIELD_ID)))
+        expect(await field.findByText(new RegExp(`^${DATASETS_LOAD_ERROR}`))).toBeInTheDocument()
     })
 })
 
