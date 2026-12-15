@@ -68,7 +68,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     return (
         <Stack gap="xxl">
             {/* The files sit inside the step header's card, so Launch IDE rides in its header row
-                rather than the one the Submit code page gives the Code files card. */}
+                rather than the one the Submit code page gives the Files card. */}
             <ProposalStepHeader stepLabel={EDIT_CODE_STEP.label} heading={EDIT_CODE_STEP.heading} action={headerAction}>
                 <YourFilesSection
                     ide={ide}

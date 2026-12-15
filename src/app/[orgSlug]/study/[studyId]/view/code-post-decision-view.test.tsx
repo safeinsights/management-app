@@ -205,12 +205,12 @@ describe('CodePostDecisionView', () => {
     })
 
     describe('code files section', () => {
-        it('renders a standalone Code files section with the submitted code table', async () => {
+        it('renders a standalone Files section with the submitted code table', async () => {
             const { study, job, latestJobStatus } = await setupDecidedStudy('CODE-APPROVED')
             renderView(study, job, [buildEntry({ decision: 'APPROVE' })], latestJobStatus)
 
             const section = screen.getByTestId('submitted-code-files-section')
-            expect(within(section).getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('submitted-code-table')).toBeInTheDocument()
         })
 

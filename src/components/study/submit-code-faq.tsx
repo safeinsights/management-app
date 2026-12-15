@@ -21,68 +21,53 @@ type FaqEntry = {
     answer: ReactNode
 }
 
-/**
- * A function of the Data Partner rather than a constant: three of the answers name them. Two
- * interpolate the name; "What is example data?" deliberately says "a Data Partner" in the
- * generic, which is how the card words it.
- */
+const IDE_ENTRY: FaqEntry = {
+    question: 'What is the SafeInsights IDE?',
+    answer: 'A research workspace built on VS Code. Use it to explore preloaded example data, build and test code (with the same libraries as a Data Partner’s secure enclave), ask an AI assistant, and preview outputs. Because code runs on example data, previews confirm the code works, not what the actual findings will be.',
+}
+
+const EXAMPLE_DATA_ENTRY: FaqEntry = {
+    question: 'What is example data?',
+    answer: 'A dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. Code can be tested against it safely, without accessing real data or using an enclave run. Because the values are not real, example outputs will differ from actual findings.',
+}
+
+const WORK_SAVED_ENTRY: FaqEntry = {
+    question: 'Is work saved after closing this tab or the IDE?',
+    answer: "Yes. All progress is automatically saved in the study's workspace, so it is safe to log out or close either the SafeInsights tab or IDE tab and pick up from the same point.",
+}
+
+const templateEntry = (dataPartnerName: string): FaqEntry => ({
+    question: 'What is the main file template?',
+    answer: <MainFileTemplateCopy dataPartnerName={dataPartnerName} />,
+})
+
 const submitCodeEntries = (dataPartnerName: string): FaqEntry[] => [
-    {
-        question: 'What is the SafeInsights IDE?',
-        answer: 'It is a research workspace built on VS Code. You can explore preloaded example data, build and test code with the same libraries as a Data Partner’s secure enclave, ask an AI assistant about the datasets, and preview your outputs. Because previews run on example data, they confirm your code works, not what your findings will be.',
-    },
+    IDE_ENTRY,
     {
         question: 'Who can use the SafeInsights IDE for a study?',
-        answer: 'Each study’s IDE is assigned to the first person who launches it. Once launched, access cannot be shared or transferred. Confirm with your team who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss your options.',
+        answer: 'Each study’s IDE is assigned to the first person who launches it. Once launched, access cannot be shared or transferred. If working with a group, confirm who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss options.',
     },
-    {
-        question: 'What is example data?',
-        answer: 'It is an example dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. You can test your code against it safely, without accessing real data or using an enclave run. Because the values are not real, your example outputs will be different from your actual findings.',
-    },
+    EXAMPLE_DATA_ENTRY,
     {
         question: 'What is the main file?',
-        answer: 'It is the file that runs first in the secure enclave. It can call other files in your study. Select your main file before submitting.',
+        answer: 'It is the file that runs first in the secure enclave. It can call other files in your study. Select the main file before submitting.',
     },
+    templateEntry(dataPartnerName),
+    WORK_SAVED_ENTRY,
     {
-        question: 'What is the main file template?',
-        answer: <MainFileTemplateCopy dataPartnerName={dataPartnerName} />,
-    },
-    {
-        question: 'Is my work saved if I close this tab or the IDE?',
-        answer: 'Yes. Your work is automatically saved here in your study’s workspace, so you can safely log out or close either the SI tab or IDE tab and pick up right where you left off.',
-    },
-    {
-        question: 'What happens after I submit my code?',
-        answer: `${dataPartnerName} will review your code before it runs in their secure enclave against real data. Once the analysis is complete, ${dataPartnerName} will review the outputs and share them with you. You will receive an email when your outputs are available.`,
+        question: 'What happens after code is submitted?',
+        answer: `${dataPartnerName} will review the code before it runs in their secure enclave against real data. Once the analysis is complete, ${dataPartnerName} will review and share the outputs. An email notification will be sent when the files are available.`,
     },
 ]
 
-const ExploreTemplateAnswer: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) => (
-    <>
-        A template from {dataPartnerName} that connects to their dataset. It is listed below and is preloaded as the
-        starting point when clicking{' '}
-        <Text span inherit fw={fontWeight.semibold}>
-            Launch IDE
-        </Text>
-        . Leave the fixed setup code unchanged, or the code will not work correctly. The rest is a working example with
-        reference notes that can be edited or replaced.
-    </>
-)
-
 // Explore example data runs before the proposal is submitted, so its answers speak to that stage.
 const exploreEntries = (dataPartnerName: string): FaqEntry[] => [
-    {
-        question: 'What is the SafeInsights IDE?',
-        answer: 'A research workspace built on VS Code. Use it to explore preloaded example data, build and test code (with the same libraries as a Data Partner’s secure enclave), ask an AI assistant, and preview outputs. Because code runs on example data, previews confirm the code works, not what the actual findings will be.',
-    },
+    IDE_ENTRY,
     {
         question: 'Who can use the SafeInsights IDE for a study?',
         answer: 'Each study’s IDE is assigned to the first person who launches it, and this single-user access carries over to the code page as well. Once launched, access cannot be shared or transferred. If working with a group, confirm who will be coding before anyone launches the IDE. If the assigned person becomes unavailable, contact support to discuss options.',
     },
-    {
-        question: 'What is example data?',
-        answer: 'A dataset from a Data Partner that mirrors the structure of the real data in their secure enclave but uses made-up values. Code can be tested against it safely, without accessing real data or using an enclave run. Because the values are not real, example outputs will differ from actual findings.',
-    },
+    EXAMPLE_DATA_ENTRY,
     {
         question: 'How can example data be explored?',
         answer: 'Example data is already loaded in the IDE, but it cannot be viewed directly. Query it with code to explore its structure and values.',
@@ -95,14 +80,8 @@ const exploreEntries = (dataPartnerName: string): FaqEntry[] => [
         question: 'What happens to the code after the proposal is submitted?',
         answer: 'All files stay available after the proposal is submitted. Once the proposal is approved, move to the next step and continue from the exact same point.',
     },
-    {
-        question: 'What is the main file template?',
-        answer: <ExploreTemplateAnswer dataPartnerName={dataPartnerName} />,
-    },
-    {
-        question: 'Is work saved after closing this tab or the IDE?',
-        answer: "Yes. All progress is automatically saved in the study's workspace, so it is safe to log out or close either the SafeInsights tab or IDE tab and pick up from the same point.",
-    },
+    templateEntry(dataPartnerName),
+    WORK_SAVED_ENTRY,
 ]
 
 export type FaqContext = 'submit-code' | 'explore'

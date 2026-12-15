@@ -22,6 +22,8 @@ import { SubmitConfirmationModal } from '@/components/modals/submit-confirmation
 import { MainFileTemplateCopy } from './main-file-template-copy'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
+export const FILES_CARD_TITLE = 'Files'
+
 /** Ellipsis past this many characters; the full name goes in the hover tooltip. */
 const FILE_NAME_MAX_CHARS = 50
 

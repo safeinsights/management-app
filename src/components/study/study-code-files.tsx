@@ -16,7 +16,7 @@ type LaunchIdeVisibility = {
 }
 
 /**
- * Whether the header Launch IDE shows. Shared because the Code files card renders it for Submit code
+ * Whether the header Launch IDE shows. Shared because the Files card renders it for Submit code
  * while /resubmit renders it from the step header, and the two must not drift. Explore example data
  * has no empty view to launch from, so its header keeps the button with or without files.
  */
