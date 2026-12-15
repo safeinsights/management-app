@@ -3,6 +3,7 @@
 import { FC } from 'react'
 import { type UseFormReturnType } from '@mantine/form'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
+import { useIsAwaitingSavedValues } from '@/hooks/use-yjs-form-map'
 import type { NavAction } from '@/lib/study-screen'
 import { ProposalFooter } from '@/app/[orgSlug]/study/[studyId]/proposal/proposal-footer'
 import { invalidProposalFieldIds } from '@/app/[orgSlug]/study/[studyId]/proposal/use-proposal-submit-attempt'
@@ -44,7 +45,8 @@ export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
     studyTitle,
     previousStep,
 }) => {
-    const { studyId, form, noteForm, flushNote, resubmit, isSubmitting, isSavingNote } = useEditResubmit()
+    const { studyId, form, yjsForm, noteForm, flushNote, resubmit, isSubmitting, isSavingNote } = useEditResubmit()
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
     const validate = () => invalidResubmitFieldIds(form, noteForm)
 
     return (
@@ -59,6 +61,7 @@ export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
             modalCopy={resubmitModalCopy(orgName)}
             onSubmit={resubmit}
             isSubmitting={isSubmitting}
+            isAwaitingSavedValues={isAwaitingSavedValues}
             validate={validate}
             orderedFieldIds={RESUBMIT_ORDERED_FIELD_IDS}
             flushBeforeLeave={flushNote}

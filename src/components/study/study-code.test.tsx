@@ -1411,6 +1411,50 @@ describe('StudyCode component', () => {
                 expect(await workspaceNames(study.id)).toEqual(['main.R'])
             })
 
+            // A file input fires no change for a selection it already holds, so these reuse one File:
+            // a fresh File per upload would pass without the reset (OTTER-1104).
+            describe('choosing the same file again', () => {
+                const replaceDialog = async () => {
+                    const heading = await screen.findByText('Replace existing file?')
+                    return heading.closest('[role="dialog"]') as HTMLElement
+                }
+
+                it.each(['Cancel', 'Close'])('asks again after %s', async (button) => {
+                    const { study } = await renderWithFiles()
+                    const user = userEvent.setup()
+                    const file = codeFile('main.R', 'print("new")')
+
+                    await user.upload(fileInput(), file)
+                    await user.click(within(await replaceDialog()).getByRole('button', { name: button }))
+                    await waitFor(() => expect(screen.queryByText('Replace existing file?')).not.toBeInTheDocument())
+
+                    await user.upload(fileInput(), file)
+
+                    expect(await replaceDialog()).toHaveTextContent('A file named main.R already exists')
+                    expect(await workspaceNames(study.id)).toEqual(['main.R'])
+                })
+
+                it('asks again after Replace', async () => {
+                    await renderWithFiles()
+                    const user = userEvent.setup()
+                    const file = codeFile('main.R', 'print("new")')
+
+                    await user.upload(fileInput(), file)
+                    await user.click(within(await replaceDialog()).getByRole('button', { name: 'Replace' }))
+                    await waitFor(() => {
+                        expect(notifications.show).toHaveBeenCalledWith(
+                            expect.objectContaining({ title: 'main.R is uploaded.' }),
+                        )
+                    })
+                    await waitForPendingMutations()
+                    await waitFor(() => expect(screen.queryByText('Replace existing file?')).not.toBeInTheDocument())
+
+                    await user.upload(fileInput(), file)
+
+                    expect(await replaceDialog()).toHaveTextContent('A file named main.R already exists')
+                })
+            })
+
             it('overwrites in place on Replace', async () => {
                 const { study } = await uploadColliding()
 

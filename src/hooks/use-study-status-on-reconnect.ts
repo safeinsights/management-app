@@ -8,6 +8,8 @@ import { Routes } from '@/lib/routes'
 import { ActionFailure, isActionError } from '@/lib/errors'
 import { reportError } from '@/components/errors'
 import { showToast } from '@/components/toast-notifications'
+import { hideOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
+import { OUTPUTS_DECIDED_NOTIFICATION_ID } from '@/lib/outputs-review'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
 import type { StudyJobStatus, StudyStatus } from '@/database/types'
 import { useStudyEvents } from '@/hooks/use-study-events'
@@ -152,6 +154,7 @@ export function useStudyStatusOnReconnect({
             }
 
             hasRedirectedRef.current = true
+            if (noticeRef.current.id === OUTPUTS_DECIDED_NOTIFICATION_ID) hideOutputsDecisionFailure()
             showToast({ category: 'info', ...noticeRef.current })
             pushDecided(
                 router,

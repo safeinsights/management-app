@@ -43,6 +43,7 @@ import { APP_SHELL } from '@/lib/constants'
 import { formatInstant } from '@/lib/dates'
 import { isFeedbackOnlyRun, researcherRunDate } from '@/lib/outputs-review'
 import { studyCodeURL } from '@/lib/paths'
+import { holdScrollPosition, releaseScrollPosition } from '@/lib/scroll-hold'
 import type { JobFileInfo } from '@/lib/types'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 import type { PriorCodeRun } from '@/server/db/queries'
@@ -161,6 +162,8 @@ export function usePriorRunOutputs(runs: PriorCodeRun[], role: CodeRunRole = 're
     const [byRun, setByRun] = useState<Record<string, RunOutputs>>({})
     const [announcement, announce] = useAnnouncement()
     const isMounted = useIsMounted()
+    const openRows = useRef(new Map<string, HTMLElement>())
+    useEffect(() => releaseScrollPosition, [])
     const setRun = (runId: string, outputs: RunOutputs) => {
         if (isMounted.current) setByRun((current) => ({ ...current, [runId]: outputs }))
     }
@@ -169,7 +172,10 @@ export function usePriorRunOutputs(runs: PriorCodeRun[], role: CodeRunRole = 're
     return {
         byRun,
         announcement,
+        // Called before React commits the decrypted layout, so the open row is measured where the
+        // reader sees it.
         decryptWith: (privateKey: string) => {
+            holdScrollPosition(openRowOnScreen([...openRows.current.values()]))
             const shared = sharedRuns()
             setByRun(Object.fromEntries(shared.map((run) => [run.id, { status: 'decrypting' } as const])))
             const decrypts = shared.map((run) =>
@@ -194,7 +200,26 @@ export function usePriorRunOutputs(runs: PriorCodeRun[], role: CodeRunRole = 're
             if (isMounted.current) setByRun((current) => ({ ...current, ...results }))
         },
         unlockRun: (runId: string, files: JobFileInfo[]) => setRun(runId, { status: 'unlocked', files }),
+        registerOpenRow: (runId: string, element: HTMLElement | null) => {
+            if (element) openRows.current.set(runId, element)
+            else openRows.current.delete(runId)
+        },
     }
+}
+
+// The topmost open row the reader is on: shown whole, or filling half the area below the header.
+// A sliver at the screen's edge does not count, or holding it would scroll the new outputs away.
+export function openRowOnScreen(rows: HTMLElement[]): HTMLElement | undefined {
+    const viewTop = APP_SHELL.headerHeight
+    const viewHeight = window.innerHeight - viewTop
+    let topmost: { row: HTMLElement; top: number } | undefined
+    for (const row of rows) {
+        const { top, bottom } = row.getBoundingClientRect()
+        const shown = Math.min(bottom, window.innerHeight) - Math.max(top, viewTop)
+        const isRead = shown > 0 && shown >= Math.min(bottom - top, viewHeight / 2)
+        if (isRead && (!topmost || top < topmost.top)) topmost = { row, top }
+    }
+    return topmost?.row
 }
 
 export type PriorRunOutputs = ReturnType<typeof usePriorRunOutputs>
@@ -682,6 +707,7 @@ type CodeRunHistoryRowProps = Omit<RowOutputsProps, 'outputs'> & {
     isExpanded: boolean
     onToggle: (id: string) => void
     registerToggle: (id: string, element: HTMLButtonElement | null) => void
+    registerOpenRow?: PriorRunOutputs['registerOpenRow']
 }
 
 // The badges are the toggle's description, so a collapsed row is heard with its status.
@@ -709,6 +735,7 @@ const CodeRunHistoryRow: FC<CodeRunHistoryRowProps> = ({
     isExpanded,
     onToggle,
     registerToggle,
+    registerOpenRow,
 }) => {
     const nameId = useId()
     const badgesId = useId()
@@ -722,7 +749,12 @@ const CodeRunHistoryRow: FC<CodeRunHistoryRowProps> = ({
     }
 
     return (
-        <Paper withBorder p="lg" data-testid="code-run-history-row">
+        <Paper
+            ref={(element) => registerOpenRow?.(run.id, isExpanded ? element : null)}
+            withBorder
+            p="lg"
+            data-testid="code-run-history-row"
+        >
             <Title ref={headerRef} order={4} fz="lg" fw={fontWeight.semibold} c={semanticColor('text.primary')}>
                 <UnstyledButton
                     ref={(element) => registerToggle(run.id, element)}
@@ -873,6 +905,7 @@ export const CodeRunHistory: FC<CodeRunHistoryProps> = ({
                             isExpanded={history.expandedIds.has(run.id)}
                             onToggle={history.toggleRow}
                             registerToggle={history.registerToggle}
+                            registerOpenRow={outputs?.registerOpenRow}
                         />
                     ))}
                     <ShowAllRuns

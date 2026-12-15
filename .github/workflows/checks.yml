@@ -53,7 +53,7 @@ jobs:
             # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
             - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24
                   check-latest: true
@@ -113,7 +113,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: write
-        uses: safeinsights/ci-workflows/.github/workflows/semgrep.yaml@1e3e7f0a9fd39fa71bccf5aaa7c802464071bc9c # v4.1.0
+        uses: safeinsights/ci-workflows/.github/workflows/semgrep.yaml@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
 
     # Unit tests run in their own job (parallel with e2e) AND are sharded across runners
     # via vitest --shard so the suite's wall-clock is ~total/N instead of total. Each shard
@@ -163,7 +163,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24
                   check-latest: true
@@ -223,6 +223,8 @@ jobs:
         env:
             DATABASE_URL: 'postgres://si:si@localhost:5432/si_test'
             SIMULATE_CODE_BUILD: 't'
+            # Bearer for the CodeBuild webhook specs (tests/api/webhook-client.ts sends the same value).
+            CODEBUILD_WEBHOOK_SECRET: 'e2e-webhook-secret'
             # E2E runs against the in-app Clerk fake (src/lib/clerk-fake), so NO real Clerk
             # secrets are needed. E2E_FAKE_CLERK aliases @clerk/nextjs[/server] to the fake
             # at build time; SINGLE_USER_EDITING renders the standalone editor (no
@@ -247,7 +249,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24
                   check-latest: true
@@ -376,7 +378,7 @@ jobs:
               with:
                   persist-credentials: false
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version: 24
                   check-latest: true
