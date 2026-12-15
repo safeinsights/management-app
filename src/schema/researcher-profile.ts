@@ -75,6 +75,8 @@ export const overProfileLimitError = (max: number) =>
 
 export const PROFILE_URL_ERROR = 'Enter a valid URL (e.g. must start with http:// or https://).'
 
+export const PROFILE_EMAIL_UNVERIFIED_ERROR = 'Select an email address that is verified on your account.'
+
 export const PROFILE_REQUIRED_ERRORS = {
     affiliation: 'Enter your current institution or organization before continuing.',
     position: 'Enter your current position or role before continuing.',

@@ -13,7 +13,11 @@ import {
 } from '@/tests/unit.helpers'
 import { clerkClient } from '@clerk/nextjs/server'
 import { lexicalJson } from '@/lib/lexical'
-import { PROFILE_REQUIRED_ERRORS, type ProfileValues } from '@/schema/researcher-profile'
+import {
+    PROFILE_EMAIL_UNVERIFIED_ERROR,
+    PROFILE_REQUIRED_ERRORS,
+    type ProfileValues,
+} from '@/schema/researcher-profile'
 import {
     getProfessionalProfileAction,
     saveResearcherProfileAction,
@@ -273,7 +277,7 @@ describe('researcher-profile.actions', () => {
 
             const result = await saveResearcherProfileAction({ ...validProfile, email })
 
-            expect(result).toEqual({ error: { email: expect.any(String) } })
+            expect(result).toEqual({ error: { email: PROFILE_EMAIL_UNVERIFIED_ERROR } })
             expect(client.users.updateUser).not.toHaveBeenCalled()
             expect(await savedProfileFor(user.id)).toBeUndefined()
             expect(await emailFor(user.id)).toBe(user.email)

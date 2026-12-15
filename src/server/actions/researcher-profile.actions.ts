@@ -4,6 +4,7 @@ import { Action, ActionFailure, z } from '@/server/actions/action'
 import { withStudyAccessSubject } from '@/server/actions/study-subject'
 import { getClerkEmails, setClerkPrimaryEmail, updateClerkUserName } from '@/server/clerk'
 import {
+    PROFILE_EMAIL_UNVERIFIED_ERROR,
     PROFILE_REQUIRED_ERRORS,
     positionSchema,
     educationSchema,
@@ -61,7 +62,7 @@ async function chosenPrimaryEmail(db: DBExecutor, userId: string, email: string)
         if (verified.length === 0) return null
     }
     const chosen = email ? verified.find(({ emailAddress }) => emailAddress === email) : verified[0]
-    if (!chosen) throw new ActionFailure({ email: 'is not a verified address on this account' })
+    if (!chosen) throw new ActionFailure({ email: PROFILE_EMAIL_UNVERIFIED_ERROR })
     // user.email copies Clerk only at sign-in, so a change made in Settings can leave the two apart.
     return {
         ...chosen,
