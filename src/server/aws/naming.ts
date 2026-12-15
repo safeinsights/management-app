@@ -9,4 +9,3 @@ export const toDbName = (orgSlug: string, identifier: string) => {
 }
 
 export const toAthenaDbName = toDbName
-export const toPgDbName = toDbName

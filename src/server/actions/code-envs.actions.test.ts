@@ -39,7 +39,6 @@ vi.mock('@/server/aws', async () => {
         deleteAthenaDatabase: vi.fn().mockResolvedValue(undefined),
         deleteAllAthenaTables: vi.fn().mockResolvedValue(undefined),
         deleteTestDataBucketPrefix: vi.fn().mockResolvedValue(undefined),
-        deletePgDatabase: vi.fn().mockResolvedValue(undefined),
     }
 })
 

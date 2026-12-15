@@ -75,9 +75,6 @@ importers:
       '@aws-sdk/lib-storage':
         specifier: ^3.1175.0
         version: 3.1189.0(@aws-sdk/client-s3@3.1189.0)
-      '@aws-sdk/rds-signer':
-        specifier: ^3.1175.0
-        version: 3.1189.0
       '@aws-sdk/s3-presigned-post':
         specifier: ^3.1175.0
         version: 3.1189.0
@@ -656,10 +653,6 @@ packages:
 
   '@aws-sdk/nested-clients@3.998.7':
     resolution: {integrity: sha512-1YANVxJzu2OZaHNf5T/BtR0daiaGpoJTmA2d0dUs6U8deiDQytUC/IlZNT8uzby9PZ4QeSY7Bnv7k8WoO8bU+g==}
-    engines: {node: '>=20.0.0'}
-
-  '@aws-sdk/rds-signer@3.1189.0':
-    resolution: {integrity: sha512-Uz6BF2las3Wc8ySBwOO1Jm8B+1AKBGb5GAzWoCcYKVHRBeDedrzm2W926OT3QdmaXUivYRn7B2aCF7n8tL7Afw==}
     engines: {node: '>=20.0.0'}
 
   '@aws-sdk/s3-presigned-post@3.1189.0':
@@ -7187,15 +7180,6 @@ snapshots:
       '@smithy/core': 3.40.0
       '@smithy/fetch-http-handler': 5.8.1
       '@smithy/node-http-handler': 4.14.2
-      '@smithy/types': 4.20.0
-      tslib: 2.8.1
-
-  '@aws-sdk/rds-signer@3.1189.0':
-    dependencies:
-      '@aws-sdk/core': 3.981.4
-      '@aws-sdk/credential-providers': 3.1189.0
-      '@smithy/core': 3.40.0
-      '@smithy/signature-v4': 5.7.6
       '@smithy/types': 4.20.0
       tslib: 2.8.1
 

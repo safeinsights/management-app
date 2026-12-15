@@ -14,8 +14,6 @@ import {
     deleteAllAthenaTables,
     deleteTestDataBucketPrefix,
     toAthenaDbName,
-    deletePgDatabase,
-    toPgDbName,
 } from '@/server/aws'
 import { pathForStarterCode, pathForStarterCodePrefix, pathForSampleData } from '@/lib/paths'
 import { requestImageBuild } from '@/server/microvm/images'
@@ -414,15 +412,11 @@ export const deleteOrgCodeEnvAction = new Action('deleteOrgCodeEnvAction', { per
             )
         }
 
-        if (!SIMULATE_CODE_BUILD) {
-            if (codeEnv.dataSourceType === 'athena') {
-                const dbName = toAthenaDbName(codeEnv.orgSlug, codeEnv.identifier)
-                await deleteAllAthenaTables(dbName)
-                await deleteAthenaDatabase(dbName)
-                await deleteTestDataBucketPrefix(`${codeEnv.orgSlug}/${codeEnv.identifier}`)
-            } else if (codeEnv.dataSourceType === 'postgres') {
-                await deletePgDatabase(toPgDbName(codeEnv.orgSlug, codeEnv.identifier))
-            }
+        if (!SIMULATE_CODE_BUILD && codeEnv.dataSourceType === 'athena') {
+            const dbName = toAthenaDbName(codeEnv.orgSlug, codeEnv.identifier)
+            await deleteAllAthenaTables(dbName)
+            await deleteAthenaDatabase(dbName)
+            await deleteTestDataBucketPrefix(`${codeEnv.orgSlug}/${codeEnv.identifier}`)
         }
 
         await deleteFolderContents(pathForStarterCodePrefix({ orgSlug, codeEnvId: codeEnv.id }))

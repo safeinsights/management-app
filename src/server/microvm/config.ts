@@ -1,8 +1,5 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
-import { DEPLOYED_ENV } from '@/server/config'
-
-// Written by iac's ManagementAppMicrovmStack.
-const CONFIG_PARAMETER = '/safeinsights/microvm-ide'
+import { DEPLOYED_ENV, env } from '@/server/config'
 
 export type MicrovmConfig = {
     // The hash of the IDE layer that every image carries. An image built on another hash is rebuilt.
@@ -28,8 +25,12 @@ export type MicrovmConfig = {
 
 let configPromise: Promise<MicrovmConfig | null> | undefined
 
+// Written by iac's ManagementAppMicrovmStack under a per-slot name that the app stack passes in. No
+// fallback name: a parameter left by another slot would point the IDE at that slot's resources.
 const loadConfig = async (): Promise<MicrovmConfig> => {
-    const { Parameter } = await new SSMClient().send(new GetParameterCommand({ Name: CONFIG_PARAMETER }))
+    const name = env.MICROVM_CONFIG_PARAMETER
+    if (!name) throw new Error('MICROVM_CONFIG_PARAMETER is not set in this deployed environment')
+    const { Parameter } = await new SSMClient().send(new GetParameterCommand({ Name: name }))
     return JSON.parse(Parameter!.Value!)
 }
 

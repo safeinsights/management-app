@@ -1,13 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 
-import {
-    buildTriggerBuildImageCommandInput,
-    s3KeyPrefix,
-    testDataBucketName,
-    toAthenaDbName,
-    toPgDbName,
-    withS3Prefix,
-} from '.'
+import { buildTriggerBuildImageCommandInput, s3KeyPrefix, testDataBucketName, toAthenaDbName, withS3Prefix } from '.'
 
 // The pure builders are tested directly: vitest cannot intercept `@aws-sdk/*` across the
 // externalised CJS boundary. Same reason CODEBUILD_WEBHOOK_SECRET is set in env.
@@ -23,16 +16,6 @@ describe('toAthenaDbName', () => {
 
     it('should handle multiple consecutive dashes', () => {
         expect(toAthenaDbName('org--name', 'env--id')).toBe('org__name_env__id')
-    })
-})
-
-describe('toPgDbName', () => {
-    it('should replace dashes with underscores', () => {
-        expect(toPgDbName('my-org', 'my-env')).toBe('my_org_my_env')
-    })
-
-    it('should produce the same result as toAthenaDbName', () => {
-        expect(toPgDbName('org-name', 'env-id')).toBe(toAthenaDbName('org-name', 'env-id'))
     })
 })
 
