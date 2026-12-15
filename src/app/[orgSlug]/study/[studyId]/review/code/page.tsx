@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { AlertNotFound } from '@/components/errors'
+import { Routes } from '@/lib/routes'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { renderReviewerCodeStep } from '../../_screens/render-screen'
 import { reviewerPageGuard } from '../reviewer-page-guard'
@@ -13,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function StudyReviewCodePage(props: { params: Promise<{ orgSlug: string; studyId: string }> }) {
     const { orgSlug, studyId } = await props.params
 
-    const guard = await reviewerPageGuard(orgSlug, studyId)
+    const guard = await reviewerPageGuard(orgSlug, studyId, Routes.studyReviewCode)
     if (!guard.ok) return guard.render
     const { study } = guard
 

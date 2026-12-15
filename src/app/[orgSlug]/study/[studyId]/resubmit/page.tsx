@@ -20,7 +20,7 @@ export const metadata: Metadata = { title: EDIT_CODE_STEP.heading }
 
 export default async function ResubmitStudyCodePage(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
-    const guard = await researcherPageGuard(await getStudyAction({ studyId }), studyId)
+    const guard = await researcherPageGuard(await getStudyAction({ studyId }), orgSlug, studyId, Routes.studyResubmit)
     if (!guard.ok) return guard.render
     const { study } = guard
 
