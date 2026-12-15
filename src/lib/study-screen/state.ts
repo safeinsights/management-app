@@ -105,8 +105,8 @@ export const awaitingFilesDecisionOnError = (
     s: Pick<StudyState, 'resultsErrored' | 'resultsApproved' | 'resultsRejected'>,
 ): boolean => s.resultsErrored && !s.resultsApproved && !s.resultsRejected
 
-// The reviewer has released a decision on the outputs, whatever it was. Named apart from
-// hasOutputsDecision in @/lib/outputs-review, which asks the same question of raw job statuses.
+// The reviewer has released a decision on the outputs, whatever it was. The projected form of
+// hasOutputsDecision (@/lib/study-job-status), for the rule tables that read StudyState.
 export const isOutputsDecided = (s: Pick<StudyState, 'resultsApproved' | 'resultsRejected'>): boolean =>
     s.resultsApproved || s.resultsRejected
 
