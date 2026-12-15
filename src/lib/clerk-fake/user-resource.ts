@@ -6,6 +6,18 @@ export type FakeUser = ReturnType<typeof buildFakeUser>
 // this a verified address would vanish on the next reload() and the linking flow could never settle.
 const linkedEmails = new Map<string, string[]>()
 
+// On globalThis so every server bundle layer sees the choice; a layer that missed it would sync the
+// fixture's address back over user.email.
+const primaryEmailIds = () => {
+    const g = globalThis as { __clerkFakePrimaryEmailIds?: Map<string, string> }
+    g.__clerkFakePrimaryEmailIds ??= new Map()
+    return g.__clerkFakePrimaryEmailIds
+}
+
+export function setFakePrimaryEmail(fixture: FakeFixture, emailAddressId: string) {
+    primaryEmailIds().set(fixture.clerkId, emailAddressId)
+}
+
 const BACKUP_CODES = ['11111111', '22222222', '33333333']
 
 export function buildFakeUser(fixture: FakeFixture) {
@@ -15,6 +27,16 @@ export function buildFakeUser(fixture: FakeFixture) {
     const backupCodeEnabled = fixture.backupCodeEnabled ?? false
     // Like Clerk, an enrollment issues codes only to a user who has none yet.
     const enrollmentCodes = () => (backupCodeEnabled ? {} : { backupCodes: BACKUP_CODES })
+    const emailAddresses = [
+        { emailAddress, id: `fake-email-${fixture.role}`, verification: { status: 'verified' } },
+        ...[...(fixture.extraEmails ?? []), ...linked].map((email) => ({
+            emailAddress: email,
+            id: `fake-email-${email}`,
+            verification: { status: 'verified' },
+        })),
+    ]
+    const primaryEmail =
+        emailAddresses.find(({ id }) => id === primaryEmailIds().get(fixture.clerkId)) ?? emailAddresses[0]
 
     return {
         id: fixture.clerkId,
@@ -25,15 +47,9 @@ export function buildFakeUser(fixture: FakeFixture) {
         lastName: fixture.lastName,
         fullName: `${fixture.firstName} ${fixture.lastName}`,
         imageUrl: '',
-        primaryEmailAddress: { emailAddress },
-        emailAddresses: [
-            { emailAddress, id: `fake-email-${fixture.role}`, verification: { status: 'verified' } },
-            ...linked.map((email) => ({
-                emailAddress: email,
-                id: `fake-email-${email}`,
-                verification: { status: 'verified' },
-            })),
-        ],
+        primaryEmailAddressId: primaryEmail.id,
+        primaryEmailAddress: { emailAddress: primaryEmail.emailAddress },
+        emailAddresses,
         phoneNumbers: [] as Array<Record<string, unknown>>,
         publicMetadata: buildSessionClaimsMetadata(fixture),
         unsafeMetadata: { currentOrgSlug } as UserUnsafeMetadata,

@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { NextRequest, NextResponse } from 'next/server'
 import { createClerkOrgSync } from '@/lib/clerk-org-sync-core'
+import { ROLE_FIXTURES } from './fixtures'
 import { clerkClient, clerkMiddleware } from './server'
 
 vi.mock('./resolve-clerk-id.server', () => ({ resolveClerkId: vi.fn(async () => 'database-clerk-id') }))
@@ -50,6 +51,23 @@ describe('clerk-fake clerkMiddleware', () => {
         )
 
         expect(res.headers.get('x-middleware-request-x-clerk-auth-status')).toBeNull()
+    })
+})
+
+describe('clerk-fake users', () => {
+    it('makes an extra verified address primary when updateUser picks it', async () => {
+        const { users } = await clerkClient()
+        const { clerkId, email, extraEmails = [] } = ROLE_FIXTURES.profile
+        const before = await users.getUser(clerkId)
+        const extra = before.emailAddresses.find(({ emailAddress }) => emailAddress === extraEmails[0])
+        expect(extra?.verification.status).toBe('verified')
+        expect(before.primaryEmailAddress.emailAddress).toBe(email)
+
+        await users.updateUser(clerkId, { primaryEmailAddressID: extra?.id })
+
+        const after = await users.getUser(clerkId)
+        expect(after.primaryEmailAddressId).toBe(extra?.id)
+        expect(after.primaryEmailAddress.emailAddress).toBe(extraEmails[0])
     })
 })
 

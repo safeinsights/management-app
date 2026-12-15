@@ -38,6 +38,7 @@ const FIXED_USER_IDS = {
     researcher: '00000000-0000-4000-8000-000000000002',
     reviewer: '00000000-0000-4000-8000-000000000003',
     legal: '00000000-0000-4000-8000-000000000004',
+    profile: '00000000-0000-4000-8000-000000000005',
     // The persistent QA accounts (qa-review+*@safeinsights.org), the only ones /api/qa/* may touch.
     'qa-admin': '00000000-0000-4000-8000-000000000011',
     'qa-dp': '00000000-0000-4000-8000-000000000012',
@@ -50,9 +51,10 @@ const ROLE_EMAIL_ENV: Record<SeedRole, string> = {
     admin: 'CLERK_ADMIN_EMAIL',
     researcher: 'CLERK_RESEARCHER_EMAIL',
     reviewer: 'CLERK_REVIEWER_EMAIL',
-    // Faked-auth only, never provisioned in Clerk, so this env var never resolves and the
+    // Faked-auth only, never provisioned in Clerk, so these env vars never resolve and the
     // fixed seed id wins.
     legal: 'CLERK_LEGAL_EMAIL',
+    profile: 'CLERK_PROFILE_EMAIL',
     'qa-admin': 'CLERK_QA_ADMIN_EMAIL',
     'qa-dp': 'CLERK_QA_DP_EMAIL',
     'qa-researcher': 'CLERK_QA_RESEARCHER_EMAIL',
