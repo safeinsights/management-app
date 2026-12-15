@@ -46,3 +46,6 @@ CLAUDE.local.md
 
 _to_delete/
 _claude_tmp/
+
+# Generated on demand by `pnpm run e2e:coverage-map`
+docs/e2e-coverage.md

@@ -280,8 +280,8 @@ If there are Playwright failures on GitHub Actions, the trace file is stored und
 - Automated scanning finds only part of the WCAG issues. Keyboard use, focus order and screen-reader checks remain manual.
 
 `pnpm test:e2e:up` brings up the test database and local S3, migrates, and runs the whole suite; the app
-is built and served by Playwright itself. The suite runs at `retries: 0` with full parallelism. See
-`docs/e2e-architecture.md`.
+is built and served by Playwright itself. The suite runs at `retries: 0` with full parallelism, and
+`pnpm run checks` fails when a route has no test (`pnpm run e2e:coverage-map` lists them). See `docs/e2e-architecture.md`.
 
 ### E2E against a deployed environment
 
