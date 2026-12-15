@@ -11,6 +11,7 @@ import {
 } from '@/schema/researcher-profile'
 
 const validProfile: ProfileValues = {
+    email: '',
     affiliations: [{ affiliation: 'Rice University', position: 'Research Scientist', profileUrl: '' }],
     degree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
     isCurrentlyPursuing: false,

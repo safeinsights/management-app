@@ -2,10 +2,45 @@
 
 import { Action, ActionFailure, z } from '@/server/actions/action'
 import { withStudyAccessSubject } from '@/server/actions/study-subject'
-import { updateClerkUserName } from '@/server/clerk'
-import { positionSchema, educationSchema, personalInfoSchema, researchDetailsSchema } from '@/schema/researcher-profile'
+import { getClerkEmails, setClerkPrimaryEmail, updateClerkUserName } from '@/server/clerk'
+import {
+    PROFILE_REQUIRED_ERRORS,
+    positionSchema,
+    educationSchema,
+    personalInfoSchema,
+    profileSchema,
+    researchDetailsSchema,
+} from '@/schema/researcher-profile'
+import { type DBExecutor } from '@/database'
+import { audit } from '@/server/events'
 import { throwNotFound } from '@/lib/errors'
+import { hasLexicalContent } from '@/lib/lexical'
 import logger from '@/lib/logger'
+
+const sameEmail = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+// Returns the address to make primary and which records still need it, or null when none is verified.
+async function chosenPrimaryEmail(db: DBExecutor, userId: string, email: string) {
+    const user = await db
+        .selectFrom('user')
+        .select(['clerkId', 'email'])
+        .where('id', '=', userId)
+        .executeTakeFirstOrThrow()
+    const { verified, primaryEmailAddressId } = await getClerkEmails(user.clerkId)
+    if (!email) {
+        if (verified.length > 1) throw new ActionFailure({ email: PROFILE_REQUIRED_ERRORS.email })
+        if (verified.length === 0) return null
+    }
+    const chosen = email ? verified.find(({ emailAddress }) => sameEmail(emailAddress, email)) : verified[0]
+    if (!chosen) throw new ActionFailure({ email: 'is not a verified address on this account' })
+    // user.email copies Clerk only at sign-in, so a change made in Settings can leave the two apart.
+    return {
+        ...chosen,
+        clerkId: user.clerkId,
+        updatesClerk: chosen.id !== primaryEmailAddressId,
+        updatesUser: chosen.emailAddress !== user.email,
+    }
+}
 
 export const getResearcherProfileAction = new Action('getResearcherProfileAction')
     .middleware(async ({ session }) => ({ id: session?.user.id }))
@@ -52,6 +87,69 @@ export const getResearcherProfileAction = new Action('getResearcherProfileAction
             profile,
             positions,
         }
+    })
+
+export const saveResearcherProfileAction = new Action('saveResearcherProfileAction', { performsMutations: true })
+    .params(profileSchema)
+    .middleware(async ({ session }) => ({ id: session?.user.id }))
+    .requireAbilityTo('update', 'User')
+    .handler(async ({ session, params, db }) => {
+        const userId = session.user.id
+        const primaryEmail = await chosenPrimaryEmail(db, userId, params.email)
+
+        const savedAt = new Date()
+        const fields = {
+            educationInstitution: params.educationInstitution,
+            educationDegree: params.degree,
+            educationFieldOfStudy: params.fieldOfStudy,
+            educationIsCurrentlyPursuing: params.isCurrentlyPursuing,
+            educationExpectedCompletionYear: params.isCurrentlyPursuing ? params.expectedCompletionYear : null,
+            professionalBackgroundUrl: params.professionalBackgroundUrl,
+            additionalDetails: hasLexicalContent(params.additionalDetails)
+                ? JSON.parse(params.additionalDetails)
+                : null,
+            savedAt,
+        }
+        await db
+            .insertInto('researcherProfile')
+            .values({ userId, ...fields })
+            .onConflict((oc) => oc.column('userId').doUpdateSet(fields))
+            .execute()
+
+        await db.deleteFrom('researcherPosition').where('userId', '=', userId).execute()
+        await db
+            .insertInto('researcherPosition')
+            .values(
+                params.affiliations.map(({ affiliation, position, profileUrl }, sortOrder) => ({
+                    userId,
+                    affiliation,
+                    position,
+                    profileUrl: profileUrl || null,
+                    sortOrder,
+                })),
+            )
+            .execute()
+
+        await db.deleteFrom('researcherResearchWork').where('userId', '=', userId).execute()
+        const researchWork = params.researchWork.filter(({ description, url }) => description && url)
+        if (researchWork.length > 0) {
+            await db
+                .insertInto('researcherResearchWork')
+                .values(
+                    researchWork.map(({ description, url }, sortOrder) => ({ userId, description, url, sortOrder })),
+                )
+                .execute()
+        }
+
+        await audit({ userId, eventType: 'UPDATED', recordType: 'USER', recordId: userId }, db)
+
+        if (primaryEmail?.updatesUser) {
+            await db.updateTable('user').set({ email: primaryEmail.emailAddress }).where('id', '=', userId).execute()
+        }
+        // Clerk goes last, so a failure there rolls back every write above.
+        if (primaryEmail?.updatesClerk) await setClerkPrimaryEmail(primaryEmail.clerkId, primaryEmail.id)
+
+        return { savedAt }
     })
 
 export const updatePersonalInfoAction = new Action('updatePersonalInfoAction', { performsMutations: true })

@@ -123,7 +123,10 @@ export const mockClerkSession = (values: MockSession | null) => {
                     id: clerkId,
                     firstName: 'Mocked',
                     lastName: 'User',
-                    emailAddresses: [{ emailAddress: mockEmail }],
+                    emailAddresses: [
+                        { id: 'mock-primary-email', emailAddress: mockEmail, verification: { status: 'verified' } },
+                    ],
+                    primaryEmailAddressId: 'mock-primary-email',
                     primaryEmailAddress: { emailAddress: mockEmail },
                 }
             }),
