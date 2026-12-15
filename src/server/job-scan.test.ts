@@ -134,6 +134,16 @@ describe('semgrep-scan job', () => {
         expect(await scanLogOf(job.id)).toBeUndefined()
         expect(await statusOf(job.id)).toBe('CODE-SUBMITTED')
     })
+
+    // OTTER-1184: a throw answers the worker with a 500, and SQS delivers the scan again and again.
+    it('finishes without scanning when the study job has been deleted', async () => {
+        stubBuckets('v3')
+        const lambda = stubScan(CLEAN_SCAN)
+
+        await expect(scanJob(crypto.randomUUID())).resolves.toBeUndefined()
+
+        expect(lambda.commandCalls(InvokeCommand)).toHaveLength(0)
+    })
 })
 
 describe('onSemgrepScanRequested', () => {
