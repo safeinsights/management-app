@@ -25,6 +25,9 @@ interface WebhookHandlerOptions<T extends z.ZodType> {
     route: string
     schema: T
     entityNotFoundMessage: string
+    // The entity can be deleted while its build still runs, so a webhook that cannot find it is
+    // expected and is not a Sentry event. The 404 still stops the build.
+    entityMayBeDeleted?: boolean
     handler: (body: z.infer<T>) => Promise<void>
 }
 
@@ -32,6 +35,7 @@ export function createWebhookHandler<T extends z.ZodType>({
     route,
     schema,
     entityNotFoundMessage,
+    entityMayBeDeleted = false,
     handler,
 }: WebhookHandlerOptions<T>) {
     return async function POST(req: Request) {
@@ -55,6 +59,11 @@ export function createWebhookHandler<T extends z.ZodType>({
             // A retry would only be refused again, and transitionJob has already logged the refusal.
             if (error instanceof JobTransitionRefusedError) {
                 return new NextResponse('ok', { status: 200 })
+            }
+
+            if (error instanceof NotFoundError && entityMayBeDeleted) {
+                logger.info(`${route} POST: ${error.message}`)
+                return NextResponse.json({ error: entityNotFoundMessage }, { status: 404 })
             }
 
             if (error instanceof NotFoundError) {
