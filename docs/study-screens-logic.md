@@ -437,7 +437,9 @@ The pill cannot be keyed on a status value alone, which is why it has a table ra
   **Outputs reviewed**, which is what the `RESULTS-VIEWED` job status records. Reading means
   decrypting for `FILES-APPROVED` and opening the page for `FILES-REJECTED`; an errored run never
   gets there (OTTER-999);
-- a reviewer sees **Outputs reviewed** as soon as they submit the decision, because they made it.
+- a reviewer sees **Outputs reviewed** as soon as they submit the decision on a clean run, because
+  they made it. An errored run stays **Code errored** for the reviewer after they share feedback
+  only or logs and feedback, as it does for the lab (OTTER-1100).
 
 `RESULTS-VIEWED` is the one status a user's reading writes, appended to the latest job by
 `markOutputsDecisionViewedAction`. For feedback-only, a client leaf (`MarkOutputsDecisionViewed`)
@@ -510,7 +512,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 
 | #   | Condition                                             | Pill                          |
 | --- | ----------------------------------------------------- | ----------------------------- |
-| 1   | `awaitingFilesDecisionOnError`                        | `code-errored`                |
+| 1   | `resultsErrored`                                      | `code-errored`                |
 | 2   | `isAwaitingOutputsReviewOutcome`                      | `outputs-need-review`         |
 | 3   | `resultsApproved` or `resultsRejected`                | `outputs-reviewed`            |
 | 4   | `executionStage === 'JOB-RUNNING'`                    | `code-running`                |

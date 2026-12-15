@@ -33,6 +33,8 @@ import { StudyEventsProvider } from './use-study-events'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
 import { STALE_DEPLOYMENT_NOTIFICATION_ID } from '@/components/errors'
 import { STALE_DEPLOYMENT_TITLE } from '@/lib/errors'
+import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
+import { isOutputsReviewEditable, OUTPUTS_DECIDED_NOTICE } from '@/lib/outputs-review'
 import {
     STATUS_CHECK_FAILURE_TITLE,
     StudyKickOutProvider,
@@ -134,6 +136,7 @@ describe('useStudyStatusOnReconnect', () => {
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Submission complete' }))
+        expect(notifications.hide).not.toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('does not poll on a stable connection', async () => {
@@ -446,6 +449,39 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(getStudyStatusActionMock).toHaveBeenCalledWith({ studyId, studyJobId: jobId })
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+    })
+
+    // OTTER-1099: the decided page keeps the path, so nothing else would take the failure down.
+    it('takes down an earlier failed outputs submit when it finds the round closed', async () => {
+        const { studyId, jobId } = await insertStudy('APPROVED', [
+            'CODE-SUBMITTED',
+            'CODE-APPROVED',
+            'RUN-COMPLETE',
+            'FILES-APPROVED',
+        ])
+
+        const OutputsReview = () => {
+            useStudyStatusOnReconnect({
+                studyId,
+                studyJobId: jobId,
+                orgSlug: 'org',
+                editableStatuses: [],
+                isEditable: isOutputsReviewEditable,
+                redirectTarget: 'studyReview',
+                notice: OUTPUTS_DECIDED_NOTICE,
+            })
+            return null
+        }
+
+        render(
+            <InStudy studyId={studyId}>
+                <OutputsReview />
+            </InStudy>,
+        )
+        await syncChannel(studyId)
+
+        await waitFor(() => expect(showMock).toHaveBeenCalledWith(expect.objectContaining(OUTPUTS_DECIDED_NOTICE)))
+        expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('does not redirect twice if both reconnect and trigger fire', async () => {

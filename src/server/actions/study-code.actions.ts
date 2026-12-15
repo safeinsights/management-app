@@ -1,6 +1,6 @@
 'use server'
 
-import { getStudyFilesPath } from '@/server/workspace-files'
+import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 import * as path from 'node:path'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
@@ -44,6 +44,42 @@ const notifyCodeSubmitted = async (
         originTabId,
     })
 
+async function attachSubmittedCode(
+    db: DBExecutor,
+    {
+        orgSlug,
+        studyId,
+        mainFileName,
+        fileNames,
+    }: { orgSlug: string; studyId: string; mainFileName: string; fileNames: string[] },
+) {
+    // A tab opened before CLAUDE.md left the file list can still send it; it must never be submitted.
+    const codeFileNames = fileNames.map(sanitizeFileName).filter(isStudyCodeFileName)
+    if (codeFileNames.length === 0) throw new ActionFailure('No files provided')
+    const sanitizedMainFileName = sanitizeFileName(mainFileName)
+    if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
+
+    const { studyJobId, discardedScanLogPaths } = await attachCodeToRoundJob(
+        db,
+        studyId,
+        orgSlug,
+        sanitizedMainFileName,
+        codeFileNames.filter((f) => f !== sanitizedMainFileName),
+    )
+    sweepDiscardedScanLogs(discardedScanLogPaths)
+
+    const coderFilesPath = await getStudyFilesPath(studyId)
+    // Runs inside the Action transaction, so a later rollback can leave orphaned S3 objects.
+    for (const fileName of codeFileNames) {
+        const fileStream = createReadStream(path.join(coderFilesPath, fileName))
+        const webStream = Readable.toWeb(fileStream) as ReadableStream
+        const s3Path = pathForStudyJobCodeFile({ orgSlug, studyId, studyJobId }, fileName)
+        await storeS3File({ orgSlug, studyId }, webStream, s3Path)
+    }
+
+    return studyJobId
+}
+
 export const submitStudyCodeAction = new Action('submitStudyCodeAction', { performsMutations: true })
     .params(
         z.object({
@@ -63,37 +99,8 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, status, afterCommit }) => {
         const { studyId, mainFileName, fileNames, originTabId } = params
-        if (fileNames.length === 0) {
-            throw new ActionFailure('No files provided')
-        }
-
-        if (!fileNames.includes(mainFileName)) {
-            throw new ActionFailure('Main file not in file list')
-        }
-
         const userId = session.user.id
-        const sanitizedMainFileName = sanitizeFileName(mainFileName)
-        const additionalFileNames = fileNames.filter((f) => f !== mainFileName).map((f) => sanitizeFileName(f))
-
-        const { studyJobId, discardedScanLogPaths } = await attachCodeToRoundJob(
-            db,
-            studyId,
-            orgSlug,
-            sanitizedMainFileName,
-            additionalFileNames,
-        )
-        sweepDiscardedScanLogs(discardedScanLogPaths)
-
-        const coderFilesPath = await getStudyFilesPath(studyId)
-
-        for (const fileName of fileNames) {
-            const sanitizedName = sanitizeFileName(fileName)
-            const filePath = path.join(coderFilesPath, sanitizedName)
-            const fileStream = createReadStream(filePath)
-            const webStream = Readable.toWeb(fileStream) as ReadableStream
-            const s3Path = pathForStudyJobCodeFile({ orgSlug, studyId, studyJobId }, sanitizedName)
-            await storeS3File({ orgSlug, studyId }, webStream, s3Path)
-        }
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
 
         await markCodeSubmitted(db, { studyJobId, userId })
         const round = await jobRound(studyJobId, db)
@@ -170,33 +177,8 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     .middleware(requireResubmittableCode(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, afterCommit }) => {
         const { studyId, mainFileName, fileNames, resubmissionNote, originTabId } = params
-
-        if (fileNames.length === 0) throw new ActionFailure('No files provided')
-        if (!fileNames.includes(mainFileName)) throw new ActionFailure('Main file not in file list')
-
         const userId = session.user.id
-        const sanitizedMainFileName = sanitizeFileName(mainFileName)
-        const additionalFileNames = fileNames.filter((f) => f !== mainFileName).map((f) => sanitizeFileName(f))
-
-        const { studyJobId, discardedScanLogPaths } = await attachCodeToRoundJob(
-            db,
-            studyId,
-            orgSlug,
-            sanitizedMainFileName,
-            additionalFileNames,
-        )
-        sweepDiscardedScanLogs(discardedScanLogPaths)
-
-        const coderFilesPath = await getStudyFilesPath(studyId)
-        // Runs inside the Action transaction, so a later rollback can leave orphaned S3 objects.
-        for (const fileName of fileNames) {
-            const sanitized = sanitizeFileName(fileName)
-            const filePath = path.join(coderFilesPath, sanitized)
-            const fileStream = createReadStream(filePath)
-            const webStream = Readable.toWeb(fileStream) as ReadableStream
-            const s3Path = pathForStudyJobCodeFile({ orgSlug, studyId, studyJobId }, sanitized)
-            await storeS3File({ orgSlug, studyId }, webStream, s3Path)
-        }
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
 
         await markCodeSubmitted(db, { studyJobId, userId })
 

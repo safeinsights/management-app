@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { showToast } from '@/components/toast-notifications'
+import { hideOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
 import { OUTPUTS_DECIDED_NOTIFICATION_ID } from '@/lib/outputs-review'
 import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import type { StudyEvent } from '@/lib/collaboration-documents'
@@ -84,6 +85,7 @@ export function useSubmissionRedirectListener({ orgSlug, studyId, types, jobId, 
             return
         }
 
+        if (type === 'outputs-review-submitted') hideOutputsDecisionFailure()
         showToast({
             category: 'info',
             id: DECISION_NOTIFICATION_ID[type],
