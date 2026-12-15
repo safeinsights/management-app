@@ -4,6 +4,7 @@ import { Action, ActionFailure, z } from '@/server/actions/action'
 import { withStudyAccessSubject } from '@/server/actions/study-subject'
 import { getClerkEmails, setClerkPrimaryEmail, updateClerkUserName } from '@/server/clerk'
 import {
+    PROFILE_EMAIL_TAKEN_ERROR,
     PROFILE_EMAIL_UNVERIFIED_ERROR,
     PROFILE_REQUIRED_ERRORS,
     positionSchema,
@@ -14,7 +15,7 @@ import {
 } from '@/schema/researcher-profile'
 import { type DBExecutor } from '@/database'
 import { audit } from '@/server/events'
-import { throwNotFound } from '@/lib/errors'
+import { isPgUniqueViolation, throwNotFound } from '@/lib/errors'
 import { hasLexicalContent } from '@/lib/lexical'
 import logger from '@/lib/logger'
 
@@ -204,7 +205,16 @@ export const saveResearcherProfileAction = new Action('saveResearcherProfileActi
         await audit({ userId, eventType: 'UPDATED', recordType: 'USER', recordId: userId }, db)
 
         if (primaryEmail?.updatesUser) {
-            await db.updateTable('user').set({ email: primaryEmail.emailAddress }).where('id', '=', userId).execute()
+            await db
+                .updateTable('user')
+                .set({ email: primaryEmail.emailAddress })
+                .where('id', '=', userId)
+                .execute()
+                .catch((err) => {
+                    // A user whose Clerk account dropped the address or was deleted can still hold it here.
+                    if (isPgUniqueViolation(err)) throw new ActionFailure({ email: PROFILE_EMAIL_TAKEN_ERROR })
+                    throw err
+                })
         }
         // Clerk goes last, so a failure there rolls back every write above.
         if (primaryEmail?.updatesClerk) await setClerkPrimaryEmail(primaryEmail.clerkId, primaryEmail.id)

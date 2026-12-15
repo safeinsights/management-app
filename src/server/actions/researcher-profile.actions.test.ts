@@ -14,6 +14,7 @@ import {
 import { clerkClient } from '@clerk/nextjs/server'
 import { lexicalJson } from '@/lib/lexical'
 import {
+    PROFILE_EMAIL_TAKEN_ERROR,
     PROFILE_EMAIL_UNVERIFIED_ERROR,
     PROFILE_REQUIRED_ERRORS,
     type ProfileValues,
@@ -281,6 +282,21 @@ describe('researcher-profile.actions', () => {
             expect(client.users.updateUser).not.toHaveBeenCalled()
             expect(await savedProfileFor(user.id)).toBeUndefined()
             expect(await emailFor(user.id)).toBe(user.email)
+        })
+
+        it('rejects an email that another user still holds, whatever its case', async () => {
+            const { user } = await mockSessionWithTestData()
+            const { user: otherUser } = await insertTestUser({ org: await insertTestOrg() })
+            await db.updateTable('user').set({ email: 'Taken@example.org' }).where('id', '=', otherUser.id).execute()
+            const client = await mockClerkEmails([{ emailAddress: user.email! }, { emailAddress: 'taken@example.org' }])
+
+            const result = await saveResearcherProfileAction({ ...validProfile, email: 'taken@example.org' })
+
+            expect(result).toEqual({ error: { email: PROFILE_EMAIL_TAKEN_ERROR } })
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+            expect(await emailFor(user.id)).toBe(user.email)
+            expect(await profileAuditRowsFor(user.id)).toEqual([])
         })
 
         it('makes the chosen verified address the primary one', async () => {
