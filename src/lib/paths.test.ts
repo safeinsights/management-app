@@ -30,6 +30,10 @@ describe('extractOrgSlugFromPath', () => {
     it.each(flatRoutes.filter((route) => route.split('/')[1]))('reserves %s', (route) => {
         expect(extractOrgSlugFromPath(route)).toBeNull()
     })
+
+    it('reserves the IDE launch route', () => {
+        expect(extractOrgSlugFromPath(Routes.ide({ studyId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' }))).toBeNull()
+    })
 })
 
 describe('legalDocumentDownloadURL', () => {

@@ -1,5 +1,6 @@
 import { showSystemNotification } from '@/components/system-notifications'
 import { useCallback } from 'react'
+import { Routes } from '@/lib/routes'
 
 const openWorkspace = (url: string, studyId: string, sameWindow: boolean): { blocked: boolean } => {
     // sameWindow keeps the workspace in one Playwright page context and dodges the popup blocker.
@@ -42,7 +43,7 @@ interface LaunchOptions {
 export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLauncherOptions) {
     const launchWorkspace = useCallback(
         (options?: LaunchOptions) => {
-            const url = `/ide/${studyId}`
+            const url = Routes.ide({ studyId })
             const { blocked } = openWorkspace(url, studyId, options?.sameWindow ?? false)
             if (blocked) notifyPopupBlocked(url)
             onSuccess?.()

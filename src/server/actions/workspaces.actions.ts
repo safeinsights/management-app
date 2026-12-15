@@ -142,6 +142,9 @@ export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStat
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
+    // This hands out the IDE url, and the IDE syncs its edits into the workspace: a closed round must
+    // get neither, even from a MicroVM launched before Submit that is still live.
+    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, waitMs }, session }): Promise<WorkspaceLaunchStatus> => {
         if (!session) throw new Error('Unauthorized')
         if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)

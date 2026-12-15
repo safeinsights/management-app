@@ -8,6 +8,7 @@ import {
     PutObjectCommand,
     type _Object,
 } from '@aws-sdk/client-s3'
+import { mapLimited } from '@/lib/map-limited'
 import { getS3Client, s3BucketName } from '@/server/aws'
 import { getMicrovmConfig } from '@/server/microvm/config'
 
@@ -28,6 +29,7 @@ export const studyFilesPrefix = (studyId: string) => `studies/${studyId}/files/`
 // S3 cannot set LastModified, and the submit gate compares file times against the round's baseline,
 // so the file's own mtime rides along as object metadata.
 const MTIME_METADATA = 'mtime'
+const HEAD_CONCURRENCY = 8
 
 const s3Store = (bucket: string): StudyFileStore => ({
     async list(studyId) {
@@ -41,17 +43,17 @@ const s3Store = (bucket: string): StudyFileStore => ({
             objects.push(...(page.Contents ?? []))
             ContinuationToken = page.IsTruncated ? page.NextContinuationToken : undefined
         } while (ContinuationToken)
-        return Promise.all(
-            objects.map(async ({ Key, Size, LastModified }) => {
-                const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: Key! }))
-                const seconds = Number(head.Metadata?.[MTIME_METADATA])
-                return {
-                    name: Key!.slice(prefix.length),
-                    size: Size ?? 0,
-                    mtime: Number.isFinite(seconds) ? new Date(seconds * 1000) : (LastModified ?? new Date()),
-                }
-            }),
-        )
+        // A HEAD for each file, because the listing carries no metadata: capped, as the /code page
+        // polls this every 15 s.
+        return mapLimited(objects, HEAD_CONCURRENCY, async ({ Key, Size, LastModified }) => {
+            const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: Key! }))
+            const seconds = Number(head.Metadata?.[MTIME_METADATA])
+            return {
+                name: Key!.slice(prefix.length),
+                size: Size ?? 0,
+                mtime: Number.isFinite(seconds) ? new Date(seconds * 1000) : (LastModified ?? new Date()),
+            }
+        })
     },
 
     async read(studyId, name) {

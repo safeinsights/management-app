@@ -116,7 +116,8 @@ async function startRunner(
     image: { imageArn: string; imageVersion: string },
 ): Promise<RunnerRecord> {
     // The variables hold the sample-data credentials, and the service logs the run hook payload, so
-    // the agent reads them from a short-lived address instead.
+    // the agent reads them from a short-lived address instead. The object itself expires after a day
+    // under the bucket's launch/ lifecycle rule (iac management-app/microvm-stack.ts).
     const configKey = `launch/${randomUUID()}.json`
     await getS3Client().send(
         new PutObjectCommand({

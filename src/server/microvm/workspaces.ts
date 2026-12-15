@@ -190,6 +190,8 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
     const study = await studyPayload(studyId)
 
     const syncToken = randomBytes(32).toString('base64url')
+    // It holds secrets and outlives its 300 s url: the workspaces bucket expires launch/ after a day
+    // (iac management-app/microvm-stack.ts, lifecycleRules).
     const configKey = `launch/${randomUUID()}.json`
     const configUrl = await getSignedUrl(
         getS3Client(),

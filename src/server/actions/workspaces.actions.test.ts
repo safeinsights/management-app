@@ -49,6 +49,7 @@ describe('Workspace Actions', () => {
         vi.doMock('@/server/microvm/workspaces', async (importOriginal) => ({
             ...(await importOriginal<typeof import('@/server/microvm/workspaces')>()),
             ensureMicrovm: vi.fn(async () => ({ microvmId: 'vm-test' })),
+            getMicrovmLaunchStatus: vi.fn(async () => ({ url: 'https://ide.test/', failed: false, reason: 'RUNNING' })),
         }))
     }
 
@@ -510,7 +511,7 @@ describe('Workspace Actions', () => {
                 deleteWorkspaceFileAction,
                 recordWorkspaceFileEditAction,
             } = await import('./workspace-files.actions')
-            const { ensureWorkspaceAction } = await import('./workspaces.actions')
+            const { ensureWorkspaceAction, getWorkspaceLaunchStatusAction } = await import('./workspaces.actions')
             return {
                 upload: () =>
                     uploadWorkspaceFileAction({
@@ -522,6 +523,8 @@ describe('Workspace Actions', () => {
                 remove: () => deleteWorkspaceFileAction({ studyId, fileName: 'helper.r' }),
                 recordEdit: () => recordWorkspaceFileEditAction({ studyId, fileName: 'helper.r' }),
                 launch: () => ensureWorkspaceAction({ studyId }),
+                // Hands out the IDE url, so a MicroVM still live after Submit cannot be reopened.
+                launchUrl: () => getWorkspaceLaunchStatusAction({ studyId }),
             }
         }
 
@@ -538,7 +541,7 @@ describe('Workspace Actions', () => {
             const { study } = await studyAtJobStatus(['CODE-SUBMITTED'])
 
             const m = await mutations(study.id)
-            for (const call of [m.upload, m.setMain, m.remove, m.recordEdit, m.launch]) {
+            for (const call of [m.upload, m.setMain, m.remove, m.recordEdit, m.launch, m.launchUrl]) {
                 expect((await call()) ?? {}).toHaveProperty('error')
             }
 
@@ -553,7 +556,7 @@ describe('Workspace Actions', () => {
             const { study } = await studyAtJobStatus(['CODE-SUBMITTED', 'CODE-APPROVED'])
 
             const m = await mutations(study.id)
-            for (const call of [m.upload, m.setMain, m.remove, m.recordEdit, m.launch]) {
+            for (const call of [m.upload, m.setMain, m.remove, m.recordEdit, m.launch, m.launchUrl]) {
                 expect((await call()) ?? {}).toHaveProperty('error')
             }
         })
@@ -564,7 +567,7 @@ describe('Workspace Actions', () => {
             const { study } = await studyAtJobStatus(['CODE-SUBMITTED', 'CODE-CHANGES-REQUESTED'])
 
             const m = await mutations(study.id)
-            for (const call of [m.upload, m.setMain, m.recordEdit, m.launch, m.remove]) {
+            for (const call of [m.upload, m.setMain, m.recordEdit, m.launch, m.launchUrl, m.remove]) {
                 // recordWorkspaceFileEditAction resolves void on success, so a missing result is
                 // itself a pass; only an `error` key means the gate refused.
                 expect((await call()) ?? {}).not.toHaveProperty('error')

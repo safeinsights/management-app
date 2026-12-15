@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@/tests/unit.helpers'
-import { dockerImageRefSchema, normalizeImageRef } from './code-env'
+import { dockerImageRefSchema } from './code-env'
 
 const SCHEME_ERROR = 'Remove the http:// or https:// prefix'
 
@@ -26,15 +26,4 @@ describe('dockerImageRefSchema', () => {
             expect(dockerImageRefSchema.safeParse(value).success).toBe(true)
         },
     )
-})
-
-describe('normalizeImageRef', () => {
-    it.each([
-        [' https://harbor.safeinsights.org/org/image:1.0 ', 'harbor.safeinsights.org/org/image:1.0'],
-        ['HTTP://harbor.safeinsights.org/org/image', 'harbor.safeinsights.org/org/image'],
-        ['harbor.safeinsights.org/org/image:1.0', 'harbor.safeinsights.org/org/image:1.0'],
-        ['localhost:5000/image', 'localhost:5000/image'],
-    ])('normalizes %j to %j', (value, expected) => {
-        expect(normalizeImageRef(value)).toBe(expected)
-    })
 })

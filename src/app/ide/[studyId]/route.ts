@@ -11,7 +11,12 @@ import { READY_WAIT_MS } from '@/server/microvm/workspaces'
 const READY_DEADLINE_MS = 25_000
 const POLL_MS = 1_000
 
-const failurePage = (message: string) =>
+// A GET that opens a round job and starts a paid MicroVM. Next checks Origin only on server-action
+// POSTs, and the session cookie is Lax, so it goes with any top-level cross-site navigation: only a
+// tab the app opened itself (same-origin) or one the user typed or bookmarked (none) may launch.
+const ALLOWED_FETCH_SITES = ['same-origin', 'none']
+
+const failurePage = (message: string, status = 503) =>
     new NextResponse(
         `<!doctype html><html><head><meta charset="utf-8"><title>SafeInsights IDE</title></head>
 <body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem">
@@ -19,11 +24,14 @@ const failurePage = (message: string) =>
 <p>${message.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`)}</p>
 <p>Reload this page to try again, or contact SafeInsights support.</p>
 </body></html>`,
-        { status: 503, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
+        { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } },
     )
 
-export async function GET(_req: Request, { params }: { params: Promise<{ studyId: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ studyId: string }> }) {
     const deadline = Date.now() + READY_DEADLINE_MS
+    if (!ALLOWED_FETCH_SITES.includes(req.headers.get('sec-fetch-site') ?? '')) {
+        return failurePage('Open the IDE from the study page in SafeInsights.', 403)
+    }
     const { studyId } = await params
 
     const ensured = await ensureWorkspaceAction({ studyId })
