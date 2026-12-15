@@ -43,8 +43,16 @@ describe('dashboardRawStateFromRow', () => {
         expect(state.researcherAgreementsAcked).toBe(true)
     })
     it('maps hasStep2CollabDoc into Step 2 progress', () => {
-        expect(projectStudyState(dashboardRawStateFromRow(row({ status: 'DRAFT' }))).hasStep2Progress).toBe(false)
-        const state = projectStudyState(dashboardRawStateFromRow(row({ status: 'DRAFT', hasStep2CollabDoc: true })))
+        const fresh = row({ status: 'DRAFT', jobStatusChanges: [] })
+        expect(projectStudyState(dashboardRawStateFromRow(fresh)).hasStep2Progress).toBe(false)
+        const state = projectStudyState(dashboardRawStateFromRow({ ...fresh, hasStep2CollabDoc: true }))
+        expect(state.hasStep2Progress).toBe(true)
+    })
+
+    it('maps a draft job from exploring example data into Step 2 progress', () => {
+        const state = projectStudyState(
+            dashboardRawStateFromRow(row({ status: 'DRAFT', jobStatusChanges: [{ status: 'INITIATED' }] })),
+        )
         expect(state.hasStep2Progress).toBe(true)
     })
     it('no job activity → empty jobs', () => {

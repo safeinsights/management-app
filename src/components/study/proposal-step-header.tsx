@@ -20,6 +20,8 @@ type ProposalStepHeaderProps = {
     children?: ReactNode
     /** Sits opposite the heading; /resubmit puts Launch IDE there. */
     action?: ReactNode
+    /** False when tabs follow the header: their strip already separates it from the content. */
+    hasRule?: boolean
 }
 
 const HeaderDivider: FC<{ isVisible: boolean }> = ({ isVisible }) => {
@@ -28,10 +30,17 @@ const HeaderDivider: FC<{ isVisible: boolean }> = ({ isVisible }) => {
     return <Divider my="lg" data-testid="proposal-header-divider" />
 }
 
-export function ProposalStepHeader({ stepLabel, heading, banner, children, action }: ProposalStepHeaderProps) {
+export function ProposalStepHeader({
+    stepLabel,
+    heading,
+    banner,
+    children,
+    action,
+    hasRule = true,
+}: ProposalStepHeaderProps) {
     // The rule separates the header from what follows inside the same card, so a header with
     // nothing below must not end in one (OTTER-755).
-    const hasContentBelowRule = Boolean(banner) || Boolean(children)
+    const hasContentBelowRule = hasRule && (Boolean(banner) || Boolean(children))
 
     return (
         <Paper p="xxl" data-testid="proposal-section-header">

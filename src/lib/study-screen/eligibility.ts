@@ -14,10 +14,16 @@ export const isCodeResubmissionInDraft = (s: StudyState): boolean =>
 // /code's Submit is one-shot per round, which is what its confirmation modal promises. Keyed on
 // hasSubmittedCode rather than codeAwaitingDecision so a decided round stays closed too: once a
 // round has been submitted the way on is /resubmit, which requires a resubmission note (OTTER-693).
-export const canResearcherSubmitCodeForReview = (s: StudyState): boolean => !s.hasSubmittedCode
+// Approved only: a draft that explored example data already has a round job.
+export const canResearcherSubmitCodeForReview = (s: StudyState): boolean =>
+    s.status === 'APPROVED' && !s.hasSubmittedCode
 
-// The union of the two surfaces that write workspace files — /code before its one submission and
-// /resubmit after a decision reopens the round — so the shared file actions gate on "some submit
-// path could still consume this" rather than on either page's own rule.
+// The surfaces that write workspace files: a draft's Explore example data tab, /code before its one
+// submission, and /resubmit after a decision reopens the round.
 export const canResearcherChangeCodeFiles = (s: StudyState): boolean =>
-    canResearcherSubmitCodeForReview(s) || canResearcherResubmitCode(s)
+    s.isDraft || canResearcherSubmitCodeForReview(s) || canResearcherResubmitCode(s)
+
+// Explore example data has no upload: files arrive from the researcher's machine only on /code and
+// /resubmit.
+export const canResearcherUploadCodeFiles = (s: StudyState): boolean =>
+    s.status === 'APPROVED' && canResearcherChangeCodeFiles(s)

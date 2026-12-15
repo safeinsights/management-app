@@ -106,7 +106,7 @@ describe('StudyCodeUploadRoute', () => {
         const { study } = await insertTestStudyJobData({
             org,
             researcherId: user.id,
-            studyStatus: 'DRAFT',
+            studyStatus: 'APPROVED',
         })
 
         await renderRoute(org.slug, study.id)

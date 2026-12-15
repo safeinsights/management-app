@@ -1,6 +1,6 @@
 'use client'
 
-import { FC } from 'react'
+import { FC, type ReactNode } from 'react'
 import { Anchor, Box, Group, Select, Stack, Text } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
@@ -26,6 +26,7 @@ import { editableTextFields } from './field-config'
 import { ProposalTextFieldEntry } from './collaborative-proposal-text-field'
 import { datasetsDescription, proposalIntroText } from './copy'
 import { type ProposalFormValues } from './schema'
+import { ProposalTabs, type ProposalTabState } from './proposal-tabs'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 export interface MemberOption {
@@ -47,6 +48,11 @@ interface ProposalFieldsSectionProps {
     enclaveOrgSlug?: string
     /** Whether the viewer is the researcher who created the draft. Gates the Researcher row's guidance. */
     isDraftCreator?: boolean
+    /** Step 2 only: the Explore example data link banner under the intro. */
+    banner?: ReactNode
+    /** Step 2 only: the Study proposal / Explore example data tabs, with this card's fields on the first. */
+    tabs?: ProposalTabState
+    explorePanel?: ReactNode
 }
 
 function useDatasetsField(
@@ -212,22 +218,80 @@ const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, la
     </Stack>
 )
 
-// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
-// collaboration handles as props rather than reading either page's context, so the two cannot
-// drift apart again.
-export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+type ProposalFieldListProps = Pick<
+    ProposalFieldsSectionProps,
+    | 'studyId'
+    | 'form'
+    | 'yjsForm'
+    | 'websocketProvider'
+    | 'orgName'
+    | 'members'
+    | 'researcherName'
+    | 'enclaveOrgSlug'
+    | 'isDraftCreator'
+> & { datasetsSaveStatus: SaveStatusValue; piSaveStatus: SaveStatusValue; isAwaitingSavedValues: boolean }
+
+const ProposalFieldList: FC<ProposalFieldListProps> = ({
     studyId,
     form,
     yjsForm,
     websocketProvider,
-    step,
     orgName,
-    language,
     members,
     researcherName,
     enclaveOrgSlug,
     isDraftCreator = false,
+    datasetsSaveStatus,
+    piSaveStatus,
+    isAwaitingSavedValues,
+}) => (
+    <Stack gap="xxl">
+        <Stack gap="xl">
+            <DatasetsOfInterestField
+                form={form}
+                yjsForm={yjsForm}
+                orgName={orgName}
+                enclaveOrgSlug={enclaveOrgSlug}
+                saveStatus={datasetsSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
+            />
+
+            {editableTextFields.map((field) => (
+                <ProposalTextFieldEntry
+                    key={field.id}
+                    field={field}
+                    form={form}
+                    studyId={studyId}
+                    websocketProvider={websocketProvider}
+                />
+            ))}
+
+            <PrincipalInvestigatorField
+                form={form}
+                yjsForm={yjsForm}
+                members={members}
+                saveStatus={piSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
+            />
+        </Stack>
+
+        <ResearcherField researcherName={researcherName} orgName={orgName} isDraftCreator={isDraftCreator} />
+    </Stack>
+)
+
+// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
+// collaboration handles as props rather than reading either page's context, so the two cannot
+// drift apart again.
+export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+    step,
+    orgName,
+    language,
+    banner,
+    tabs,
+    explorePanel,
+    ...fields
 }) => {
+    const { form, yjsForm } = fields
     // Datasets and PI write into the one proposal-fields Yjs doc, unlike the rich-text editors,
     // which each own a document and report their own status from inside the editor (OTTER-748).
     const saveStatusFor = useCollabFieldsSaveStatus(yjsForm)
@@ -249,49 +313,23 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
             <SaveStatusAnnouncer status={fieldsAnnouncedStatus} />
             {/* No study title anywhere in the card: Step 1 owns it (OTTER-690) and the card forbids
                 repeating it as body text. */}
-            <ProposalStepHeader stepLabel={step.label} heading={step.heading}>
-                <Stack gap="lg">
-                    <Text>{intro}</Text>
-
-                    <Stack gap="xxl">
+            <ProposalStepHeader stepLabel={step.label} heading={step.heading} hasRule={!tabs}>
+                <ProposalTabs tabs={tabs} explorePanel={explorePanel}>
+                    <Stack gap="lg">
+                        <Text>{intro}</Text>
+                        {banner}
                         <Stack gap="xl">
                             <SetupChoices orgName={orgName} language={language} />
-
-                            <DatasetsOfInterestField
-                                form={form}
-                                yjsForm={yjsForm}
+                            <ProposalFieldList
+                                {...fields}
                                 orgName={orgName}
-                                enclaveOrgSlug={enclaveOrgSlug}
-                                saveStatus={datasetsSaveStatus}
-                                isAwaitingSavedValues={isAwaitingSavedValues}
-                            />
-
-                            {editableTextFields.map((field) => (
-                                <ProposalTextFieldEntry
-                                    key={field.id}
-                                    field={field}
-                                    form={form}
-                                    studyId={studyId}
-                                    websocketProvider={websocketProvider}
-                                />
-                            ))}
-
-                            <PrincipalInvestigatorField
-                                form={form}
-                                yjsForm={yjsForm}
-                                members={members}
-                                saveStatus={piSaveStatus}
+                                datasetsSaveStatus={datasetsSaveStatus}
+                                piSaveStatus={piSaveStatus}
                                 isAwaitingSavedValues={isAwaitingSavedValues}
                             />
                         </Stack>
-
-                        <ResearcherField
-                            researcherName={researcherName}
-                            orgName={orgName}
-                            isDraftCreator={isDraftCreator}
-                        />
                     </Stack>
-                </Stack>
+                </ProposalTabs>
             </ProposalStepHeader>
         </Stack>
     )

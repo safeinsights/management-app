@@ -113,6 +113,11 @@ correctly reads "under review again." Counting handles both shapes and is permut
 
 **Other key facts:**
 
+- `hasAnyJob` = a job row exists. A draft that launched the IDE from Explore example data has one
+  and keeps it through review, so this alone does not mean the study has code.
+- `hasCodeRound` = `hasAnyJob && (status === 'APPROVED' || hasSubmittedCode)`: the job carries a
+  code round. The dashboard and pill rules read this, never `hasAnyJob` alone. The one reader of
+  `hasAnyJob` is the `requireOpenedCodeRound` gate, which asks only whether a job row exists.
 - `hasSubmittedCode` = latest job has `CODE-SUBMITTED`.
 - `codeAwaitingDecision` = `hasSubmittedCode && codeDecision === null`.
 - `isExecuting` = latest job has a running status (`JOB-PROVISIONING/PACKAGING/READY/RUNNING`).
@@ -122,8 +127,10 @@ correctly reads "under review again." Counting handles both shapes and is permut
   layer: a written Step 2 column (`draftHasStep2Progress`) or an existing Step 2 collaborative
   document (`hasStep2CollabDoc`, see `server/db/step2-collab-doc.ts`). Both are needed because
   collaborative Step 2 autosaves into Yjs and flushes the columns only on Previous / View as
-  reviewer / Submit, so the columns alone under-report progress (OTTER-572). Gated on `isDraft`:
-  neither layer clears itself on submit, so a non-DRAFT study reports `false` regardless.
+  reviewer / Submit, so the columns alone under-report progress (OTTER-572). A round job counts
+  too: launching the IDE from the Explore example data tab opens one before any proposal text
+  exists. Gated on `isDraft`: none of these clears itself on submit, so a non-DRAFT study reports
+  `false` regardless.
 - `nextCodeRoundInDraft` = the newest job, **`INITIATED` included**, is `INITIATED` on a round
   above 1: Edit code reopened the code after a `FILES-*` decision closed the round, and nothing is
   submitted on the new round yet. Read off the newest job rather than `latestJob`, so the dashboard
@@ -376,14 +383,18 @@ reviewer` and `Resubmit proposal` (OTTER-1093).
 `/submitted`. Neither `/submitted` nor Edit proposal links to Step 1.
 
 Being outside the screen table does not put `/code` outside the state machine. It renders **view-only**
-once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, once the round has a
-`CODE-SUBMITTED`, whatever the reviewer has decided since — because its confirmation modal promises
-no changes after submitting (OTTER-693). `study.status` stays `APPROVED` through submission, so the
-answer comes from the job statuses, not the study row. Post-decision editing lives on `/resubmit`,
-gated by `canResearcherResubmitCode`, which requires a resubmission note. Both rules are enforced
-server-side as well as in the page: `requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and
-`requireChangeableCodeFiles` — the union of the two, since the workspace-file actions serve both
-pages — guards every upload, delete, main-file and IDE-launch action (`server/study-code-gate.ts`).
+once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, before the proposal
+is `APPROVED`, or once the round has a `CODE-SUBMITTED`, whatever the reviewer has decided since —
+because its confirmation modal promises no changes after submitting (OTTER-693). `study.status`
+stays `APPROVED` through submission, so the answer comes from the job statuses, not the study row.
+Post-decision editing lives on `/resubmit`, gated by `canResearcherResubmitCode`, which requires a
+resubmission note. Both rules are enforced server-side as well as in the page:
+`requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and `requireChangeableCodeFiles`
+guards every delete, main-file and IDE-launch action (`server/study-code-gate.ts`). Its rule,
+`canResearcherChangeCodeFiles`, is the union of the two plus a `DRAFT`, whose Explore example data
+tab launches the IDE before the proposal is submitted; a proposal under review, needing revision or
+declined cannot change files. Uploads have their own guard, `requireUploadableCodeFiles`
+(`canResearcherUploadCodeFiles`), which also requires `APPROVED`: Explore example data has no upload.
 The one exception: while a round reopened by Edit code is in draft (`isCodeResubmissionInDraft`:
 `nextCodeRoundInDraft` and `canResearcherResubmitCode`), `/code` redirects to `/resubmit`, where that
 round is resubmitted, instead of showing the decided round view-only (OTTER-1073).
@@ -400,16 +411,16 @@ column: `href` is the study title link, and `secondaryAction: 'delete-draft'` pu
 the status badge for the draft's author. A reviewer row's title links to `studyReview`. The table is
 faithful to the old `useStudyHref`.
 
-| #   | When                                                                                       | Link                               |
-| --- | ------------------------------------------------------------------------------------------ | ---------------------------------- |
-| 1   | `isDraft && hasStep2Progress`                                                              | `studyProposal` (+ `delete-draft`) |
-| 2   | `isDraft`                                                                                  | `studyEdit` (+ `delete-draft`)     |
-| 3   | `nextCodeRoundInDraft`                                                                     | `studyResubmit`                    |
-| 4   | `APPROVED && hasAnyJob && !hasSubmittedCode`                                               | `studyCode`                        |
-| 5   | `hasAnyJob`                                                                                | `studyView`                        |
-| 6   | `APPROVED && researcherAgreementsAcked`                                                    | `studyCode`                        |
-| 7   | post-submission status, no job (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
-| 8   | fallback                                                                                   | `studyView`                        |
+| #   | When                                                                               | Link                               |
+| --- | ---------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | `isDraft && hasStep2Progress`                                                      | `studyProposal` (+ `delete-draft`) |
+| 2   | `isDraft`                                                                          | `studyEdit` (+ `delete-draft`)     |
+| 3   | `nextCodeRoundInDraft`                                                             | `studyResubmit`                    |
+| 4   | `hasCodeRound && !hasSubmittedCode`                                                | `studyCode`                        |
+| 5   | `hasCodeRound`                                                                     | `studyView`                        |
+| 6   | `APPROVED && researcherAgreementsAcked`                                            | `studyCode`                        |
+| 7   | post-submission status (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
+| 8   | fallback                                                                           | `studyView`                        |
 
 Rule 1 is the draft-resume rule (OTTER-572): a draft left on Step 2 reopens on Step 2, and only a
 draft that never got there lands on the Step 1 data-partner picker. `/edit` itself stays
@@ -419,6 +430,12 @@ Rule 3 precedes the code-draft rule. The dashboard reads the current round, so a
 reopened after an outputs decision is still a **Code draft**, but `/code` serves the decided round
 view-only and its Submit is the first submission, not a resubmission with a note. The row opens Edit
 code instead (OTTER-1073).
+
+Rules 4 and 5 read `hasCodeRound`, not just a job, because a draft that launched the IDE from
+Explore example data keeps that round job through review: a proposal under review, needing revision
+or declined still opens `/submitted` (rule 7). Rule 4 takes the approved round with no submission,
+so rule 5 is left with submitted code. A study a code rejection ended is `REJECTED` with submitted
+code, and keeps opening `/view`.
 
 ---
 
@@ -502,7 +519,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 7   | `codeDecision === 'CODE-REJECTED'`                                 | `code-declined`           |
 | 8   | `codeDecision === 'CODE-CHANGES-REQUESTED'`                        | `code-needs-revision`     |
 | 9   | `codeAwaitingDecision`                                             | `code-submitted`          |
-| 10  | `APPROVED` with a job but no submitted code                        | `code-draft`              |
+| 10  | `hasCodeRound && !hasSubmittedCode`                                | `code-draft`              |
 | 11  | `status === 'APPROVED'`                                            | `proposal-approved`       |
 | 12  | `status === 'REJECTED'`                                            | `proposal-declined`       |
 | 13  | `status === 'CHANGE-REQUESTED'`                                    | `proposal-needs-revision` |
@@ -523,7 +540,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 8   | `codeDecision === 'CODE-REJECTED'`                    | `code-declined`               |
 | 9   | `codeDecision === 'CODE-CHANGES-REQUESTED'`           | `code-revision-requested`     |
 | 10  | `codeAwaitingDecision`                                | `code-needs-review`           |
-| 11  | `APPROVED` with a job but no submitted code           | `code-awaiting`               |
+| 11  | `hasCodeRound && !hasSubmittedCode`                   | `code-awaiting`               |
 | 12  | `status === 'APPROVED'`                               | `proposal-approved`           |
 | 13  | `status === 'REJECTED'`                               | `proposal-declined`           |
 | 14  | `status === 'CHANGE-REQUESTED'`                       | `proposal-revision-requested` |
