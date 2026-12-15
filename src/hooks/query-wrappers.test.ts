@@ -306,25 +306,22 @@ describe('Query Wrappers', () => {
             expect(reads).toHaveLength(2)
         })
 
-        it('does not read again after a failed first load, and reads on the next call', async () => {
+        it('reads again after a failed first load', async () => {
             const { reads, queryFn } = holdReads()
             const client = observe(queryFn)
             await waitFor(() => expect(reads).toHaveLength(1))
 
             const done = invalidateAfterReads(client, key)
-            act(() => reads[0].reject(new Error('refused')))
-            await act(() => done)
-            expect(reads).toHaveLength(1)
-            expect(client.getQueryState(key)).toMatchObject({ status: 'error', isInvalidated: true })
-
-            const next = invalidateAfterReads(client, key)
+            act(() => reads[0].reject(new Error('network')))
             await waitFor(() => expect(reads).toHaveLength(2))
             act(() => reads[1].resolve('fresh'))
-            await act(() => next)
-            expect(client.getQueryData(key)).toBe('fresh')
+            await act(() => done)
+
+            expect(client.getQueryState(key)).toMatchObject({ status: 'success', data: 'fresh' })
+            expect(reads).toHaveLength(2)
         })
 
-        it('does not read again after a failed refetch, and leaves the query stale', async () => {
+        it('reads again after a failed refetch, and stops when that read fails too', async () => {
             const { reads, queryFn } = holdReads()
             const client = observe(queryFn)
             await loadFirst(reads)
@@ -334,10 +331,29 @@ describe('Query Wrappers', () => {
 
             const done = invalidateAfterReads(client, key)
             act(() => reads[1].reject(new Error('network')))
+            await waitFor(() => expect(reads).toHaveLength(3))
+            act(() => reads[2].reject(new Error('network')))
             await act(() => done)
 
-            expect(reads).toHaveLength(2)
+            expect(reads).toHaveLength(3)
             expect(client.getQueryState(key)).toMatchObject({ status: 'error', data: 'first', isInvalidated: true })
+        })
+
+        it('marks a query stale without reading again when it unmounts during the read', async () => {
+            const { reads, queryFn } = holdReads()
+            const client = createTestQueryClient()
+            const { unmount } = renderHook(() => useQuery({ queryKey: key, queryFn }), {
+                wrapper: createTestQueryWrapper({ queryClient: client }),
+            })
+            await waitFor(() => expect(reads).toHaveLength(1))
+
+            const done = invalidateAfterReads(client, key)
+            unmount()
+            reads[0].resolve('stale')
+            await done
+
+            expect(client.getQueryState(key)).toMatchObject({ data: 'stale', isInvalidated: true, fetchStatus: 'idle' })
+            expect(reads).toHaveLength(1)
         })
 
         it('joins a follow-up read in flight instead of starting a second one beside it', async () => {
