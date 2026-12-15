@@ -70,6 +70,14 @@ export const hasJobStatus = (
     statuses: readonly StudyJobStatus[],
 ) => statusChanges.some((c) => statuses.includes(c.status))
 
+// Takes plain strings because callers' select shapes widen the status type.
+export const includesStatus = (jobStatuses: readonly string[], wanted: readonly StudyJobStatus[]) =>
+    jobStatuses.some((status) => (wanted as readonly string[]).includes(status))
+
+// Closing the round and deciding the files are the same event (OTTER-973).
+export const hasOutputsDecision = (jobStatuses: readonly string[]): boolean =>
+    includesStatus(jobStatuses, ROUND_CLOSING_JOB_STATUSES)
+
 export type CodeDecisionStatus = 'CODE-APPROVED' | 'CODE-CHANGES-REQUESTED' | 'CODE-REJECTED'
 
 export const CODE_DECISION_JOB_STATUSES: readonly CodeDecisionStatus[] = [

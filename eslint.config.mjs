@@ -3,6 +3,7 @@ import js from '@eslint/js'
 import nextPlugin from '@next/eslint-plugin-next'
 import reactPlugin from 'eslint-plugin-react'
 import reactHooksPlugin from 'eslint-plugin-react-hooks'
+import jsxA11y from 'eslint-plugin-jsx-a11y'
 import importPlugin from 'eslint-plugin-import'
 import antiTrojanSource from 'eslint-plugin-anti-trojan-source'
 import typescriptEslint from 'typescript-eslint'
@@ -12,6 +13,8 @@ import noBareRouteStrings from './tests/no-bare-route-strings.mjs'
 import noInvalidButtonVariant from './tests/no-invalid-button-variant.mjs'
 import noRawStyleValues from './tests/no-raw-style-values.mjs'
 import noJobStatusWrites from './tests/no-job-status-writes.mjs'
+import noQueryKeyLiterals from './tests/no-query-key-literals.mjs'
+import noDirectInvalidation from './tests/no-direct-invalidation.mjs'
 
 // Shared with the database-handle object below: a later object setting this rule replaces the list.
 const restrictedImportPaths = [
@@ -43,6 +46,14 @@ const indexOnlyZone = (folder) => ({
 })
 const awsIndexZone = indexOnlyZone('aws')
 const queriesIndexZone = indexOnlyZone('db/queries')
+
+// tests/flows holds the page flows both e2e tiers share, so nothing in it may reach the database, the
+// server, or the helpers only the local tier has (the DB seeds and the fake-auth session helpers).
+const flowsZone = {
+    target: './tests/flows',
+    from: ['./src/server', './src/database', './src/database.ts', './tests/e2e.seed.ts', './tests/e2e.helpers.ts'],
+    message: 'tests/flows must stay tier-agnostic: drive the page only, and seed from the spec.',
+}
 
 const noProcessEnv = {
     selector: "MemberExpression[object.name='process'][property.name='env']",
@@ -98,6 +109,37 @@ const eslintConfig = [
             },
         },
     },
+    // A click handler on a plain element has no keyboard path and no role (OTTER-852). The rules only
+    // see DOM elements, so the Mantine wrappers that render one are mapped to it.
+    {
+        files: ['src/**/*.tsx'],
+        ignores: ['**/*.test.tsx'],
+        plugins: { 'jsx-a11y': jsxA11y },
+        rules: {
+            'jsx-a11y/click-events-have-key-events': 'error',
+            'jsx-a11y/no-static-element-interactions':
+                jsxA11y.flatConfigs.recommended.rules['jsx-a11y/no-static-element-interactions'],
+        },
+        settings: {
+            'jsx-a11y': {
+                polymorphicPropName: 'component',
+                components: {
+                    Badge: 'div',
+                    Box: 'div',
+                    Card: 'div',
+                    Center: 'div',
+                    Flex: 'div',
+                    Group: 'div',
+                    Paper: 'div',
+                    Stack: 'div',
+                    // Not 'td' / 'tr': the plugin counts those as interactive grid parts and skips them.
+                    'Table.Td': 'div',
+                    'Table.Tr': 'div',
+                    Text: 'p',
+                },
+            },
+        },
+    },
     // CommonJS files configuration
     {
         files: ['**/*.cjs'],
@@ -148,7 +190,10 @@ const eslintConfig = [
     {
         files: ['**/*.{ts,tsx,mjs}'],
         rules: {
-            'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone] }],
+            'import/no-restricted-paths': [
+                'error',
+                { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone, flowsZone] },
+            ],
         },
     },
     {
@@ -169,6 +214,8 @@ const eslintConfig = [
                     noInvalidButtonVariant,
                     noRawStyleValues,
                     noJobStatusWrites,
+                    noQueryKeyLiterals,
+                    noDirectInvalidation,
                 },
             },
         },
@@ -184,6 +231,31 @@ const eslintConfig = [
             ],
             semi: ['error', 'never'],
             'import/no-duplicates': 'error',
+        },
+    },
+    // After the block above, whose no-restricted-imports would otherwise replace this one.
+    // A flow takes its inputs as arguments: the deployed tier runs the same file against a real
+    // environment, where there is no shell and the environment is resolved by its own config.
+    {
+        files: ['tests/flows/**/*.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    paths: [
+                        ...restrictedImportPaths,
+                        { name: 'child_process', message: 'Flows drive the page; call services from tests/api.' },
+                        { name: 'node:child_process', message: 'Flows drive the page; call services from tests/api.' },
+                    ],
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "MemberExpression[object.name='process'][property.name='env']",
+                    message: 'Flows take their inputs as arguments; read the environment in the spec or the config.',
+                },
+            ],
         },
     },
     // One way to get a database handle: currentDb() or a required executor. Only the two files
@@ -252,6 +324,28 @@ const eslintConfig = [
         ignores: ['src/database/job-status-writer.ts', 'src/database/migrations/**'],
         rules: {
             'custom/noJobStatusWrites': 'error',
+        },
+    },
+    // Query keys come only from the factories (OTTER-974).
+    {
+        files: ['src/**/*.{ts,tsx}'],
+        ignores: ['src/lib/query-keys.ts'],
+        rules: {
+            'custom/noQueryKeyLiterals': 'error',
+        },
+    },
+    // Writes refresh through useMutation({ invalidates }) (OTTER-974). The study events listener and the
+    // Clerk org reload after sign-in refresh without an action result.
+    {
+        files: ['src/**/*.{ts,tsx}'],
+        ignores: [
+            'src/**/*.test.{ts,tsx}',
+            'src/hooks/query-wrappers.ts',
+            'src/hooks/use-study-events.tsx',
+            'src/hooks/session.ts',
+        ],
+        rules: {
+            'custom/noDirectInvalidation': 'error',
         },
     },
     // Theme tokens over ad-hoc styling.

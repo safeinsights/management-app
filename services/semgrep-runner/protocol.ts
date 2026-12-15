@@ -25,12 +25,14 @@ export interface SemgrepOutput {
  * Python file was parsed and every rule finished on every file. A rule that times out or a file that
  * fails to parse leaves part of the submission unexamined, which is not clean.
  */
-export type SemgrepOutcome =
-    | 'FINDINGS-FOUND'
-    | 'NO-FINDINGS'
-    | 'PARTIALLY-SCANNED'
-    | 'NOTHING-SCANNED'
-    | 'DID-NOT-COMPLETE'
+const semgrepOutcomeSchema = z.enum([
+    'FINDINGS-FOUND',
+    'NO-FINDINGS',
+    'PARTIALLY-SCANNED',
+    'NOTHING-SCANNED',
+    'DID-NOT-COMPLETE',
+])
+export type SemgrepOutcome = z.infer<typeof semgrepOutcomeSchema>
 
 export const RULESET_ENVS = ['dev', 'sandbox', 'staging', 'demo', 'production'] as const
 export type RulesetEnv = (typeof RULESET_ENVS)[number]
@@ -178,30 +180,34 @@ export const semgrepTestsResultSchema = z.looseObject({
 })
 export type SemgrepTestsResult = z.infer<typeof semgrepTestsResultSchema>
 
-export type RunnerError =
-    | 'submission-download-failed'
-    | 'submission-empty'
-    | 'ruleset-download-failed'
-    | 'ruleset-empty'
-    | 'unsafe-key'
-    | 'workspace-failed'
-    | 'semgrep-failed'
-    | 'deadline'
-    | 'manifest-invalid'
+const runnerErrorSchema = z.enum([
+    'submission-download-failed',
+    'submission-empty',
+    'ruleset-download-failed',
+    'ruleset-empty',
+    'unsafe-key',
+    'workspace-failed',
+    'semgrep-failed',
+    'deadline',
+    'manifest-invalid',
+])
+export type RunnerError = z.infer<typeof runnerErrorSchema>
 
-export type ScanResponse = {
-    mode: 'scan'
-    rulesetVersion: string
-    outcome: SemgrepOutcome
+// The runner builds its reply against this, and the management app parses the reply with it.
+export const scanResponseSchema = z.object({
+    mode: z.literal('scan'),
+    rulesetVersion: z.string(),
+    outcome: semgrepOutcomeSchema,
     // First line "Semgrep Scan: <phrase>", which the management app parses.
-    log: string
+    log: z.string().min(1),
     // The raw report; null when Semgrep wrote none, or when it is left out to fit the response limit.
-    semgrepJson: string | null
-    semgrepJsonOmitted?: 'too-large'
+    semgrepJson: z.string().nullable(),
+    semgrepJsonOmitted: z.literal('too-large').optional(),
     // Only the first lines of the log are kept, to fit the response limit.
-    logTruncated?: true
-    error?: RunnerError
-}
+    logTruncated: z.literal(true).optional(),
+    error: runnerErrorSchema.optional(),
+})
+export type ScanResponse = z.infer<typeof scanResponseSchema>
 
 export type TestResponse = {
     mode: 'test'

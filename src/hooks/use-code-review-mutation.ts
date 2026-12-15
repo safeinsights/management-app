@@ -2,19 +2,18 @@
 
 import { usePathname, useRouter } from 'next/navigation'
 
-import { useUser } from '@clerk/nextjs'
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation } from '@/common'
 import { showToast } from '@/components/toast-notifications'
 import { captureException } from '@sentry/nextjs'
 import { DECISION_NOTICES, type CodeDecision } from '@/lib/review-decision'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
-import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
-import { useBroadcastProvider } from '@/hooks/use-broadcast-provider'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
-import { type SubmissionEvent } from '@/hooks/use-submission-redirect-listener'
+import { useStudyEvents } from '@/hooks/use-study-events'
+import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
 import { submitCodeReviewDecisionAction } from '@/server/actions/code-review.actions'
 import type { CodeReviewCriteria } from '@/hooks/use-code-review-evaluation-map'
+import { queryKeys } from '@/lib/query-keys'
 
 export type SubmitCodeReviewArgs = {
     decision: CodeDecision
@@ -24,54 +23,33 @@ export type SubmitCodeReviewArgs = {
 
 interface UseCodeReviewMutationOptions {
     studyId: string
-    /** Keys the broadcast doc name. */
-    jobId: string
     orgSlug: string
-    tabSessionId: string
 }
 
-export function useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId }: UseCodeReviewMutationOptions) {
+export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutationOptions) {
     const router = useRouter()
     const pathname = usePathname()
-    const queryClient = useQueryClient()
-    const { user } = useUser()
-
-    const broadcastProvider = useBroadcastProvider(codeReviewFeedbackDocName(jobId))
-
-    const {
-        mutate,
-        isPending,
-        isSuccess,
-        variables: pendingReview,
-    } = useMutation({
-        mutationFn: (args: SubmitCodeReviewArgs) => submitCodeReviewDecisionAction({ orgSlug, studyId, ...args }),
-        onError: (err) => {
+    const { tabId } = useStudyEvents()
+    const triggerKickOut = useTriggerStudyKickOut()
+    const mutation = useMutation({
+        mutationFn: (args: SubmitCodeReviewArgs) =>
+            submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabId }),
+        invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
+        onError: async (err) => {
             captureException(err)
+            // A peer may have decided first, and then a retry can never succeed.
+            if (await triggerKickOut({ reportFailure: false })) return
             showToast(DECISION_NOTICES.failed)
         },
-        onSuccess: (result) => {
-            queryClient.invalidateQueries({ queryKey: ['org-studies', orgSlug] })
+        onSuccess: () => {
             showToast(DECISION_NOTICES.submitted)
-
-            const submittedByClerkId = user?.id
-            if (broadcastProvider && submittedByClerkId) {
-                const event: SubmissionEvent = {
-                    type: 'code-review-submitted',
-                    studyId,
-                    submittedByTabId: tabSessionId,
-                    submittedByClerkId,
-                    submittedByName: result.submitterFullName,
-                }
-                broadcastProvider.sendStateless(JSON.stringify(event))
-            }
 
             // Not bare /review, which REVIEWER_SCREEN_RULES resolves past this screen.
             pushDecided(router, pathname, Routes.studyReviewCode({ orgSlug, studyId }))
         },
     })
 
-    const submitReview = useSubmitOnce(mutate)
+    const { submit: submitReview, isSubmitting } = useSubmitOnce(mutation)
 
-    // isPending clears when the action resolves, before the decided page replaces this one.
-    return { submitReview, isSubmitting: isPending || isSuccess, pendingReview }
+    return { submitReview, isSubmitting, pendingReview: mutation.variables }
 }

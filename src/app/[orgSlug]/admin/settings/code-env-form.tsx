@@ -117,6 +117,7 @@ function StarterCodeSection({
             </Text>
             <Dropzone
                 onDrop={handleDrop}
+                inputProps={{ 'aria-label': 'Starter code files' }}
                 multiple
                 p="md"
                 onBlur={() => setTouched(true)}

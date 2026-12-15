@@ -1,9 +1,14 @@
 import { vi } from 'vitest'
+import { useState, type ReactNode } from 'react'
 import { notifications } from '@mantine/notifications'
 import * as RouterMock from 'next-router-mock'
 import {
     act,
     advanceTimers,
+    createTestQueryClient,
+    emitStudyEvent,
+    QueryClientProvider,
+    studyEventsChannels,
     afterEach,
     beforeEach,
     db,
@@ -24,9 +29,12 @@ import {
 import { HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import type { StudyJobStatus, StudyStatus } from '@/database/types'
 import { YjsWebsocketProvider, __resetSharedYjsWebsocketForTests } from '@/lib/realtime/yjs-websocket-context'
+import { StudyEventsProvider } from './use-study-events'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
 import { STALE_DEPLOYMENT_NOTIFICATION_ID } from '@/components/errors'
 import { STALE_DEPLOYMENT_TITLE } from '@/lib/errors'
+import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
+import { isOutputsReviewEditable, OUTPUTS_DECIDED_NOTICE } from '@/lib/outputs-review'
 import {
     STATUS_CHECK_FAILURE_TITLE,
     StudyKickOutProvider,
@@ -48,13 +56,6 @@ vi.mock('@/server/actions/editor.actions', async (importOriginal) => {
 const ctorSpy = (HocuspocusProviderWebsocket as unknown as { __ctor: Mock }).__ctor
 const getStudyStatusActionMock = getStudyStatusAction as unknown as Mock
 const showMock = notifications.show as unknown as Mock
-
-// The real HocuspocusProviderWebsocket types `status` as an enum; the mock in tests/vitest.setup.ts
-// exposes a writable string plus a synchronous `__emit`.
-type FakeSocket = {
-    status: 'connecting' | 'connected' | 'disconnected'
-    __emit: (event: string, ...args: unknown[]) => void
-}
 
 // For the tests whose reply is overridden, so no row is read.
 const STUDY_ID = '00000000-0000-0000-0000-000000000000'
@@ -79,12 +80,32 @@ const Harness = ({ studyId, enabled = true }: { studyId: string; enabled?: boole
     return null
 }
 
-const mount = (studyId: string, props: { enabled?: boolean } = {}) =>
-    render(
-        <YjsWebsocketProvider>
-            <Harness studyId={studyId} enabled={props.enabled} />
-        </YjsWebsocketProvider>,
+// Mounted under the study events provider, as the study layout mounts it.
+const InStudy = ({ studyId, children }: { studyId: string; children: ReactNode }) => {
+    const [queryClient] = useState(createTestQueryClient)
+    return (
+        <QueryClientProvider client={queryClient}>
+            <YjsWebsocketProvider>
+                <StudyEventsProvider studyId={studyId}>{children}</StudyEventsProvider>
+            </YjsWebsocketProvider>
+        </QueryClientProvider>
     )
+}
+
+// The fake provider never syncs on its own, so the test plays the channel's handshake.
+const syncChannel = async (studyId: string) => {
+    await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+    act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+}
+
+const mount = async (studyId: string, props: { enabled?: boolean } = {}) => {
+    render(
+        <InStudy studyId={studyId}>
+            <Harness studyId={studyId} enabled={props.enabled} />
+        </InStudy>,
+    )
+    await syncChannel(studyId)
+}
 
 describe('useStudyStatusOnReconnect', () => {
     beforeEach(() => {
@@ -102,7 +123,7 @@ describe('useStudyStatusOnReconnect', () => {
 
     it('checks status once on initial connect', async () => {
         const { studyId } = await insertStudy('DRAFT')
-        mount(studyId)
+        await mount(studyId)
 
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
         expect(memoryRouter.asPath).toBe('/')
@@ -111,16 +132,17 @@ describe('useStudyStatusOnReconnect', () => {
 
     it('redirects when status is no longer editable on initial connect', async () => {
         const { studyId } = await insertStudy('PENDING-REVIEW')
-        mount(studyId)
+        await mount(studyId)
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Submission complete' }))
+        expect(notifications.hide).not.toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('does not poll on a stable connection', async () => {
         fakeTimeouts()
         getStudyStatusActionMock.mockResolvedValue({ status: 'DRAFT' })
-        mount(STUDY_ID)
+        await mount(STUDY_ID)
 
         await waitFor(() => expect(getStudyStatusActionMock).toHaveBeenCalledTimes(1))
         // Long enough that the old 10s poll would have fired several times.
@@ -128,27 +150,42 @@ describe('useStudyStatusOnReconnect', () => {
         expect(getStudyStatusActionMock).toHaveBeenCalledTimes(1)
     })
 
-    it('checks again after a disconnect → reconnect', async () => {
+    it('does not check before the study events channel syncs', async () => {
+        const { studyId } = await insertStudy('PENDING-REVIEW')
+        render(
+            <InStudy studyId={studyId}>
+                <Harness studyId={studyId} />
+            </InStudy>,
+        )
+
+        await waitFor(() => expect(studyEventsChannels(studyId)).toHaveLength(1))
+        expect(getStudyStatusActionMock).not.toHaveBeenCalled()
+    })
+
+    it('checks again when the channel syncs after a reconnect', async () => {
         const { studyId } = await insertStudy('DRAFT')
-        mount(studyId)
+        await mount(studyId)
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
 
-        const socket = (HocuspocusProviderWebsocket as unknown as { __instances: FakeSocket[] }).__instances[0]
-        act(() => {
-            socket.status = 'disconnected'
-            socket.__emit('status', { status: 'disconnected' })
-        })
-        act(() => {
-            socket.status = 'connected'
-            socket.__emit('status', { status: 'connected' })
-        })
+        act(() => studyEventsChannels(studyId)[0].__emit('synced', { state: true }))
+
+        await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(2))
+    })
+
+    it('checks again when the editor sends a resync', async () => {
+        const { studyId } = await insertStudy('DRAFT')
+        await mount(studyId)
+        await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
+
+        act(() => emitStudyEvent({ studyId, change: 'resync' }))
+
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(2))
     })
 
     it('does nothing when disabled', async () => {
         const { studyId } = await insertStudy('PENDING-REVIEW')
         fakeTimeouts()
-        mount(studyId, { enabled: false })
+        await mount(studyId, { enabled: false })
 
         await advanceTimers(30_000)
         expect(getStudyStatusActionMock).not.toHaveBeenCalled()
@@ -173,10 +210,11 @@ describe('useStudyStatusOnReconnect', () => {
         }
 
         render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={studyId}>
                 <Predicated />
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(studyId)
 
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
         // The empty editableStatuses allowlist would otherwise force a redirect.
@@ -202,10 +240,11 @@ describe('useStudyStatusOnReconnect', () => {
         }
 
         render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={studyId}>
                 <Predicated />
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(studyId)
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         // A review screen says a decision was submitted. The proposal wording belongs to the
@@ -230,17 +269,18 @@ describe('useStudyStatusOnReconnect', () => {
         }
 
         render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={studyId}>
                 <CodeRound />
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(studyId)
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(`/org/study/${studyId}/review/code`))
     })
 
     it('gives a proposal screen and a review screen different default wording', async () => {
         const { studyId } = await insertStudy('PENDING-REVIEW')
-        mount(studyId)
+        await mount(studyId)
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Submission complete' }))
@@ -285,7 +325,7 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         }
 
         const { getByTestId } = render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={studyId}>
                 <StudyKickOutProvider
                     studyId={studyId}
                     orgSlug="org"
@@ -294,8 +334,9 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
                 >
                     <Trigger />
                 </StudyKickOutProvider>
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(studyId)
 
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
         expect(memoryRouter.asPath).toBe('/')
@@ -334,7 +375,7 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         }
 
         const { getByTestId } = render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={STUDY_ID}>
                 <StudyKickOutProvider
                     studyId={STUDY_ID}
                     orgSlug="org"
@@ -343,8 +384,9 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
                 >
                     <Trigger />
                 </StudyKickOutProvider>
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(STUDY_ID)
 
         act(() => {
             getByTestId('trigger').click()
@@ -361,7 +403,7 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
     // reviewer returns to it is the moment that matters.
     it('checks again when the tab becomes visible', async () => {
         const { studyId } = await insertStudy('DRAFT')
-        mount(studyId)
+        await mount(studyId)
         await waitFor(() => expect(getStudyStatusActionMock).toHaveResolvedTimes(1))
 
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
@@ -398,14 +440,48 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         }
 
         render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={studyId}>
                 <Predicated />
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(studyId)
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(getStudyStatusActionMock).toHaveBeenCalledWith({ studyId, studyJobId: jobId })
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+    })
+
+    // OTTER-1099: the decided page keeps the path, so nothing else would take the failure down.
+    it('takes down an earlier failed outputs submit when it finds the round closed', async () => {
+        const { studyId, jobId } = await insertStudy('APPROVED', [
+            'CODE-SUBMITTED',
+            'CODE-APPROVED',
+            'RUN-COMPLETE',
+            'FILES-APPROVED',
+        ])
+
+        const OutputsReview = () => {
+            useStudyStatusOnReconnect({
+                studyId,
+                studyJobId: jobId,
+                orgSlug: 'org',
+                editableStatuses: [],
+                isEditable: isOutputsReviewEditable,
+                redirectTarget: 'studyReview',
+                notice: OUTPUTS_DECIDED_NOTICE,
+            })
+            return null
+        }
+
+        render(
+            <InStudy studyId={studyId}>
+                <OutputsReview />
+            </InStudy>,
+        )
+        await syncChannel(studyId)
+
+        await waitFor(() => expect(showMock).toHaveBeenCalledWith(expect.objectContaining(OUTPUTS_DECIDED_NOTICE)))
+        expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('does not redirect twice if both reconnect and trigger fire', async () => {
@@ -422,7 +498,7 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         }
 
         const { getByTestId } = render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={STUDY_ID}>
                 <StudyKickOutProvider
                     studyId={STUDY_ID}
                     orgSlug="org"
@@ -431,14 +507,67 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
                 >
                     <Trigger />
                 </StudyKickOutProvider>
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
+        await syncChannel(STUDY_ID)
 
         await waitFor(() => expect(showMock).toHaveBeenCalledTimes(1))
         act(() => {
             getByTestId('trigger').click()
         })
         await advanceTimers(30_000)
+        expect(showMock).toHaveBeenCalledTimes(1)
+    })
+
+    // The code review kick-out lands on the URL the tab already shows, so the refresh keeps this
+    // provider mounted while the screen closes and the next round reopens it.
+    it('checks again after a kick-out once the screen reopens for the next round', async () => {
+        const { studyId } = await insertStudy('PENDING-REVIEW')
+
+        let outcome: boolean | undefined
+        const Trigger = () => {
+            const triggerKickOut = useTriggerStudyKickOut()
+            return (
+                <button
+                    type="button"
+                    data-testid="trigger"
+                    onClick={() => {
+                        void triggerKickOut({ reportFailure: false }).then((closed) => (outcome = closed))
+                    }}
+                >
+                    trigger
+                </button>
+            )
+        }
+        const Screen = ({ enabled }: { enabled: boolean }) => (
+            <InStudy studyId={studyId}>
+                <StudyKickOutProvider
+                    studyId={studyId}
+                    orgSlug="org"
+                    editableStatuses={['DRAFT', 'CHANGE-REQUESTED']}
+                    redirectTarget="studySubmitted"
+                    enabled={enabled}
+                >
+                    <Trigger />
+                </StudyKickOutProvider>
+            </InStudy>
+        )
+
+        const { getByTestId, rerender } = render(<Screen enabled />)
+        await syncChannel(studyId)
+        await waitFor(() => expect(showMock).toHaveBeenCalledTimes(1))
+
+        rerender(<Screen enabled={false} />)
+        await db.updateTable('study').set({ status: 'CHANGE-REQUESTED' }).where('id', '=', studyId).execute()
+        rerender(<Screen enabled />)
+        const callsBefore = getStudyStatusActionMock.mock.calls.length
+
+        act(() => {
+            getByTestId('trigger').click()
+        })
+
+        await waitFor(() => expect(outcome).toBe(false))
+        expect(getStudyStatusActionMock.mock.calls.length).toBeGreaterThan(callsBefore)
         expect(showMock).toHaveBeenCalledTimes(1)
     })
 })
@@ -461,7 +590,7 @@ describe('useStudyStatusOnReconnect when the status request fails', () => {
 
     it('offers a reload when the tab posts an action id the running build has dropped', async () => {
         getStudyStatusActionMock.mockRejectedValue(staleActionError())
-        mount(STUDY_ID)
+        await mount(STUDY_ID)
 
         await waitFor(() =>
             expect(showMock).toHaveBeenCalledWith(
@@ -473,7 +602,7 @@ describe('useStudyStatusOnReconnect when the status request fails', () => {
 
     it('reports a request that never arrives', async () => {
         getStudyStatusActionMock.mockRejectedValue(new TypeError('Failed to fetch'))
-        mount(STUDY_ID)
+        await mount(STUDY_ID)
 
         await waitFor(() =>
             expect(showMock).toHaveBeenCalledWith(
@@ -486,7 +615,7 @@ describe('useStudyStatusOnReconnect when the status request fails', () => {
         await mockSessionWithTestData()
         // Another org's study, which this session cannot view.
         const { study } = await insertTestStudyOnly()
-        mount(study.id)
+        await mount(study.id)
 
         await waitFor(() =>
             expect(showMock).toHaveBeenCalledWith(
@@ -512,7 +641,7 @@ describe('useStudyStatusOnReconnect when the status request fails', () => {
         }
 
         const { getByTestId } = render(
-            <YjsWebsocketProvider>
+            <InStudy studyId={STUDY_ID}>
                 <StudyKickOutProvider
                     studyId={STUDY_ID}
                     orgSlug="org"
@@ -522,7 +651,7 @@ describe('useStudyStatusOnReconnect when the status request fails', () => {
                 >
                     <Trigger />
                 </StudyKickOutProvider>
-            </YjsWebsocketProvider>,
+            </InStudy>,
         )
 
         act(() => {

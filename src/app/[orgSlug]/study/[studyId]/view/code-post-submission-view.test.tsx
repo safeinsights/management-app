@@ -190,12 +190,12 @@ describe('CodePostSubmissionView', () => {
     })
 
     describe('code files section', () => {
-        it('renders a standalone Code files section with the submitted code table', async () => {
+        it('renders a standalone Files section with the submitted code table', async () => {
             const { study, job } = await setupSubmittedStudy()
             renderView(study, job)
 
             const section = screen.getByTestId('submitted-code-files-section')
-            expect(within(section).getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('submitted-code-table')).toBeInTheDocument()
         })
 
@@ -328,7 +328,7 @@ describe('CodePostSubmissionView', () => {
             expect(banner).not.toHaveTextContent('Code submitted to')
         })
 
-        it('renders the Code files section (not a toggle in the header) and the feedback section', async () => {
+        it('renders the Files section (not a toggle in the header) and the feedback section', async () => {
             const { study, job } = await setupSubmittedStudy()
             renderView(study, job, {
                 submissionVersion: 2,

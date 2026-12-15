@@ -1,13 +1,18 @@
 import { useEffect, useRef } from 'react'
 import type { Route } from 'next'
 import { beforeEach, describe, expect, it } from 'vitest'
+import dayjs from 'dayjs'
 import {
+    act,
     fireEvent,
     insertTestStudyJobData,
     mockSessionWithTestData,
     readTestSupportFile,
     renderWithProviders,
     screen,
+    spyOnInstantScrolls,
+    stubResizeObserver,
+    vi,
     waitFor,
     waitForPendingMutations,
     within,
@@ -17,7 +22,7 @@ import { STATUS_ALERT_VARIANT } from '@/components/study/status-alert'
 import type { PhasedBannerCopy } from '@/lib/study-banners'
 import type { PhasedStepNav } from '@/lib/study-screen'
 import { type Org } from '@/schema/org'
-import { latestJobForStudy } from '@/server/db/queries'
+import { latestJobForStudy, priorCodeRunsForStudy } from '@/server/db/queries'
 import { SharedOutputsPanel } from './shared-outputs-panel'
 
 const DECIDED_AT = new Date('2026-08-05T12:00:00Z')
@@ -82,7 +87,7 @@ describe('SharedOutputsPanel', () => {
     let job: { id: string }
     let studyId: string
 
-    const renderPanel = (banner = BANNER) =>
+    const renderPanel = (banner = BANNER, isKeyRequired = true) =>
         renderWithProviders(
             <SharedOutputsPanel
                 studyId={studyId}
@@ -90,6 +95,7 @@ describe('SharedOutputsPanel', () => {
                 banner={banner}
                 job={job}
                 keyDescription={KEY_DESCRIPTION}
+                isKeyRequired={isKeyRequired}
                 feedbackSection={<FeedbackProbe />}
                 nav={NAV}
                 priorRuns={[]}
@@ -158,6 +164,7 @@ describe('SharedOutputsPanel', () => {
                     banner={BANNER}
                     job={job}
                     keyDescription={KEY_DESCRIPTION}
+                    isKeyRequired
                     feedbackSection={<FeedbackProbe />}
                     nav={NAV}
                     priorRuns={[]}
@@ -174,7 +181,7 @@ describe('SharedOutputsPanel', () => {
             expect(within(card()).getByRole('heading', { name: 'Code run Aug 05, 2026' })).toBeInTheDocument()
             const keyFields = within(card()).getByTestId('security-key-form')
             expect(within(keyFields).getByText(/^Security key/)).toContainElement(
-                within(keyFields).getByLabelText('required'),
+                within(keyFields).getByText('required'),
             )
             expect(within(keyFields).getByText(KEY_DESCRIPTION)).toBeInTheDocument()
             expect(screen.queryByText(/issued to you during sign-up/)).toBeNull()
@@ -191,6 +198,34 @@ describe('SharedOutputsPanel', () => {
                 await screen.findByText('Invalid key. Check that you copied the full key and enter it again.'),
             ).toBeInTheDocument()
             expect(screen.getByTestId('feedback-probe')).toBeInTheDocument()
+        })
+
+        it('shows the empty-key error when the key field is left blank, and clears it on input', async () => {
+            const { container } = renderPanel()
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
+            expect(await view.findByText('Enter your security key to decrypt the outputs.')).toBeInTheDocument()
+
+            fireEvent.change(view.getByRole('textbox'), { target: { value: 'k' } })
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
+        })
+
+        it('leaves a blank key unflagged on blur when the key is not required', async () => {
+            const { container } = renderPanel(BANNER, false)
+            const view = within(container)
+            await view.findByRole('button', { name: 'View files' })
+
+            act(() => {
+                view.getByRole('textbox').focus()
+                view.getByRole('textbox').blur()
+            })
+
+            expect(view.queryByText('Enter your security key to decrypt the outputs.')).toBeNull()
         })
 
         // The outputs are encrypted to the enclave, so the researcher's key opens them only through
@@ -311,5 +346,64 @@ describe('SharedOutputsPanel', () => {
             expect(dashboard).toHaveAttribute('data-variant', 'filled')
             expect(dashboard).not.toHaveAttribute('data-disabled')
         })
+    })
+})
+
+// OTTER-1099: this page shares the history's decrypt step with the reviewer pages.
+describe('SharedOutputsPanel code run history', () => {
+    it('keeps an open history row in place when the latest run decrypts', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const instantScrolls = spyOnInstantScrolls()
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { org, user } = await mockSessionWithTestData({ orgSlug: 'test-lab', orgType: 'lab' })
+        const { study } = await insertTestStudyJobData({
+            org,
+            researcherId: user.id,
+            jobStatus: 'RUN-COMPLETE',
+            priorRuns: [{ ranAt: dayjs().subtract(6, 'day').toDate(), decision: 'FILES-REJECTED' }],
+        })
+        const job = await latestJobForStudy(study.id)
+        await seedEncryptedArtifact(job.id, {
+            fileType: 'ENCRYPTED-RESULT',
+            files: [{ name: 'summary.csv', content: 'a,b\n1,2' }],
+            sharedWith: user.id,
+        })
+        const { container } = renderWithProviders(
+            <SharedOutputsPanel
+                studyId={study.id}
+                decidedAt={DECIDED_AT}
+                banner={BANNER}
+                job={job}
+                keyDescription={KEY_DESCRIPTION}
+                isKeyRequired
+                feedbackSection={<FeedbackProbe />}
+                nav={NAV}
+                priorRuns={await priorCodeRunsForStudy(study.id, job.id)}
+            />,
+        )
+        const view = within(container)
+        const card = view.getByTestId('code-run-card')
+        fireEvent.click(view.getByRole('button', { name: 'View code run history' }))
+        const toggle = await view.findByRole('button', { name: /^Code run / })
+        fireEvent.click(toggle)
+        const row = toggle.closest<HTMLElement>('[data-testid="code-run-history-row"]')!
+        window.innerHeight = 1024
+        row.getBoundingClientRect = () => {
+            const top = within(card).queryByTestId('code-run-outputs') ? 900 : 300
+            return { top, bottom: top + 200, height: 200 } as DOMRect
+        }
+
+        fireEvent.change(await within(card).findByRole('textbox'), {
+            target: { value: await readTestSupportFile('private_key.pem') },
+        })
+        fireEvent.click(within(card).getByRole('button', { name: 'View files' }))
+        await waitFor(() => expect(within(card).getByTestId('code-run-outputs')).toBeInTheDocument())
+        await waitForPendingMutations()
+        await screen.findByText('Outputs decrypted.')
+        fireBodyResize()
+
+        expect(instantScrolls()).toEqual([{ top: 600, behavior: 'instant' }])
+        expect(within(card).getByText('Output files')).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     })
 })

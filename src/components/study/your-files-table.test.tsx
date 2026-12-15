@@ -71,7 +71,8 @@ describe('YourFilesTable', () => {
         await user.click(screen.getByRole('button', { name: /delete main\.R/i }))
         expect(onDelete).not.toHaveBeenCalled()
 
-        const dialog = await screen.findByRole('dialog')
+        const dialog = await screen.findByRole('dialog', { name: 'Delete file?' })
+        expect(dialog).toHaveTextContent('main.R will be permanently removed')
         await user.click(within(dialog).getByRole('button', { name: 'Delete file' }))
         expect(onDelete).toHaveBeenCalledWith('main.R')
     })
@@ -141,5 +142,26 @@ describe('YourFilesTable', () => {
             expect(await screen.findByText(/Ada Lovelace · Uploaded/)).toHaveTextContent('Sep 23, 2026, 08:30 pm')
             expect(recoverableErrors).toEqual([])
         })
+    })
+})
+
+describe('YourFilesTable hover cards from the keyboard', () => {
+    it('opens the Main file info card when the icon takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} />)
+
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Main file info' })).toHaveFocus()
+        expect(await screen.findByText(/runs first in the secure enclave/)).toBeVisible()
+    })
+
+    it('opens the Template card when the badge takes focus', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<YourFilesTable {...baseProps} templateFileNames={['main.R']} />)
+
+        screen.getByRole('button', { name: 'View main.R' }).focus()
+        await user.tab()
+        expect(screen.getByRole('button', { name: 'Template' })).toHaveFocus()
+        expect(await screen.findByText(/A template from Test Data Partner/)).toBeVisible()
     })
 })

@@ -43,7 +43,7 @@ const Eyebrow: FC<{ text?: string | null }> = ({ text }) => {
                 ref={ref}
                 fz="sm"
                 fw={fontWeight.semibold}
-                c={semanticColor('text.secondary')}
+                c={semanticColor('text.eyebrow')}
                 tt="uppercase"
                 lh="var(--si-line-height-normal)"
                 mih="1lh"

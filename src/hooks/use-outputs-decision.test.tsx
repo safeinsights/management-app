@@ -1,8 +1,24 @@
 import type { ReactNode } from 'react'
-import { act, createTestQueryWrapper, describe, expect, faker, it, renderHook, waitFor } from '@/tests/unit.helpers'
+import {
+    act,
+    createTestQueryWrapper,
+    db,
+    describe,
+    expect,
+    faker,
+    insertTestJobStatus,
+    insertTestStudyJobData,
+    it,
+    mockSessionWithTestData,
+    renderHook,
+    vi,
+    waitFor,
+    waitForPendingMutations,
+} from '@/tests/unit.helpers'
 import { notifications } from '@mantine/notifications'
 import { memoryRouter } from 'next-router-mock'
 import { lexicalJson } from '@/lib/lexical'
+import { Routes } from '@/lib/routes'
 import {
     isOutputsReviewEditable,
     OUTPUTS_DECIDED_NOTICE,
@@ -10,6 +26,7 @@ import {
     OUTPUTS_DECISION_FAILURE,
     OUTPUTS_FEEDBACK_MAX_CHARACTERS,
 } from '@/lib/outputs-review'
+import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
 import { OutputsReviewFeedbackProviderShare } from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
@@ -17,12 +34,16 @@ import { useOutputsDecision } from './use-outputs-decision'
 
 const LAB = 'Rice Lab'
 
-// The hook reads the outputs editor's provider to broadcast the decision and to tell whether the
-// feedback has reached the editor service, so its share has to be mounted above it.
-const renderDecision = () => {
-    // Fixed per render, not per call: these feed the broadcast document name, and a fresh id on
-    // every render would reopen that connection on every render.
-    const ids = { studyId: faker.string.uuid(), jobId: faker.string.uuid(), tabSessionId: faker.string.uuid() }
+// The hook reads the outputs editor's provider to tell whether the feedback has reached the editor
+// service, so its share has to be mounted above it.
+const renderDecision = (
+    // Fixed per render, not per call, as a page holds them.
+    ids: { orgSlug: string; studyId: string; jobId: string } = {
+        orgSlug: 'openstax',
+        studyId: faker.string.uuid(),
+        jobId: faker.string.uuid(),
+    },
+) => {
     const QueryWrapper = createTestQueryWrapper()
     const wrapper = ({ children }: { children: ReactNode }) => (
         <QueryWrapper>
@@ -33,7 +54,6 @@ const renderDecision = () => {
     return renderHook(
         () =>
             useOutputsDecision({
-                orgSlug: 'openstax',
                 labName: LAB,
                 decryptedFiles: [],
                 ...ids,
@@ -141,7 +161,6 @@ describe('useOutputsDecision after a refused submit', () => {
     const renderWithBackstop = () => {
         const studyId = faker.string.uuid()
         const jobId = faker.string.uuid()
-        const tabSessionId = faker.string.uuid()
         const QueryWrapper = createTestQueryWrapper()
         const wrapper = ({ children }: { children: ReactNode }) => (
             <QueryWrapper>
@@ -169,7 +188,6 @@ describe('useOutputsDecision after a refused submit', () => {
                     jobId,
                     labName: LAB,
                     decryptedFiles: [],
-                    tabSessionId,
                 }),
             { wrapper },
         )
@@ -199,6 +217,101 @@ describe('useOutputsDecision after a refused submit', () => {
         expect(result.current.confirming).toBeNull()
         // The round was not decided, so the backstop must not have redirected.
         expect(memoryRouter.asPath).toBe('/start')
+        // Each confirmed attempt first takes down the notice an earlier one left.
+        const failureShown = Math.min(...vi.mocked(notifications.show).mock.invocationCallOrder)
+        expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
+        expect(vi.mocked(notifications.hide).mock.invocationCallOrder[0]).toBeLessThan(failureShown)
+    })
+})
+
+// OTTER-1099: error notices never auto-close and the decided page keeps the same path, so the
+// failure stayed on screen above the shared banner.
+describe('useOutputsDecision retried after a failure', () => {
+    it('takes the failure notice down when the retry starts and confirms the decision', async () => {
+        memoryRouter.setCurrentUrl('/start')
+        const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job } = await insertTestStudyJobData({ org })
+        const { result } = renderDecision({ orgSlug: org.slug, studyId: study.id, jobId: job.id })
+        const show = vi.mocked(notifications.show)
+        const hide = vi.mocked(notifications.hide)
+        const shownWith = (title: string) => show.mock.calls.findIndex(([notification]) => notification.title === title)
+
+        act(() => result.current.onFeedbackChange(lexicalJson('Outputs look clean, no PII observed.')))
+        act(() => result.current.onSelect('share-feedback-only'))
+        act(() => result.current.attemptSubmit())
+        // The job has no outputs yet, so the action refuses this first attempt.
+        await act(async () => result.current.confirmSubmit())
+        await waitFor(() => expect(shownWith(OUTPUTS_DECISION_FAILURE.title)).toBeGreaterThanOrEqual(0))
+        const failureShown = show.mock.invocationCallOrder[shownWith(OUTPUTS_DECISION_FAILURE.title)]
+
+        await insertTestJobStatus(job.id, 'RUN-COMPLETE')
+        act(() => result.current.attemptSubmit())
+        await act(async () => result.current.confirmSubmit())
+        await waitForPendingMutations()
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id })),
+        )
+
+        expect(show).toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision submitted', 'data-toast-kind': 'success' }),
+        )
+        const successShown = show.mock.invocationCallOrder[shownWith('Decision submitted')]
+        // Only onMutate hides notices here, so the last hide is the retry's own.
+        expect(hide).toHaveBeenLastCalledWith(FAILURE_NOTIFICATION_ID)
+        const retryHid = hide.mock.invocationCallOrder.at(-1)!
+        expect(retryHid).toBeGreaterThan(failureShown)
+        expect(retryHid).toBeLessThan(successShown)
+    })
+})
+
+describe('useOutputsDecision with a decidable job', () => {
+    it('a double confirm records one decision and stays locked until the page leaves', async () => {
+        memoryRouter.setCurrentUrl('/start')
+        const { org: enclave } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job } = await insertTestStudyJobData({ org: enclave, jobStatus: 'RUN-COMPLETE' })
+        const QueryWrapper = createTestQueryWrapper()
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryWrapper>
+                <OutputsReviewFeedbackProviderShare>{children}</OutputsReviewFeedbackProviderShare>
+            </QueryWrapper>
+        )
+        const { result } = renderHook(
+            () =>
+                useOutputsDecision({
+                    orgSlug: enclave.slug,
+                    studyId: study.id,
+                    jobId: job.id,
+                    labName: LAB,
+                    decryptedFiles: [],
+                }),
+            { wrapper },
+        )
+
+        act(() => result.current.onFeedbackChange(lexicalJson('Outputs look clean, no PII observed.')))
+        act(() => result.current.onSelect('share-feedback-only'))
+        act(() => result.current.attemptSubmit())
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.confirmSubmit()
+            result.current.confirmSubmit()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id })),
+        )
+        const decisions = await db
+            .selectFrom('studyReviewComment')
+            .select('id')
+            .where('studyId', '=', study.id)
+            .where('reviewKind', '=', 'RESULTS')
+            .execute()
+        expect(decisions).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: OUTPUTS_DECISION_FAILURE.title }),
+        )
+        expect(result.current.isSubmitting).toBe(true)
     })
 })
 

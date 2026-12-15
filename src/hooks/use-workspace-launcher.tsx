@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@/common'
+import { useMutation, useQueryClient, type InvalidatedKeys } from '@/common'
 import { captureError } from '@/components/errors'
 import { showSystemNotification } from '@/components/system-notifications'
 import { ActionFailure, UNEXPECTED_ERROR_MESSAGE } from '@/lib/errors'
@@ -6,6 +6,7 @@ import { ensureWorkspaceAction } from '@/server/actions/workspaces.actions'
 import type { WorkspaceLaunchStatus } from '@/server/coder/types'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWorkspaceBuildStatus } from './use-workspace-build-status'
+import { queryKeys } from '@/lib/query-keys'
 
 const LAUNCH_FAILED_MESSAGE = 'Failed to launch IDE'
 
@@ -50,7 +51,10 @@ const notifyPopupBlocked = (url: string) => {
 
 interface UseWorkspaceLauncherOptions {
     studyId: string
+    /** Runs once the workspace url arrives, which is when its files exist. */
     onSuccess?: () => void
+    /** The keys ensuring the workspace changes, refreshed when the ensure call settles. */
+    invalidates?: () => InvalidatedKeys
 }
 
 interface LaunchOptions {
@@ -75,15 +79,18 @@ interface UseWorkspaceLauncherReturn {
     agentLog: string
 }
 
-const STATUS_QUERY_KEY = 'workspace-build-status'
-
-export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLauncherOptions): UseWorkspaceLauncherReturn {
+export function useWorkspaceLauncher({
+    studyId,
+    onSuccess,
+    invalidates,
+}: UseWorkspaceLauncherOptions): UseWorkspaceLauncherReturn {
     const queryClient = useQueryClient()
 
     const [errorEventId, setErrorEventId] = useState<string | null>(null)
 
     const ensure = useMutation({
         mutationFn: ({ studyId }: { studyId: string }) => ensureWorkspaceAction({ studyId }),
+        invalidates,
         // The failure modal is the only surface for a failed launch (OTTER-832), so no toast.
         onError: (err) => setErrorEventId(captureError(err) || null),
     })
@@ -133,7 +140,7 @@ export function useWorkspaceLauncher({ studyId, onSuccess }: UseWorkspaceLaunche
         reportedErrorRef.current = null
         reportedFailureRef.current = false
         setErrorEventId(null)
-        queryClient.removeQueries({ queryKey: [STATUS_QUERY_KEY, studyId] })
+        queryClient.removeQueries({ queryKey: queryKeys.workspaceBuildStatus(studyId) })
     }, [ensure, queryClient, studyId])
 
     const launchWorkspace = useCallback(

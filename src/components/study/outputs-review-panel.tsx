@@ -1,7 +1,7 @@
 'use client'
 
 import { semanticColor } from '@/theme/tokens'
-import { FC, ReactNode, useState } from 'react'
+import { FC, ReactNode } from 'react'
 import { Box, Button } from '@mantine/core'
 import { StudyAgreementPreparingNotice } from '@/components/legal/study-agreement-preparing-notice'
 import { PoliteStatus } from '@/components/polite-status'
@@ -21,11 +21,11 @@ import { OutputsReviewFeedbackProviderShare } from '@/lib/realtime/outputs-revie
 import { jobHasDecryptableRunOutcome } from '@/lib/file-type-helpers'
 import {
     codeRunEndedAt,
-    hasOutputsDecision,
     isOutputsReviewEditable,
     OUTPUTS_DECIDED_NOTICE,
     OUTPUTS_KEY_DESCRIPTIONS,
 } from '@/lib/outputs-review'
+import { hasOutputsDecision } from '@/lib/study-job-status'
 import type { PhasedStepNav } from '@/lib/study-screen'
 import type { JobFileInfo } from '@/lib/types'
 import type { LatestJobForStudy, PriorCodeRun } from '@/server/db/queries'
@@ -70,8 +70,6 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
 }) => {
     const { decryptedFiles, isLocked: isUndecrypted, onDecrypted } = useDecryptPhase()
     const priorOutputs = usePriorRunOutputs(priorRuns)
-    // Identifies this tab to the peers, so the same reviewer's other tabs are still closed out.
-    const [tabSessionId] = useState(() => crypto.randomUUID())
     const isRoundOpen = !hasOutputsDecision((job.statusChanges ?? []).map((change) => change.status))
 
     // Read from the job's own files, never from an empty fetchEncryptedJobFiles result, which
@@ -105,7 +103,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                 <OutputsReviewSubmissionListener
                     orgSlug={orgSlug}
                     studyId={studyId}
-                    tabSessionId={tabSessionId}
+                    jobId={job.id}
                     enabled={isRoundOpen}
                 />
                 <Box bg={semanticColor('surface.page')}>
@@ -133,7 +131,6 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                             studyId={studyId}
                             job={job}
                             labName={labName}
-                            tabSessionId={tabSessionId}
                         />
                         {/* After both phases rather than inside either, so decrypting does not remount
                             the history and drop what the reviewer had opened. */}
@@ -164,6 +161,7 @@ const LatestRunSection: FC<LatestRunSectionProps> = ({ job, decryptedFiles, onDe
                 description={OUTPUTS_KEY_DESCRIPTIONS.awaitingView}
                 onDecrypted={onDecrypted}
                 onKeyAccepted={onKeyAccepted}
+                validateOnBlur
             />
         )
     }
@@ -191,20 +189,11 @@ type UnlockedPhaseProps = {
     studyId: string
     job: NonNullable<LatestJobForStudy>
     labName: string
-    tabSessionId: string
 }
 
 // Split from the panel so mounting the collaborative editor and its websocket waits until
 // decryption has happened.
-const UnlockedPhase: FC<UnlockedPhaseProps> = ({
-    decryptedFiles,
-    canShareOutputs,
-    orgSlug,
-    studyId,
-    job,
-    labName,
-    tabSessionId,
-}) => {
+const UnlockedPhase: FC<UnlockedPhaseProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
     if (decryptedFiles === null) return null
     return (
         <ReviewBody
@@ -214,29 +203,19 @@ const UnlockedPhase: FC<UnlockedPhaseProps> = ({
             studyId={studyId}
             job={job}
             labName={labName}
-            tabSessionId={tabSessionId}
         />
     )
 }
 
 type ReviewBodyProps = Omit<UnlockedPhaseProps, 'decryptedFiles'> & { decryptedFiles: JobFileInfo[] }
 
-const ReviewBody: FC<ReviewBodyProps> = ({
-    decryptedFiles,
-    canShareOutputs,
-    orgSlug,
-    studyId,
-    job,
-    labName,
-    tabSessionId,
-}) => {
+const ReviewBody: FC<ReviewBodyProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
     const decision = useOutputsDecision({
         orgSlug,
         studyId,
         jobId: job.id,
         labName,
         decryptedFiles,
-        tabSessionId,
     })
 
     return (

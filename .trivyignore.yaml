@@ -1,10 +1,3 @@
-vulnerabilities:
-    # No fixed picomatch release yet. Only build tooling uses it (Sentry's rollup/vite plugins,
-    # vitest, eslint), with fixed globs, never user input. On expiry, check for a fix.
-    - id: CVE-2026-112366
-      paths:
-          - pnpm-lock.yaml
-      expired_at: 2026-12-01
 licenses:
     # libvips ships via @img/sharp-libvips-* and @img/sharp-* packages
     # (transitive of `sharp`, an optionalDependency of Next.js) and is

@@ -3,8 +3,9 @@ import { z } from 'zod'
 import { env } from '@/server/config'
 import {
     gateResponseSchema,
+    scanResponseSchema,
     semgrepTestsResultSchema,
-    type GateResponse,
+    type ScanRequest,
     type TestRequest,
     type TestResponse,
 } from '../../../services/semgrep-runner/protocol'
@@ -12,6 +13,9 @@ import {
 // Below the 350 s after which the NAT gateway drops an idle connection. A gate runs Semgrep on rules
 // and fixtures only, which takes well under a minute.
 export const GATE_INVOKE_TIMEOUT_MS = 5 * 60_000
+
+// The same NAT bound: a submission is a handful of code files.
+export const SCAN_INVOKE_TIMEOUT_MS = GATE_INVOKE_TIMEOUT_MS
 
 // A test run answers a server action, and the app Lambda times out after 30 s.
 export const TEST_INVOKE_TIMEOUT_MS = 25_000
@@ -52,7 +56,7 @@ async function invokeRunner<T>(
     functionName: string,
     request: object,
     timeoutMs: number,
-    schema: z.ZodType<unknown>,
+    schema: z.ZodType<T>,
 ): Promise<T> {
     const signal = AbortSignal.timeout(timeoutMs)
     let result
@@ -67,19 +71,17 @@ async function invokeRunner<T>(
     }
     if (result.FunctionError) throw new SemgrepRunnerFailed('runner-failed')
     try {
-        return schema.parse(JSON.parse(new TextDecoder().decode(result.Payload))) as T
+        return schema.parse(JSON.parse(new TextDecoder().decode(result.Payload)))
     } catch (error) {
         throw new SemgrepRunnerFailed('runner-response-invalid', { cause: error })
     }
 }
 
 export const invokeGate = (version: string, functionName: string) =>
-    invokeRunner<GateResponse>(
-        functionName,
-        { mode: 'gate', rulesetVersion: version },
-        GATE_INVOKE_TIMEOUT_MS,
-        gateResponseSchema,
-    )
+    invokeRunner(functionName, { mode: 'gate', rulesetVersion: version }, GATE_INVOKE_TIMEOUT_MS, gateResponseSchema)
 
-export const invokeTest = (request: TestRequest, functionName: string) =>
-    invokeRunner<TestResponse>(functionName, request, TEST_INVOKE_TIMEOUT_MS, testResponseSchema)
+export const invokeScan = (request: Omit<ScanRequest, 'mode'>, functionName: string) =>
+    invokeRunner(functionName, { mode: 'scan', ...request }, SCAN_INVOKE_TIMEOUT_MS, scanResponseSchema)
+
+export const invokeTest = (request: TestRequest, functionName: string): Promise<TestResponse> =>
+    invokeRunner(functionName, request, TEST_INVOKE_TIMEOUT_MS, testResponseSchema)

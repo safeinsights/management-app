@@ -37,8 +37,6 @@ interface EditResubmitContextValue {
     noteLastSavedAt: Date | null
     websocketProvider: HocuspocusProviderWebsocket | null
     yjsForm: ReturnType<typeof useYjsFormMap>
-    /** Stable per-mount tab id used to de-dupe the broadcaster's own kick-out broadcast. */
-    tabSessionId: string
 }
 
 const EditResubmitContext = createContext<EditResubmitContextValue | null>(null)
@@ -77,7 +75,7 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         initialValues: { ...initialResubmitNoteValue, resubmissionNote: normalizedInitialNote },
     })
 
-    const { websocketProvider, yjsForm, tabSessionId } = useProposalCollaboration({
+    const { websocketProvider, yjsForm } = useProposalCollaboration({
         studyId,
         form,
         collabKeys: PROPOSAL_PAGE_COLLAB_KEYS,
@@ -158,16 +156,14 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         return () => clearTimeout(handle)
     }, [currentNote, singleUserEditing, flushNoteSave])
 
-    // Without this a note typed inside the last debounce window is lost on navigation. Returns
-    // false on failure so Back can block.
+    // Saves a note typed inside the last debounce window. Returns false on failure, so a failed
+    // resubmit's toast does not promise the work is saved.
     const flushNote = useCallback(() => flushNoteSave(pendingNoteRef.current), [flushNoteSave])
 
     const { resubmit, isSubmitting } = useResubmitProposal({
         studyId,
         form,
         noteForm,
-        yjsForm,
-        tabSessionId,
         flushNote,
     })
 
@@ -183,7 +179,6 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             noteLastSavedAt,
             websocketProvider,
             yjsForm,
-            tabSessionId,
         }),
         [
             studyId,
@@ -196,7 +191,6 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             noteLastSavedAt,
             websocketProvider,
             yjsForm,
-            tabSessionId,
         ],
     )
 

@@ -159,6 +159,7 @@ describe('CodeEnvs', async () => {
         })
 
         expect(screen.queryByText(/At least one starter code file is required/i)).not.toBeInTheDocument()
+        expect(screen.getByLabelText('Starter code files')).toHaveAttribute('type', 'file')
 
         fireEvent.blur(screen.getByTestId('starter-code-dropzone'))
 

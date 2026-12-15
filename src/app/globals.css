@@ -45,6 +45,30 @@ next-route-announcer {
     overflow-wrap: anywhere;
 }
 
+/* highlight.js github.css misses 4.5:1 on surface.sunken for these three groups (OTTER-987), so they
+   take the nearest passing theme shade. `code` outranks the stylesheet's own rules. */
+code .hljs-doctag,
+code .hljs-keyword,
+code .hljs-meta .hljs-keyword,
+code .hljs-template-tag,
+code .hljs-template-variable,
+code .hljs-type,
+code .hljs-variable.language_ {
+    color: var(--mantine-color-red-6);
+}
+
+code .hljs-built_in,
+code .hljs-symbol {
+    color: var(--mantine-color-yellow-7);
+}
+
+code .hljs-name,
+code .hljs-quote,
+code .hljs-selector-tag,
+code .hljs-selector-pseudo {
+    color: var(--mantine-color-green-6);
+}
+
 .nowrap {
     white-space: nowrap;
 }

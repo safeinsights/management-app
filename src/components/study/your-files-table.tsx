@@ -1,14 +1,28 @@
 'use client'
 
 import { useState, type FC } from 'react'
-import { ActionIcon, Anchor, Badge, Group, HoverCard, Table, Text, Tooltip, UnstyledButton } from '@mantine/core'
+import { useHover } from '@mantine/hooks'
+import {
+    ActionIcon,
+    Anchor,
+    Badge,
+    Divider,
+    Group,
+    HoverCard,
+    Table,
+    Text,
+    Tooltip,
+    UnstyledButton,
+} from '@mantine/core'
 import { DownloadSimpleIcon, InfoIcon, PencilSimpleIcon, StarIcon, TrashIcon } from '@phosphor-icons/react/dist/ssr'
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { LocalDateTime } from '@/components/local-date-time'
 import { DATE_TIME_FORMAT } from '@/lib/dates'
 import { SubmitConfirmationModal } from '@/components/modals/submit-confirmation-modal'
 import { MainFileTemplateCopy } from './main-file-template-copy'
-import { semanticColor } from '@/theme/tokens'
+import { fontWeight, semanticColor } from '@/theme/tokens'
+
+export const FILES_CARD_TITLE = 'Files'
 
 /** Ellipsis past this many characters; the full name goes in the hover tooltip. */
 const FILE_NAME_MAX_CHARS = 50
@@ -68,9 +82,9 @@ const MainFileColumnHeader: FC = () => (
         </Text>
         <HoverCard width={280} withArrow shadow="md" position="top">
             <HoverCard.Target>
-                <Text component="span" display="inline-flex" aria-label="Main file info">
-                    <InfoIcon size={14} aria-hidden />
-                </Text>
+                <UnstyledButton display="inline-flex" aria-label="Main file info">
+                    <InfoIcon size={14} weight="fill" color={semanticColor('icon.light')} aria-hidden />
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">{MAIN_FILE_HOVER_CARD}</Text>
@@ -78,6 +92,16 @@ const MainFileColumnHeader: FC = () => (
         </HoverCard>
     </Group>
 )
+
+const MainFileHeaderCell: FC<{ isVisible: boolean }> = ({ isVisible }) => {
+    if (!isVisible) return null
+
+    return (
+        <Table.Th w={COLUMN_WIDTHS.mainFile} pl="md">
+            <MainFileColumnHeader />
+        </Table.Th>
+    )
+}
 
 type MainFileStarProps = {
     fileName: string
@@ -107,6 +131,16 @@ const MainFileStar: FC<MainFileStarProps> = ({ fileName, isMain, isEditable, onS
     </Tooltip>
 )
 
+const MainFileStarCell: FC<MainFileStarProps & { isVisible: boolean }> = ({ isVisible, ...star }) => {
+    if (!isVisible) return null
+
+    return (
+        <Table.Td ta="center">
+            <MainFileStar {...star} />
+        </Table.Td>
+    )
+}
+
 /**
  * Marks the Data Partner's starter file. Shown only while the template is untouched — the hook
  * drops a file from templateFileNames once it has been edited or replaced.
@@ -117,9 +151,11 @@ const TemplateBadge: FC<{ isVisible: boolean; dataPartnerName: string }> = ({ is
     return (
         <HoverCard width={340} withArrow shadow="md" position="bottom-start">
             <HoverCard.Target>
-                <Badge variant="light" color="grey">
-                    Template
-                </Badge>
+                <UnstyledButton display="inline-flex">
+                    <Badge component="span" variant="light" color="grey">
+                        Template
+                    </Badge>
+                </UnstyledButton>
             </HoverCard.Target>
             <HoverCard.Dropdown>
                 <Text size="sm">
@@ -134,16 +170,17 @@ type FileNameCellProps = {
     fileName: string
     isTemplate: boolean
     dataPartnerName: string
+    isRowHovered: boolean
     onView: (fileName: string) => void
 }
 
-const FileNameCell: FC<FileNameCellProps> = ({ fileName, isTemplate, dataPartnerName, onView }) => (
+const FileNameCell: FC<FileNameCellProps> = ({ fileName, isTemplate, dataPartnerName, isRowHovered, onView }) => (
     <Group gap="xs" wrap="nowrap">
         <Tooltip label={fileName} withArrow disabled={fileName.length <= FILE_NAME_MAX_CHARS}>
             <Anchor
                 component="button"
                 type="button"
-                underline="hover"
+                underline={isRowHovered ? 'always' : 'hover'}
                 c={semanticColor('text.primary')}
                 inherit
                 aria-label={`View ${fileName}`}
@@ -223,6 +260,7 @@ const FileActions: FC<FileActionsProps> = ({
 type FileRowProps = {
     file: TableFile
     isMain: boolean
+    hasMainFileColumn: boolean
     isTemplate: boolean
     dataPartnerName: string
     isEditable: boolean
@@ -238,6 +276,7 @@ type FileRowProps = {
 const FileRow: FC<FileRowProps> = ({
     file,
     isMain,
+    hasMainFileColumn,
     isTemplate,
     dataPartnerName,
     isEditable,
@@ -248,36 +287,58 @@ const FileRow: FC<FileRowProps> = ({
     onEdit,
     onDownload,
     onDelete,
-}) => (
-    <Table.Tr>
-        <Table.Td>
-            <MainFileStar fileName={file.name} isMain={isMain} isEditable={isEditable} onSelect={onSelectMain} />
-        </Table.Td>
-        <Table.Td>
-            <FileNameCell
-                fileName={file.name}
-                isTemplate={isTemplate}
-                dataPartnerName={dataPartnerName}
-                onView={onView}
-            />
-        </Table.Td>
-        <Table.Td>
-            <LastActivityCell activity={file.lastActivity} />
-        </Table.Td>
-        <Table.Td>
-            <FileActions
+}) => {
+    // The design underlines the file name while anywhere on its row is hovered.
+    const { hovered, ref } = useHover<HTMLTableRowElement>()
+    return (
+        <Table.Tr ref={ref}>
+            <MainFileStarCell
+                isVisible={hasMainFileColumn}
                 fileName={file.name}
                 isMain={isMain}
                 isEditable={isEditable}
-                canEditInIde={canEditInIde}
-                ideOwnerName={ideOwnerName}
-                onEdit={onEdit}
-                onDownload={onDownload}
-                onDelete={onDelete}
+                onSelect={onSelectMain}
             />
-        </Table.Td>
-    </Table.Tr>
+            <Table.Td>
+                <FileNameCell
+                    fileName={file.name}
+                    isTemplate={isTemplate}
+                    dataPartnerName={dataPartnerName}
+                    isRowHovered={hovered}
+                    onView={onView}
+                />
+            </Table.Td>
+            <Table.Td>
+                <LastActivityCell activity={file.lastActivity} />
+            </Table.Td>
+            <Table.Td>
+                <FileActions
+                    fileName={file.name}
+                    isMain={isMain}
+                    isEditable={isEditable}
+                    canEditInIde={canEditInIde}
+                    ideOwnerName={ideOwnerName}
+                    onEdit={onEdit}
+                    onDownload={onDownload}
+                    onDelete={onDelete}
+                />
+            </Table.Td>
+        </Table.Tr>
+    )
+}
+
+const DeleteFileBody: FC<{ fileName: string }> = ({ fileName }) => (
+    <>
+        <Text span inherit fw={fontWeight.semibold}>
+            {fileName}
+        </Text>{' '}
+        will be permanently removed from your study and cannot be recovered.
+    </>
 )
+
+// The stars make the rows one radio group; without them the rows are a plain table body.
+const mainFileGroupProps = (hasMainFileColumn: boolean) =>
+    hasMainFileColumn ? ({ role: 'radiogroup', 'aria-label': 'Main file' } as const) : {}
 
 type YourFilesTableProps = {
     files: TableFile[]
@@ -292,6 +353,8 @@ type YourFilesTableProps = {
     onEdit: (fileName: string) => void
     onDownload: (fileName: string) => void
     onDelete: (fileName: string) => void
+    /** False on Explore example data, where the main file is not chosen yet. */
+    hasMainFileColumn?: boolean
 }
 
 export const YourFilesTable: FC<YourFilesTableProps> = ({
@@ -307,6 +370,7 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
     onEdit,
     onDownload,
     onDelete,
+    hasMainFileColumn = true,
 }) => {
     const [pendingDelete, setPendingDelete] = useState<string | null>(null)
 
@@ -317,23 +381,28 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
 
     return (
         <>
-            <Table verticalSpacing="md" layout="fixed" w="100%">
+            <Table
+                verticalSpacing="md"
+                layout="fixed"
+                w="100%"
+                highlightOnHover
+                highlightOnHoverColor={semanticColor('surface.sunken')}
+            >
                 <Table.Thead>
                     <Table.Tr>
-                        <Table.Th w={COLUMN_WIDTHS.mainFile}>
-                            <MainFileColumnHeader />
-                        </Table.Th>
+                        <MainFileHeaderCell isVisible={hasMainFileColumn} />
                         <Table.Th miw={COLUMN_WIDTHS.fileName}>File name</Table.Th>
                         <Table.Th miw={COLUMN_WIDTHS.lastActivity}>Last activity</Table.Th>
                         <Table.Th w={COLUMN_WIDTHS.actions}>Actions</Table.Th>
                     </Table.Tr>
                 </Table.Thead>
-                <Table.Tbody role="radiogroup" aria-label="Main file">
+                <Table.Tbody {...mainFileGroupProps(hasMainFileColumn)}>
                     {files.map((file) => (
                         <FileRow
                             key={file.name}
                             file={file}
                             isMain={file.name === mainFile}
+                            hasMainFileColumn={hasMainFileColumn}
                             isTemplate={templateFileNames.includes(file.name)}
                             dataPartnerName={dataPartnerName}
                             isEditable={isEditable}
@@ -348,14 +417,17 @@ export const YourFilesTable: FC<YourFilesTableProps> = ({
                     ))}
                 </Table.Tbody>
             </Table>
+            {/* Mantine drops the last row's border; the design closes the table with one. */}
+            <Divider />
 
             <SubmitConfirmationModal
                 isOpen={pendingDelete !== null}
                 onClose={() => setPendingDelete(null)}
                 onConfirm={confirmDelete}
-                title="Delete file"
-                body={`${pendingDelete ?? ''} will be permanently removed from your study and cannot be recovered.`}
+                title="Delete file?"
+                body={<DeleteFileBody fileName={pendingDelete ?? ''} />}
                 confirmLabel="Delete file"
+                variant="error"
             />
         </>
     )

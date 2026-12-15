@@ -44,9 +44,10 @@ const scanResult = (semgrep: JobScanResult['semgrep'], details: string | null = 
     semgrep,
     details,
     logFile: { id: 'scan-log-id', name: 'security-scan-log.txt', path: 'studies/x/security-scan-log.txt' },
+    rulesetVersion: 'v3',
 })
 
-const scanInProgress: JobScanResult = { semgrep: null, details: null, logFile: null }
+const scanInProgress: JobScanResult = { semgrep: null, details: null, logFile: null, rulesetVersion: null }
 
 // happy-dom's ResizeObserver never calls back, so Mantine's overflow check would never run.
 class ImmediateResizeObserver {
@@ -115,7 +116,7 @@ async function insertScanLog(studyJobId: string, verdict: 'no findings' | 'findi
 const watchPolls = (queryClient: ReturnType<typeof createTestQueryClient>) => {
     const polls = { started: 0, failed: 0 }
     queryClient.getQueryCache().subscribe((event) => {
-        if (event.type !== 'updated' || event.query.queryKey[0] !== 'job-analysis') return
+        if (event.type !== 'updated' || event.query.queryKey[2] !== 'analysis') return
         if (event.action.type === 'fetch') polls.started++
         if (event.action.type === 'error') polls.failed++
     })
@@ -734,6 +735,12 @@ describe('SubmittedCodeSection — Security scan results', () => {
             if (status === 'NOT-RUN') expect(scan).toHaveTextContent('did not run')
         },
     )
+
+    it('names the ruleset the scan ran with', async () => {
+        const fixture = await setupBaseFixture()
+        await renderSection(fixture, scanResult('PASSED'))
+        expect(screen.getByTestId('security-scan-results')).toHaveTextContent('Semgrep ruleset v3')
+    })
 
     it('shows the scan log clamped, and expands it on toggle', async () => {
         const fixture = await setupBaseFixture()

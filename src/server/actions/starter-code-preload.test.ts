@@ -39,7 +39,11 @@ describe('ensureStarterCodePreloadAction', () => {
             },
         })
 
-    const preloadFor = async (language: 'R' | 'PYTHON', starterNames: string[]) => {
+    const preloadFor = async (
+        language: 'R' | 'PYTHON',
+        starterNames: string[],
+        seedWorkspace?: (dir: string) => Promise<void>,
+    ) => {
         const { org, user } = await mockSessionWithTestData()
         const codeEnv = await insertTestCodeEnv({ orgId: org.id, language, starterCodeFileNames: starterNames })
         for (const fileName of starterNames) {
@@ -53,6 +57,7 @@ describe('ensureStarterCodePreloadAction', () => {
         const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
         // The code env is joined on study.language, which insertTestStudyOnly does not take.
         await db.updateTable('study').set({ language }).where('id', '=', study.id).execute()
+        await seedWorkspace?.(workspaceDir(study.id))
 
         return { study, result: await ensureStarterCodePreloadAction({ studyId: study.id }) }
     }
@@ -97,6 +102,18 @@ describe('ensureStarterCodePreloadAction', () => {
         expect(actionResult(await ensureStarterCodePreloadAction({ studyId: study.id }))).toEqual({ preloaded: false })
 
         await expect(fs.readFile(template, 'utf8')).resolves.toBe('researcher edits')
+    })
+
+    // OTTER-1126: the IDE assistant's context file is not study code, so it must not block the copy.
+    it.skipIf(!s3Available)('copies the template into a workspace that holds only CLAUDE.md', async () => {
+        const { study, result } = await preloadFor('R', ['main.r'], async (dir) => {
+            await fs.mkdir(dir, { recursive: true })
+            await fs.writeFile(path.join(dir, 'CLAUDE.md'), '# assistant context')
+        })
+
+        expect(actionResult(result)).toEqual({ preloaded: true })
+        await expect(fs.readFile(templatePath(study.id, 'main.r'), 'utf8')).resolves.toContain('main.r')
+        await expect(fs.readFile(templatePath(study.id, 'CLAUDE.md'), 'utf8')).resolves.toBe('# assistant context')
     })
 
     // The star is the researcher's once they have moved it; a later page load must leave it alone.

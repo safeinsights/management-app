@@ -12,6 +12,7 @@ import {
     renderWithProviders,
     screen,
     setTestStudyStatus,
+    syncProposalFieldsDoc,
     userEvent,
     waitFor,
     within,
@@ -49,8 +50,8 @@ const TitleInputProbe = () => {
     return <TextInput aria-label="Study Title Probe" {...form.getInputProps('title')} />
 }
 
-const renderFooter = (draftData: ProposalDraftData = fullyValidExceptTitle, studyTitle?: string | null) =>
-    renderWithProviders(
+const renderFooter = (draftData: ProposalDraftData = fullyValidExceptTitle, studyTitle?: string | null) => {
+    const view = renderWithProviders(
         <ProposalProvider studyId={STUDY_ID} draftData={draftData}>
             <DraftProposalFooter
                 researcherName="Researcher"
@@ -60,6 +61,10 @@ const renderFooter = (draftData: ProposalDraftData = fullyValidExceptTitle, stud
             />
         </ProposalProvider>,
     )
+    // Submit stays disabled until the live draft has synced (OTTER-1066).
+    syncProposalFieldsDoc(STUDY_ID)
+    return view
+}
 
 const submitButton = () => screen.getByRole('button', { name: 'Submit proposal' })
 
@@ -97,11 +102,10 @@ describe('DraftProposalFooter submit button (OTTER-691)', () => {
 
         const dialog = await screen.findByRole('dialog')
         expect(within(dialog).getByText('Submit your proposal?')).toBeInTheDocument()
-        expect(
-            within(dialog).getByText(
-                'Your proposal will be sent to Test Data Partner for review. You will not be able to make changes once submitted.',
-            ),
-        ).toBeInTheDocument()
+        expect(dialog).toHaveTextContent(
+            'Your proposal will be sent to Test Data Partner for review. You will not be able to make changes once submitted.',
+        )
+        expect(within(dialog).getByText('Test Data Partner').style.fontWeight).toBe('var(--si-font-weight-semibold)')
         expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
     })
 

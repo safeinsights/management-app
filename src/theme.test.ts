@@ -1,7 +1,7 @@
 import type { ButtonVariant } from '@mantine/core'
 import { DEFAULT_THEME, mergeMantineTheme, rem } from '@mantine/core'
 import { describe, expect, it } from 'vitest'
-import { actionIconVars, buttonVars, cssVariablesResolver, inputVars, theme } from './theme'
+import { actionIconVars, buttonVars, cssVariablesResolver, inputVars, modalStyles, theme } from './theme'
 import { semanticColor, semanticCssVariables, semanticShades } from './theme/tokens'
 
 // Locks the values transcribed from the SI UI Component Library Figma file. Hex values are
@@ -265,5 +265,24 @@ describe('light variant pairs', () => {
         expect(resolved.light['--mantine-color-dimmed']).toBe('#404040')
         expect(resolved.dark['--mantine-color-error']).toBe('#7e241e')
         expect(resolved.variables).not.toHaveProperty('--mantine-color-error')
+    })
+})
+
+describe('modals', () => {
+    it('centers a large title with no tinted header for the legal variant', () => {
+        const styles = modalStyles({}, { variant: 'legal', opened: true, onClose: () => {} })
+
+        expect(styles.title).toMatchObject({ textAlign: 'center', fontSize: 'var(--mantine-h3-font-size)' })
+        expect(styles.header).toMatchObject({ justifyContent: 'center' })
+        expect(styles.header).not.toHaveProperty('backgroundColor')
+        expect(styles.body).toMatchObject({ paddingTop: 0 })
+    })
+
+    it('keeps the tinted header and left-aligned title for other modals', () => {
+        const styles = modalStyles({}, { opened: true, onClose: () => {} })
+
+        expect(styles.header).toMatchObject({ backgroundColor: semanticColor('surface.sunken') })
+        expect(styles.title).not.toHaveProperty('textAlign')
+        expect(styles.body).not.toHaveProperty('paddingTop')
     })
 })

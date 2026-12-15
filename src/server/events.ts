@@ -1,7 +1,7 @@
 import { type DBExecutor } from '@/database'
 import { AuditEventType, AuditRecordType, Json } from '@/database/types'
 import type { AuditFieldChange } from '@/lib/audit-diff'
-import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import type { ViewedSubject } from '@/lib/audit-subjects'
 import logger from '@/lib/logger'
 import { localStorageContext, currentDb } from '@/server/request-context'
 import { capturePostHogEvent, type PostHogEventName } from '@/server/posthog'
@@ -10,7 +10,7 @@ import * as Sentry from '@sentry/nextjs'
 import dayjs from 'dayjs'
 import { after } from 'next/server'
 import { enqueueJob, isJobQueueConfigured } from './jobs/queue'
-import { runJob, type JobMessage, type JobPayload } from './jobs/registry'
+import type { JobMessage, JobPayload } from './jobs/registry'
 import { getOrgInfoForUserId, siUser } from './db/queries'
 
 // These run after the calling action has completed, and inside a performsMutations action only once
@@ -168,7 +168,11 @@ export const onStudyDraftCreated = deferred(async ({ studyId, userId }: StudyEve
     })
 })
 
-const runJobInProcess = deferred(runJob)
+// Loaded on use: the registry imports job-scan.ts, which imports this file through job-transitions.ts.
+const runJobInProcess = deferred(async (message: JobMessage) => {
+    const { runJob } = await import('./jobs/registry')
+    await runJob(message)
+})
 
 // Awaited from afterCommit, so the message is sent before the response and names committed rows.
 // A job can take minutes, which after() cannot hold open in a Lambda, so the queue is the real path
@@ -186,6 +190,10 @@ export const onStudyReviewRequested = (payload: JobPayload<'study-review'>) =>
 
 export const onSemgrepRulesetChangeRequested = (payload: JobPayload<'semgrep-ruleset-change'>) =>
     startJob({ job: 'semgrep-ruleset-change', payload })
+
+// Sent once the submission commits, so the worker finds the round it is asked to scan.
+export const onSemgrepScanRequested = (payload: JobPayload<'semgrep-scan'>) =>
+    onCommit(() => reported(() => startJob({ job: 'semgrep-scan', payload })))
 
 // Queued on the commit path, never from after(): once the response is sent a Lambda freezes, so a
 // send scheduled there waits for the instance's next request or is lost (OTTER-855). Outside a
@@ -348,17 +356,16 @@ export const onUserLogIn = deferred(async ({ userId }: { userId: string }) => {
  * OTTER-693: `VIEWED` is deliberately generic, so `metadata.subject` is what says which thing was
  * seen. Not deferred, like auditCodeEnv: the page reads this row back on the next visit.
  */
-export const onUserViewedSubmitCodeFaq = async ({ db: executor, userId }: { db: DBExecutor; userId: string }) => {
-    await audit(
-        {
-            userId,
-            eventType: 'VIEWED',
-            recordType: 'USER',
-            recordId: userId,
-            metadata: { subject: SUBMIT_CODE_FAQ_SUBJECT },
-        },
-        executor,
-    )
+export const onUserViewed = async ({
+    db: executor,
+    userId,
+    subject,
+}: {
+    db: DBExecutor
+    userId: string
+    subject: ViewedSubject
+}) => {
+    await audit({ userId, eventType: 'VIEWED', recordType: 'USER', recordId: userId, metadata: { subject } }, executor)
 }
 
 export const onUserResetPW = deferred(async (userId: string) => {

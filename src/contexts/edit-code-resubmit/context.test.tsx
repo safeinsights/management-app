@@ -1,12 +1,12 @@
 import { useParams } from 'next/navigation'
 import { type Mock, describe, expect, it, vi } from 'vitest'
-import { HocuspocusProvider } from '@hocuspocus/provider'
 import { notifications } from '@mantine/notifications'
 import {
     advanceTimers,
     afterEach,
     cleanupWorkspaceDirs,
     codeResubmissionNoteDraftOf,
+    createTestQueryClient,
     createWorkspaceDir,
     fakeTimeouts,
     fireEvent,
@@ -19,10 +19,13 @@ import {
     waitFor,
     waitForPendingMutations,
     writeWorkspaceFiles,
+    captureStudyEvents,
 } from '@/tests/unit.helpers'
 import { stubJobQueue } from '@/tests/job-queue.helpers'
+import { queryKeys } from '@/lib/query-keys'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from './context'
 import { saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
+import { CODE_SUBMIT_FAILURE_TITLE, CODE_SUBMIT_SUCCESS_TITLE } from '@/contexts/proposal/hooks/submission-toasts'
 
 // Real by default. A save that rejects after the provider unmounts is a transport failure no real
 // action produces, so that test fails the call itself.
@@ -48,7 +51,7 @@ const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
 const workspaceRoots: string[] = []
 
 function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) {
-    const { noteForm, saveDraft, resubmit } = useEditCodeResubmit()
+    const { noteForm, saveDraft, resubmit, isSubmitting } = useEditCodeResubmit()
 
     return (
         <>
@@ -63,6 +66,7 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
             <button type="button" onClick={async () => onSaveResult(await saveDraft())}>
                 Save
             </button>
+            <span>{isSubmitting ? 'Submitting' : 'Idle'}</span>
         </>
     )
 }
@@ -133,10 +137,11 @@ describe('EditCodeResubmitProvider', () => {
         expect(await codeResubmissionNoteDraftOf(study.id)).toBe(note)
     })
 
-    // OTTER-753: the second researcher is only kicked out if this page actually broadcasts.
-    it('broadcasts code-submitted from the code room after a successful resubmit', async () => {
+    // OTTER-753: the second researcher is only kicked out if the resubmit publishes the event.
+    it('publishes code-submitted from the server after a successful resubmit', async () => {
         stubJobQueue()
         const { study } = await setupSubmittedCode({ changesRequested: true })
+        const events = captureStudyEvents()
         const root = await createWorkspaceDir('resubmit-broadcast')
         workspaceRoots.push(root)
         await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
@@ -146,15 +151,70 @@ describe('EditCodeResubmitProvider', () => {
                 <Harness onSaveResult={vi.fn()} />
             </EditCodeResubmitProvider>,
         )
-        const { __instances } = HocuspocusProvider as unknown as { __instances: { sendStateless: Mock }[] }
-        await waitFor(() => expect(__instances).toHaveLength(1))
-
         fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))
 
-        await waitFor(() => expect(__instances[0].sendStateless).toHaveBeenCalledTimes(1))
-        expect(JSON.parse(__instances[0].sendStateless.mock.calls[0][0] as string)).toMatchObject({
-            type: 'code-submitted',
+        // The simulated scan that follows publishes its own job-status event.
+        await waitFor(() => expect(events.events.some((event) => event.change === 'code-submitted')).toBe(true))
+        expect(events.events[0]).toMatchObject({
             studyId: study.id,
+            change: 'code-submitted',
+            submittedBy: { name: expect.stringMatching(/.+/) },
+            originTabId: expect.any(String),
         })
+    })
+
+    it('a double Resubmit sends the code once and stays locked until the page leaves', async () => {
+        stubJobQueue()
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const events = captureStudyEvents()
+        const root = await createWorkspaceDir('resubmit-double')
+        workspaceRoots.push(root)
+        await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="fixed the loop">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+        // No render between the two clicks, as with a double-click.
+        const resubmitButton = screen.getByRole('button', { name: 'Resubmit' })
+        fireEvent.click(resubmitButton)
+        fireEvent.click(resubmitButton)
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({ title: CODE_SUBMIT_SUCCESS_TITLE }),
+            ),
+        )
+        await waitForPendingMutations()
+
+        // The simulated scan publishes job-status events of its own.
+        expect(events.events.filter((event) => event.change === 'code-submitted')).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: CODE_SUBMIT_FAILURE_TITLE }),
+        )
+        expect(screen.getByText('Submitting')).toBeInTheDocument()
+    })
+
+    it('marks the cached previews of the resubmitted round stale, since the round keeps its job id', async () => {
+        stubJobQueue()
+        const { study, job } = await setupSubmittedCode({ changesRequested: true })
+        const root = await createWorkspaceDir('resubmit-previews')
+        workspaceRoots.push(root)
+        await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
+        const queryClient = createTestQueryClient()
+        const previewKey = queryKeys.jobCodeFile(job.id, 'main.r')
+        queryClient.setQueryData(previewKey, { fileName: 'main.r', contents: 'print("old")' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="fixed the loop">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+            { queryClient },
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))
+
+        await waitForPendingMutations()
+        expect(queryClient.getQueryState(previewKey)?.isInvalidated).toBe(true)
     })
 })

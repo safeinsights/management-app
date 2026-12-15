@@ -9,7 +9,7 @@ import type { SelectedStudy } from '@/server/actions/study.actions'
 import type { StudyStatus } from '@/database/types'
 import type { Submitted } from '@/schema/study'
 import { StudyPageHeader } from '@/components/study/study-page-header'
-import type { PageHeaderStep } from '@/components/page-header'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import type { StepNav } from '@/lib/study-screen'
 import { decisionTimestampForProposalHeader } from '@/lib/studies'
 import { StatusAlert, statusAlertTitle } from '@/components/study/status-alert'
@@ -57,8 +57,6 @@ function FeedbackErrorAlert({ status, feedbackError }: { status: StudyStatus; fe
         />
     )
 }
-
-const SUBMIT_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Submit proposal' }
 
 export function ProposalSubmitted({
     orgSlug,

@@ -73,7 +73,20 @@ function useLinkEditor(editor: ReturnType<typeof useLexicalComposerContext>[0]) 
         editor.focus()
     }, [editor])
 
-    return { isEditing, url, setUrl, inputRef, openLinkEditor, submitLink, cancelLink }
+    // submitLink moves focus into the editor during this keydown, so Enter's default action would
+    // land there and replace the selection with a new paragraph (OTTER-1055).
+    const handleKeyDown = useCallback(
+        (event: React.KeyboardEvent<HTMLInputElement>) => {
+            if (event.key === 'Enter') {
+                event.preventDefault()
+                submitLink()
+            }
+            if (event.key === 'Escape') cancelLink()
+        },
+        [submitLink, cancelLink],
+    )
+
+    return { isEditing, url, setUrl, inputRef, openLinkEditor, submitLink, cancelLink, handleKeyDown }
 }
 
 export const Toolbar = () => {
@@ -182,6 +195,7 @@ export const Toolbar = () => {
     const outdent = () => runOnEditor(() => editor.dispatchCommand(OUTDENT_CONTENT_COMMAND, undefined))
 
     return (
+        // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- keeps focus in the editor, acts on no press
         <Paper
             shadow="md"
             radius="xs"
@@ -200,6 +214,7 @@ export const Toolbar = () => {
                         onChange={linkEditor.setUrl}
                         onSubmit={linkEditor.submitLink}
                         onCancel={linkEditor.cancelLink}
+                        onKeyDown={linkEditor.handleKeyDown}
                         inputRef={linkEditor.inputRef}
                     />
                 ) : (
@@ -222,12 +237,14 @@ function LinkInput({
     onChange,
     onSubmit,
     onCancel,
+    onKeyDown,
     inputRef,
 }: {
     url: string
     onChange: (url: string) => void
     onSubmit: () => void
     onCancel: () => void
+    onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => void
     inputRef: React.RefObject<HTMLInputElement | null>
 }) {
     return (
@@ -237,10 +254,7 @@ function LinkInput({
                 size="xs"
                 value={url}
                 onChange={(e) => onChange(e.currentTarget.value)}
-                onKeyDown={(e) => {
-                    if (e.key === 'Enter') onSubmit()
-                    if (e.key === 'Escape') onCancel()
-                }}
+                onKeyDown={onKeyDown}
                 placeholder="https://"
                 w={200}
             />

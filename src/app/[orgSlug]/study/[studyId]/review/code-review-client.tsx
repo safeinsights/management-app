@@ -60,19 +60,7 @@ const flaggedFields = (
     [DECISION_GROUP_ID]: hasDecisionError,
 })
 
-function useCodeReview({
-    orgSlug,
-    studyId,
-    jobId,
-    tabSessionId,
-    labName,
-}: {
-    orgSlug: string
-    studyId: string
-    jobId: string
-    tabSessionId: string
-    labName: string
-}) {
+function useCodeReview({ orgSlug, studyId, labName }: { orgSlug: string; studyId: string; labName: string }) {
     const feedback = useReviewFeedback(`Enter your feedback for ${labName}.`)
     const decision = useReviewDecision<CodeDecision>()
     const [confirmOpen, { open: openConfirm, close: closeConfirm }] = useDisclosure(false)
@@ -98,7 +86,7 @@ function useCodeReview({
         },
     })
 
-    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, jobId, orgSlug, tabSessionId })
+    const { submitReview, isSubmitting } = useCodeReviewMutation({ studyId, orgSlug })
 
     const handleSubmit = async () => {
         setHasAttemptedSubmit(true)
@@ -250,10 +238,10 @@ function NonEditableBody({ isVisible, nav }: NonEditableBodyProps) {
     )
 }
 
-export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
-    const [tabSessionId] = useState(() => crypto.randomUUID())
+type ContentProps = Omit<Props, 'latestJobStatus'> & { initiallyEditable: boolean }
 
-    const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
+// Lives inside <StudyKickOutProvider> so a refused submit can ask whether a peer decided first.
+function CodeReviewContent({ orgSlug, study, job, nav, initiallyEditable }: ContentProps) {
     const labName = study.submittingLabName
     const proposalHref = Routes.studyReviewProposal({ orgSlug, studyId: study.id })
 
@@ -267,22 +255,15 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
         handleConfirmSubmit,
         isSubmitting,
         hasAttemptedSubmit,
-    } = useCodeReview({ orgSlug, studyId: study.id, jobId: job.id, tabSessionId, labName })
+    } = useCodeReview({ orgSlug, studyId: study.id, labName })
 
     return (
-        <StudyKickOutProvider
-            studyId={study.id}
-            orgSlug={orgSlug}
-            editableStatuses={[]}
-            isEditable={isCodeReviewEditable}
-            redirectTarget="studyReviewCode"
-            enabled={initiallyEditable}
-        >
+        <>
             <CodeReviewFeedbackProviderShare>
                 <CodeReviewSubmissionListener
                     orgSlug={orgSlug}
                     studyId={study.id}
-                    tabSessionId={tabSessionId}
+                    jobId={job.id}
                     enabled={initiallyEditable}
                 />
                 <EditableBody
@@ -311,6 +292,29 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
                 onClose={closeConfirm}
                 onConfirm={handleConfirmSubmit}
                 isPending={isSubmitting}
+            />
+        </>
+    )
+}
+
+export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
+    const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
+
+    return (
+        <StudyKickOutProvider
+            studyId={study.id}
+            orgSlug={orgSlug}
+            editableStatuses={[]}
+            isEditable={isCodeReviewEditable}
+            redirectTarget="studyReviewCode"
+            enabled={initiallyEditable}
+        >
+            <CodeReviewContent
+                orgSlug={orgSlug}
+                study={study}
+                job={job}
+                nav={nav}
+                initiallyEditable={initiallyEditable}
             />
         </StudyKickOutProvider>
     )

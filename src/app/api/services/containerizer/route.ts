@@ -3,7 +3,7 @@ import { isKnownFailureReason, JOB_FAILURE_REASONS, type JobFailureReason } from
 import { storeStudyLogFile } from '@/server/storage'
 import { z } from 'zod'
 import { createWebhookHandler } from '../webhook-handler'
-import { encryptAndStoreLog } from '../encrypt-and-store-log'
+import { encryptAndStoreLog } from '@/server/encrypt-and-store-log'
 import { transitionJob } from '@/server/job-transitions'
 import { reclassifyJobFailure } from '@/database/job-status-writer'
 import { currentDb } from '@/server/request-context'
@@ -48,7 +48,7 @@ export const POST = createWebhookHandler({
                 job,
             })
 
-            // Both halves move together: see the same guard in job-scan-results.
+            // Both halves move together: see the same guard in recordJobScan.
             if (!encrypted || encrypted.stored) {
                 const file = new File([body.plaintextLog], 'packaging-error-log.txt', { type: 'text/plain' })
                 await storeStudyLogFile(

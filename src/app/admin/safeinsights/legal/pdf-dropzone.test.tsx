@@ -20,6 +20,11 @@ const pdf = () => new File(['pdf bytes'], 'agreement.pdf', { type: 'application/
 const notAPdf = () => new File(['doc bytes'], 'agreement.docx', { type: 'application/msword' })
 
 describe('PdfDropzone', () => {
+    it('names its hidden file input after the field label', () => {
+        renderWithProviders(<PdfDropzone label="Signed agreement" file={null} onChange={vi.fn()} />)
+        expect(document.querySelector('input[type="file"]')).toHaveAttribute('aria-label', 'Signed agreement')
+    })
+
     it('says so when a file is refused, rather than doing nothing', async () => {
         const onChange = vi.fn()
         renderWithProviders(<PdfDropzone label="Signed agreement" file={null} onChange={onChange} />)

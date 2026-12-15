@@ -2,7 +2,6 @@ import { vi } from 'vitest'
 import {
     beforeEach,
     createTestProposalDraft,
-    db,
     describe,
     expect,
     faker,
@@ -13,7 +12,6 @@ import {
 import { useForm } from '@mantine/form'
 import * as Y from 'yjs'
 import { type HocuspocusProviderHandle } from '@/tests/hocuspocus.mock'
-import { proposalFieldsDocName } from '@/lib/collaboration-documents'
 import {
     initialProposalValues,
     PROPOSAL_PAGE_COLLAB_KEYS,
@@ -74,7 +72,7 @@ describe('useYjsFormMap', () => {
         constructed.length = 0
     })
 
-    it('cold load: seeds the Y.Map from form initial values when no yjsDocument row exists', async () => {
+    it('cold load: seeds the Y.Map from form initial values when the doc is empty', async () => {
         const { studyId } = await createDraftStudy('cold')
         const piUserId = faker.string.uuid()
 
@@ -89,7 +87,7 @@ describe('useYjsFormMap', () => {
         })
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
@@ -125,7 +123,7 @@ describe('useYjsFormMap', () => {
         )
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
@@ -158,7 +156,7 @@ describe('useYjsFormMap', () => {
         )
 
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const remoteOrigin = Symbol('remote')
@@ -172,23 +170,12 @@ describe('useYjsFormMap', () => {
         expect(form.getValues().title).toBe('Owned by Step 1')
     })
 
-    it('warm load: applies CRDT state pushed before sync to the form when a yjsDocument row exists', async () => {
+    it("warm load: applies the doc's values to the form and seeds only the keys the doc lacks", async () => {
         const { studyId } = await createDraftStudy('warm', 'OriginalForm')
-
-        // The row only gates the warm-load branch; the mock cannot read it back as CRDT bytes, so
-        // the Y.applyUpdate below supplies the content the form actually sees.
-        await db
-            .insertInto('yjsDocument')
-            .values({
-                name: proposalFieldsDocName(studyId),
-                studyId,
-                data: Buffer.from([0]),
-            })
-            .execute()
 
         const { form, hookResult } = setupCollabHook({
             studyId,
-            formInitial: { title: 'OriginalForm', datasets: [], piName: 'PI', piUserId: faker.string.uuid() },
+            formInitial: { title: 'OriginalForm', datasets: ['ds-row'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
         expect(constructed).toHaveLength(1)
@@ -199,24 +186,19 @@ describe('useYjsFormMap', () => {
         seedDoc.getMap('fields').set('title', 'FromCRDT')
         Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
 
-        handle.triggerSync()
+        await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
-        await waitFor(() => expect(form.getValues().title).toBe('FromCRDT'))
+        expect(form.getValues().title).toBe('FromCRDT')
         expect(form.isDirty()).toBe(false)
+        const fields = handle.document!.getMap('fields')
+        expect(fields.get('title')).toBe('FromCRDT')
+        expect(fields.get('datasets')).toEqual(['ds-row'])
     })
 
     // Drafts saved on Step 1 while it owned the datasets have them only in the row (OTTER-803).
     it('warm load: keeps row-seeded datasets when the collaborative doc has no datasets key', async () => {
         const { studyId } = await createDraftStudy('warm-no-datasets')
-        await db
-            .insertInto('yjsDocument')
-            .values({
-                name: proposalFieldsDocName(studyId),
-                studyId,
-                data: Buffer.from([0]),
-            })
-            .execute()
 
         const { result: formResult } = buildProposalForm({ datasets: ['ds-step-1'], piName: 'PI' })
         const form = formResult.current
@@ -230,10 +212,10 @@ describe('useYjsFormMap', () => {
         seedDoc.getMap('fields').set('piName', 'Remote PI')
         Y.applyUpdate(handle.document!, Y.encodeStateAsUpdate(seedDoc))
 
-        handle.triggerSync()
+        await handle.syncWhenAttached()
 
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
-        await waitFor(() => expect(form.getValues().piName).toBe('Remote PI'))
+        expect(form.getValues().piName).toBe('Remote PI')
         expect(form.getValues().datasets).toEqual(['ds-step-1'])
     })
 
@@ -252,7 +234,7 @@ describe('useYjsFormMap', () => {
 
         expect(constructed).toHaveLength(1)
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         // A non-LOCAL_ORIGIN origin so the hook's observer treats it as a remote update.
@@ -281,7 +263,7 @@ describe('useYjsFormMap', () => {
 
         expect(constructed).toHaveLength(1)
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const peerB = new Y.Doc()
@@ -320,7 +302,7 @@ describe('useYjsFormMap', () => {
         })
 
         expect(constructed).toHaveLength(1)
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const fieldsMap = hookResult.result.current.fieldsMap!
@@ -347,7 +329,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         expect(hookResult.result.current.fieldsMap!.get('title')).toBe('Original')
@@ -362,7 +344,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         // A no-op push (value already in the map) must not flag the field.
@@ -382,7 +364,7 @@ describe('useYjsFormMap', () => {
             formInitial: { title: 'Original', datasets: ['ds-1'], piName: 'PI', piUserId: faker.string.uuid() },
         })
 
-        constructed[0].triggerSync()
+        await constructed[0].syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         hookResult.result.current.pushPI(faker.string.uuid(), 'Dr. New')
@@ -401,7 +383,7 @@ describe('useYjsFormMap', () => {
         })
 
         const handle = constructed[0]
-        handle.triggerSync()
+        await handle.syncWhenAttached()
         await waitFor(() => expect(hookResult.result.current.isSynced).toBe(true))
 
         const remoteOrigin = Symbol('remote')

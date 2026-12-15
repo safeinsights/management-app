@@ -3,11 +3,11 @@
 import type { FC, RefObject } from 'react'
 import { Anchor, Stack, Text, Title } from '@mantine/core'
 import { ACCEPTED_FILE_FORMATS_TEXT, MAX_UPLOAD_FILE_HINT } from '@/lib/types'
-import { semanticColor } from '@/theme/tokens'
+import { fontWeight, semanticColor } from '@/theme/tokens'
 
 const SECTION_TITLE = 'Already have code?'
 
-const UPLOAD_LINK_TEXT = 'Upload your existing files'
+const UPLOAD_LINK_TEXT = 'Upload existing files'
 
 /** Built from the shared constant so the list cannot drift from what the dropzone accepts. */
 const LIMITS_TEXT = `(${ACCEPTED_FILE_FORMATS_TEXT} ${MAX_UPLOAD_FILE_HINT})`
@@ -31,19 +31,21 @@ export const AlreadyHaveCodeSection: FC<AlreadyHaveCodeSectionProps> = ({ isVisi
                 {SECTION_TITLE}
             </Title>
             <Text size="sm" c={semanticColor('text.primary')}>
-                Download the template file from the table above. Add your code, then edit and test it in the
-                SafeInsights IDE against example data.{' '}
+                Download the template file from the table above. Add code, then edit and test it in the SafeInsights IDE
+                against example data.
+                <br />
                 <Anchor
                     component="button"
                     type="button"
                     size="sm"
                     c={semanticColor('link.default')}
                     underline="always"
+                    fw={fontWeight.semibold}
                     onClick={() => openRef.current?.()}
                 >
                     {UPLOAD_LINK_TEXT}
                 </Anchor>{' '}
-                when you are ready. {LIMITS_TEXT}
+                when ready. {LIMITS_TEXT}
             </Text>
         </Stack>
     )

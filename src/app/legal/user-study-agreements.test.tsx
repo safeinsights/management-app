@@ -165,10 +165,62 @@ describe('UserStudyAgreements', () => {
         // Ellipsis without a bounded width would let the column grow instead of clamping.
         const cell = link.closest('td')
         expect(cell).toHaveClass('mantine-datatable-ellipsis')
-        expect(cell).toHaveStyle({ width: '35%', maxWidth: '0' })
+        expect(cell).toHaveStyle({ width: '20%', maxWidth: '0' })
 
         fireEvent.mouseEnter(link)
         await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(title))
+    })
+
+    it('clamps the study ID to 96px on one line and shows it in full in a tooltip', async () => {
+        const title = `Id ${faker.string.alpha(6)}`
+        const { study } = await seedAcknowledgedAgreement(title, '2026-06-17')
+
+        renderWithProviders(<UserStudyAgreements />)
+
+        const row = await rowFor(title)
+        const text = within(row).getByText(study.id)
+        const cell = text.closest('td')
+        expect(cell).toHaveClass('mantine-datatable-ellipsis')
+        expect(cell).toHaveStyle({ width: '96px', maxWidth: '0' })
+
+        fireEvent.mouseEnter(text)
+        await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(study.id))
+    })
+
+    it('clamps the Study ID header to 96px with its full label as a hover title', async () => {
+        await seedAcknowledgedAgreement(`Header ${faker.string.alpha(6)}`, '2026-06-17')
+
+        renderWithProviders(<UserStudyAgreements />)
+        await waitFor(() => expect(rowTitles()).toHaveLength(1))
+        expect(tableHeader('Study ID')).toHaveStyle({ width: '96px' })
+        expect(screen.getByTitle('Study ID')).toBeDefined()
+    })
+
+    it('clamps long party names to bounded cells and shows them in full in a tooltip', async () => {
+        const title = `Parties ${faker.string.alpha(6)}`
+        const { researchLab, dataPartner } = await seedAcknowledgedAgreement(title, '2026-06-17')
+        const fromName = `Lab ${faker.lorem.words(12)}`
+        const toName = `Partner ${faker.lorem.words(12)}`
+        await db.updateTable('org').set({ name: fromName }).where('id', '=', researchLab.id).execute()
+        await db.updateTable('org').set({ name: toName }).where('id', '=', dataPartner.id).execute()
+
+        renderWithProviders(<UserStudyAgreements />)
+
+        const row = await rowFor(title)
+        for (const header of ['From', 'To']) {
+            expect(screen.getByRole('columnheader', { name: header })).toHaveStyle({ maxWidth: '0' })
+        }
+        for (const name of [fromName, toName]) {
+            const text = within(row).getByText(name)
+            const cell = text.closest('td')
+            expect(cell).toHaveClass('mantine-datatable-ellipsis')
+            expect(cell).toHaveStyle({ width: '32.5%', maxWidth: '0' })
+
+            fireEvent.mouseEnter(text)
+            await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name))
+            fireEvent.mouseLeave(text)
+            await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+        }
     })
 
     it('shows the title link in plain black rather than link navy', async () => {

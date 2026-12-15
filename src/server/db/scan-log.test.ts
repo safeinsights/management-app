@@ -93,7 +93,7 @@ describe('jobScanResultForJob', () => {
 
         const result = await jobScanResultForJob(job.id)
 
-        expect(result).toEqual({ semgrep: null, details: null, logFile: null })
+        expect(result).toEqual({ semgrep: null, details: null, logFile: null, rulesetVersion: null })
     })
 
     it('keeps the log downloadable with unknown statuses when the file cannot be read', async () => {
@@ -118,6 +118,7 @@ describe('jobScanResultForJob', () => {
                     name: 'security-scan-log.txt',
                     path: `studies/x/jobs/${job.id}/results/security-scan-log.txt`,
                     fileType: 'SECURITY-SCAN-LOG',
+                    semgrepRulesetVersion: 'v3',
                     createdAt,
                 },
             ])
@@ -126,7 +127,12 @@ describe('jobScanResultForJob', () => {
         const result = await jobScanResultForJob(job.id)
 
         expect(result.semgrep).toBeNull()
-        expect(result.logFile?.name).toBe('security-scan-log.txt')
+        expect(result.logFile).toEqual({
+            id: '00000000-0000-7000-8000-000000000002',
+            name: 'security-scan-log.txt',
+            path: `studies/x/jobs/${job.id}/results/security-scan-log.txt`,
+        })
+        expect(result.rulesetVersion).toBe('v3')
     })
 
     it.skipIf(!s3Available).each([

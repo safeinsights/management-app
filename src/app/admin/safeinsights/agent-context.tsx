@@ -1,6 +1,6 @@
 'use client'
 
-import { useForm, useMutation, useQuery, useQueryClient } from '@/common'
+import { useForm, useMutation, useQuery } from '@/common'
 import { CONTEXT_LABELS, CONTEXT_NAMES, ContextName } from '@/lib/agent-context'
 import { reportMutationError } from '@/components/errors'
 import { getAgentContextAction, writeAgentContextAction } from '@/server/actions/agent-context.actions'
@@ -9,23 +9,22 @@ import { useTextareaResizeFloor } from '@/hooks/use-textarea-resize-floor'
 import { Stack, Title, Button, Textarea, Text, Group, Paper } from '@mantine/core'
 import { showToast } from '@/components/toast-notifications'
 import { semanticColor } from '@/theme/tokens'
+import { queryKeys } from '@/lib/query-keys'
 
 type ContextProps = { name: ContextName; orgId: string | null }
 
 type EditorFormValues = { content: string }
 
 function useAgentContextEditor({ name, orgId, initialContent }: ContextProps & { initialContent: string }) {
-    const queryClient = useQueryClient()
-
     const form = useForm<EditorFormValues>({
         initialValues: { content: initialContent },
     })
 
     const { mutate, isPending } = useMutation({
         mutationFn: writeAgentContextAction,
+        invalidates: () => [queryKeys.agentContext(name, orgId)],
         onSuccess: (_, variables) => {
             form.resetDirty({ content: variables.content })
-            queryClient.invalidateQueries({ queryKey: ['agentContext', name, orgId] })
             showToast({
                 category: 'success',
                 title: 'Context saved',
@@ -69,7 +68,7 @@ function AgentContextEditor({ name, orgId, initialContent }: ContextProps & { in
 
 function AgentContextDataLoader({ name, orgId }: ContextProps) {
     const { data, isLoading, error } = useQuery({
-        queryKey: ['agentContext', name, orgId],
+        queryKey: queryKeys.agentContext(name, orgId),
         queryFn: () => getAgentContextAction({ name, orgId }),
         retry: false,
     })

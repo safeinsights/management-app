@@ -1,6 +1,7 @@
 'use server'
 
 import { DB } from '@/database/types'
+import { type DBExecutor } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { countCharacters } from '@/lib/field-limits'
 import { Routes } from '@/lib/routes'
@@ -27,6 +28,7 @@ import {
 } from '@/schema/study-request'
 import { isDesignatedTestLab } from '@/server/db/test-lab'
 import { markCodeSubmitted, purgeProposalYjsDocsAfterFinalize, triggerCodeScan } from '@/server/study-submission'
+import { notifyStudyChanged } from '@/server/study-events'
 
 // Frozen so a Data Partner editing or replacing a code env later cannot change what the study runs:
 // its image, command lines, variables and data paths all come from this copy.
@@ -199,11 +201,25 @@ const finalizeStudySubmissionInfoSchema = z
     })
     .partial()
 
+const hasLegacyProposalCode = async (db: DBExecutor, studyJobId: string) =>
+    (await db
+        .selectFrom('studyJobFile')
+        .select('id')
+        .where('studyJobId', '=', studyJobId)
+        .where('fileType', '=', 'MAIN-CODE')
+        .executeTakeFirst()) !== undefined
+
 export const finalizeStudySubmissionAction = new Action('finalizeStudySubmissionAction', { performsMutations: true })
-    .params(z.object({ studyId: z.string(), studyInfo: finalizeStudySubmissionInfoSchema.optional() }))
+    .params(
+        z.object({
+            studyId: z.string(),
+            studyInfo: finalizeStudySubmissionInfoSchema.optional(),
+            originTabId: z.string().max(64).optional(),
+        }),
+    )
     .middleware(withStudySubject)
     .requireAbilityTo('update', 'Study')
-    .handler(async ({ db, params: { studyId, studyInfo }, session, orgSlug, status, afterCommit }) => {
+    .handler(async ({ db, params: { studyId, studyInfo, originTabId }, session, orgSlug, status, afterCommit }) => {
         const userId = session.user.id
 
         // Repeated on the claiming UPDATE below so a caller holding a broader grant (`manage all`)
@@ -279,17 +295,28 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
 
         const latestJob = await latestJobQuery(db, studyId).select('studyJob.id').executeTakeFirst()
 
-        if (latestJob) {
+        // Only code uploaded with the proposal, the old way, goes to review with it. Launching the IDE
+        // from Explore example data opens a job with no code files, which stays a draft round until /code.
+        if (latestJob && (await hasLegacyProposalCode(db, latestJob.id))) {
             await markCodeSubmitted(db, { studyJobId: latestJob.id, userId })
             // Read after the CODE-SUBMITTED row and inside its transaction, so it names the round
             // this code belongs to. A result that arrives after the next round opens is discarded
             // against it rather than shown as current (OTTER-779).
             const round = await jobRound(latestJob.id, db)
-            triggerCodeScan(latestJob.id, orgSlug, studyId, round)
+            await triggerCodeScan(latestJob.id, round)
             afterCommit(() => onStudyReviewRequested({ studyJobId: latestJob.id, round }))
         }
 
         await markStudyOpened(db, { studyId, userId, seenAt: submittedAt })
+
+        await notifyStudyChanged(db, {
+            studyId,
+            jobId: latestJob?.id,
+            change: 'proposal-submitted',
+            submittedBy: { name: submitterFullName },
+            orgName: reviewerOrg.orgName,
+            originTabId,
+        })
 
         onStudyProposalSubmitted({ userId, studyId, isResubmission: status === 'CHANGE-REQUESTED' })
 
@@ -297,11 +324,7 @@ export const finalizeStudySubmissionAction = new Action('finalizeStudySubmission
 
         purgeProposalYjsDocsAfterFinalize({ studyId, beforeAt: submittedAt })
 
-        return {
-            studyId,
-            submitterFullName,
-            orgName: reviewerOrg.orgName,
-        }
+        return { studyId }
     })
 
 export const getDraftStudyAction = new Action('getDraftStudyAction')
