@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { isInvalidPasswordError, pgPoolFactory, ResilientPool, type PoolLike, type PoolFactory } from './resilient-pool'
 
+const OLD_URL = 'postgres://u:old@h/d' // nosemgrep: secret-connection-string-password
+const NEW_URL = 'postgres://u:new@h/d' // nosemgrep: secret-connection-string-password
+
 function invalidPasswordError() {
     return Object.assign(new Error('password authentication failed for user "u"'), { code: '28P01' })
 }
@@ -39,7 +42,7 @@ describe('ResilientPool', () => {
     it('returns the client from the delegate on success', async () => {
         const { factory, pools } = trackingFactory()
         const resolve = vi.fn()
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
 
         await expect(pool.connect()).resolves.toBe(pools[0].client)
         expect(pools).toHaveLength(1)
@@ -48,22 +51,22 @@ describe('ResilientPool', () => {
 
     it('rebuilds with fresh credentials and retries when the password rotated', async () => {
         const { factory, pools } = trackingFactory()
-        const resolve = vi.fn(async () => 'postgres://u:new@h/d')
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const resolve = vi.fn(async () => NEW_URL)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
         pools[0].connect.mockRejectedValue(invalidPasswordError())
 
         const client = await pool.connect()
 
         expect(pools).toHaveLength(2)
         expect(client).toBe(pools[1].client)
-        expect(pools[1].connectionString).toBe('postgres://u:new@h/d')
+        expect(pools[1].connectionString).toBe(NEW_URL)
         expect(pools[0].end).toHaveBeenCalled()
     })
 
     it('rethrows and does not rebuild when the password is unchanged', async () => {
         const { factory, pools } = trackingFactory()
-        const resolve = vi.fn(async () => 'postgres://u:old@h/d')
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const resolve = vi.fn(async () => OLD_URL)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
         pools[0].connect.mockRejectedValue(invalidPasswordError())
 
         await expect(pool.connect()).rejects.toMatchObject({ code: '28P01' })
@@ -72,9 +75,9 @@ describe('ResilientPool', () => {
 
     it('resolves every concurrent caller after one rebuild', async () => {
         const { factory, pools } = trackingFactory()
-        const resolve = vi.fn(async () => 'postgres://u:new@h/d')
+        const resolve = vi.fn(async () => NEW_URL)
         const onRefresh = vi.fn()
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve, onRefresh)
+        const pool = new ResilientPool(OLD_URL, factory, resolve, onRefresh)
         pools[0].connect.mockRejectedValue(invalidPasswordError())
 
         const clients = await Promise.all([pool.connect(), pool.connect(), pool.connect()])
@@ -86,8 +89,8 @@ describe('ResilientPool', () => {
 
     it('re-registers error listeners on the rebuilt pool after rotation', async () => {
         const { factory, pools } = trackingFactory()
-        const resolve = vi.fn(async () => 'postgres://u:new@h/d')
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const resolve = vi.fn(async () => NEW_URL)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
         const listener = vi.fn()
         pool.on('error', listener)
         pools[0].connect.mockRejectedValue(invalidPasswordError())
@@ -100,8 +103,8 @@ describe('ResilientPool', () => {
 
     it('retries a query on the rebuilt pool when the password rotated', async () => {
         const { factory, pools } = trackingFactory()
-        const resolve = vi.fn(async () => 'postgres://u:new@h/d')
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const resolve = vi.fn(async () => NEW_URL)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
         pools[0].query.mockRejectedValue(invalidPasswordError())
 
         const result = await pool.query('SELECT 1', [1])
@@ -114,7 +117,7 @@ describe('ResilientPool', () => {
     it('rethrows non-password errors without re-reading the secret', async () => {
         const { factory, pools } = trackingFactory()
         const resolve = vi.fn()
-        const pool = new ResilientPool('postgres://u:old@h/d', factory, resolve)
+        const pool = new ResilientPool(OLD_URL, factory, resolve)
         pools[0].connect.mockRejectedValue(new Error('connection refused'))
 
         await expect(pool.connect()).rejects.toThrow('connection refused')

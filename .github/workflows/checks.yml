@@ -153,7 +153,7 @@ jobs:
                 # faster polling must not shrink the tolerance for a slow cold start.
                 options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 25
         env:
-            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test'
+            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test' # nosemgrep: secret-connection-string-password
             SIMULATE_CODE_BUILD: 't'
             # db:migrate runs seed-environment, which provisions Clerk users unless told not
             # to; the unit suite has no Clerk server, so skip that (orgs-only seed).
@@ -231,7 +231,7 @@ jobs:
                 # faster polling must not shrink the tolerance for a slow cold start.
                 options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 25
         env:
-            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test'
+            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test' # nosemgrep: secret-connection-string-password
             SIMULATE_CODE_BUILD: 't'
             # Bearer for the CodeBuild webhook specs (tests/api/webhook-client.ts sends the same value).
             CODEBUILD_WEBHOOK_SECRET: 'e2e-webhook-secret'
