@@ -5,7 +5,9 @@ import {
     db,
     describe,
     expect,
+    insertTestStudyJobData,
     it,
+    mockDualRoleSessionWithTestData,
     setTestStudyStatus,
     vi,
 } from '@/tests/unit.helpers'
@@ -90,5 +92,21 @@ describe('StudyProposalRoute status routing', () => {
         await expect(renderRoute(lab.slug, studyId)).rejects.toThrow('NEXT_REDIRECT')
 
         expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: lab.slug, studyId }))
+    })
+
+    // The stamp for leaving lands after the submit, so on the Data Partner's slug it would clear that
+    // side's dot for the study just submitted (OTTER-1078).
+    it("moves a dual-role user's DRAFT to the lab's slug", async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyJobData({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            studyStatus: 'DRAFT',
+        })
+
+        await expect(renderRoute(enclaveOrg.slug, study.id)).rejects.toThrow('NEXT_REDIRECT')
+
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyProposal({ orgSlug: labOrg.slug, studyId: study.id }))
     })
 })

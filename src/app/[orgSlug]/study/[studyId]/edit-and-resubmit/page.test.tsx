@@ -1,9 +1,29 @@
 // OTTER-497: reachable by any member of the submitting lab, closed to everyone outside it.
 import { type ReactElement } from 'react'
-import { describe, it, expect } from 'vitest'
-import { insertTestStudyJobData, insertTestUser, mockClerkSession, mockSessionWithTestData } from '@/tests/unit.helpers'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { redirect } from 'next/navigation'
+import { Routes } from '@/lib/routes'
+import {
+    insertTestOrg,
+    insertTestStudyJobData,
+    insertTestUser,
+    mockClerkSession,
+    mockDataPartnerSessionWithLabStudy,
+    mockDualRoleSessionWithTestData,
+    mockSessionWithTestData,
+    renderWithProviders,
+    screen,
+} from '@/tests/unit.helpers'
 import StudyEditAndResubmitRoute from './page'
 import { EditResubmitForm } from './form'
+
+const mockRedirect = vi.mocked(redirect)
+
+beforeEach(() => {
+    mockRedirect.mockImplementation(() => {
+        throw new Error('NEXT_REDIRECT')
+    })
+})
 
 // The route is a server component, so its output is inspected as a tree rather than rendered:
 // EditResubmitProvider > EditResubmitForm.
@@ -84,7 +104,7 @@ describe('StudyEditAndResubmitRoute', () => {
         expect(page).toBeDefined()
     })
 
-    it('returns notFound for a user outside the submitting lab', async () => {
+    it('shows the not-found message to a user outside the submitting lab', async () => {
         const { org: labA, user: ownerA } = await mockSessionWithTestData({ orgType: 'lab' })
         const { study } = await insertTestStudyJobData({
             org: labA,
@@ -97,7 +117,56 @@ describe('StudyEditAndResubmitRoute', () => {
         const page = await StudyEditAndResubmitRoute({
             params: Promise.resolve({ orgSlug: labA.slug, studyId: study.id }),
         })
+        renderWithProviders(page!)
+
+        expect(screen.getByText('No such study exists')).toBeInTheDocument()
+    })
+
+    // The guard passes an SI admin on `manage all`, so the membership check after it is what refuses them.
+    it('returns notFound for an SI admin outside the submitting lab', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        const enclave = await insertTestOrg({ slug: `enclave-${crypto.randomUUID().slice(0, 8)}`, type: 'enclave' })
+        const lab = await insertTestOrg({ slug: `lab-${crypto.randomUUID().slice(0, 8)}`, type: 'lab' })
+        const { study } = await insertTestStudyJobData({
+            org: enclave,
+            submittedByOrg: lab,
+            studyStatus: 'CHANGE-REQUESTED',
+        })
+
+        const page = await StudyEditAndResubmitRoute({
+            params: Promise.resolve({ orgSlug: lab.slug, studyId: study.id }),
+        })
 
         expect(page).toBeUndefined()
+        expect(mockRedirect).not.toHaveBeenCalled()
+    })
+
+    it('sends a Data Partner member to the review page', async () => {
+        const { enclave, study } = await mockDataPartnerSessionWithLabStudy({ studyStatus: 'CHANGE-REQUESTED' })
+
+        await expect(
+            StudyEditAndResubmitRoute({ params: Promise.resolve({ orgSlug: enclave.slug, studyId: study.id }) }),
+        ).rejects.toThrow('NEXT_REDIRECT')
+
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id }))
+    })
+
+    // Keeping the Data Partner's slug would clear that side's unread dot from a lab page (OTTER-1078).
+    it("moves a dual-role user to the lab's slug", async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyJobData({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            studyStatus: 'CHANGE-REQUESTED',
+        })
+
+        await expect(
+            StudyEditAndResubmitRoute({ params: Promise.resolve({ orgSlug: enclaveOrg.slug, studyId: study.id }) }),
+        ).rejects.toThrow('NEXT_REDIRECT')
+
+        expect(mockRedirect).toHaveBeenCalledWith(
+            Routes.studyEditAndResubmit({ orgSlug: labOrg.slug, studyId: study.id }),
+        )
     })
 })
