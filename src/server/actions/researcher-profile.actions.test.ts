@@ -286,7 +286,7 @@ describe('researcher-profile.actions', () => {
                 { emailAddress: 'second@example.org' },
             ])
 
-            const result = await saveResearcherProfileAction({ ...validProfile, email: 'Second@example.org' })
+            const result = await saveResearcherProfileAction({ ...validProfile, email: 'second@example.org' })
 
             expect(isActionError(result)).toBe(false)
             expect(client.users.updateUser).toHaveBeenCalledWith(user.clerkId, {

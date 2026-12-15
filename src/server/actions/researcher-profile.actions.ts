@@ -48,8 +48,6 @@ const researchWorkFor = (db: DBExecutor, userId: string) =>
         .orderBy('sortOrder', 'asc')
         .execute()
 
-const sameEmail = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
 // Returns the address to make primary and which records still need it, or null when none is verified.
 async function chosenPrimaryEmail(db: DBExecutor, userId: string, email: string) {
     const user = await db
@@ -62,7 +60,7 @@ async function chosenPrimaryEmail(db: DBExecutor, userId: string, email: string)
         if (verified.length > 1) throw new ActionFailure({ email: PROFILE_REQUIRED_ERRORS.email })
         if (verified.length === 0) return null
     }
-    const chosen = email ? verified.find(({ emailAddress }) => sameEmail(emailAddress, email)) : verified[0]
+    const chosen = email ? verified.find(({ emailAddress }) => emailAddress === email) : verified[0]
     if (!chosen) throw new ActionFailure({ email: 'is not a verified address on this account' })
     // user.email copies Clerk only at sign-in, so a change made in Settings can leave the two apart.
     return {
