@@ -25,6 +25,22 @@ describe('setOrgFusionEnabledAction', () => {
         }
     })
 
+    it('records who changed the setting', async () => {
+        const enclave = await insertOrg('enclave')
+        const { user } = await mockSessionWithTestData({ isSiAdmin: true })
+
+        actionResult(await setOrgFusionEnabledAction({ orgId: enclave.id, enabled: true }))
+
+        const rows = await db.selectFrom('audit').selectAll('audit').where('recordId', '=', enclave.id).execute()
+        expect(rows).toHaveLength(1)
+        expect(rows[0]).toMatchObject({
+            eventType: 'UPDATED',
+            recordType: 'ORG',
+            userId: user.id,
+            metadata: { fusionEnabled: true },
+        })
+    })
+
     it('refuses an org admin, who must not be able to enable fusion for their own org', async () => {
         const enclave = await insertOrg('enclave')
         await mockSessionWithTestData({ orgSlug: enclave.slug, orgType: 'enclave', isAdmin: true })

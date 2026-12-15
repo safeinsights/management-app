@@ -69,6 +69,23 @@ describe('transition table', () => {
         }
     })
 
+    it('lets a fusion run fail, complete and close a job, and nothing before code approval', () => {
+        expect(decide('JOB-RUNNING', 'JOB-ERRORED', 'fusion')).toEqual(write('move'))
+        expect(decide('JOB-READY', 'JOB-ERRORED', 'fusion')).toEqual(write('move'))
+        expect(decide('JOB-RUNNING', 'RUN-COMPLETE', 'fusion')).toEqual(write('move'))
+        expect(decide('RUN-COMPLETE', 'FILES-APPROVED', 'fusion')).toEqual(write('move'))
+        expect(decide('JOB-ERRORED', 'FILES-REJECTED', 'fusion')).toEqual(write('move'))
+        expect(decide('CODE-SUBMITTED', 'JOB-ERRORED', 'fusion')).toEqual(refused('not-permitted'))
+        expect(decide('CODE-SUBMITTED', 'CODE-APPROVED', 'fusion')).toEqual(refused('not-permitted'))
+        expect(decide('CODE-APPROVED', 'JOB-READY', 'fusion')).toEqual(refused('not-permitted'))
+    })
+
+    // Both sides of a leg can report the same failure, so the second write must not be an error.
+    it('treats a repeated fusion write as a repeat', () => {
+        expect(decide('JOB-ERRORED', 'JOB-ERRORED', 'fusion')).toEqual({ kind: 'repeat' })
+        expect(decide('RUN-COMPLETE', 'RUN-COMPLETE', 'fusion')).toEqual({ kind: 'repeat' })
+    })
+
     it('marks only a resubmission after a change request as the next code round', () => {
         expect(findTransition('CODE-CHANGES-REQUESTED', 'CODE-SUBMITTED')?.roundIncrement).toBe(true)
         expect(findTransition('INITIATED', 'CODE-SUBMITTED')?.roundIncrement).toBe(false)

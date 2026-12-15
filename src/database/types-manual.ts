@@ -23,3 +23,34 @@ export type CodeEnvSnapshot = {
     settings: OrgCodeEnvSettings
     commandLines: CommandLines
 }
+
+// The fusion shapes below mirror the tunnel contract (fusion-tunnel-app src/schemas/provisioning.ts).
+// An absent cap means no limit on that dimension.
+export type FusionCaps = {
+    maxRounds?: number
+    maxRoundsPerHour?: number
+    maxResponsePlaintextBytesPerRound?: number
+    maxCumulativeResponsePlaintextBytes?: number
+    maxQueryPlaintextBytesPerRound?: number
+    maxCumulativeQueryPlaintextBytes?: number
+}
+
+export type FusionCapsConsumed = {
+    rounds: number
+    responsePlaintextBytes: number
+    queryPlaintextBytes: number
+}
+
+export type FusionGuards = {
+    maxDistinctPersonIds?: number
+    minGroupSize?: number
+}
+
+export type FusionOperation = {
+    name: string
+    cardinality: 'aggregate' | 'per-group' | 'per-record'
+}
+
+// Stored as received. The route that accepts a report validates it against the contract's strict
+// schema, which admits counters and identifiers only.
+export type FusionStatusReport = Record<string, unknown>

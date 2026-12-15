@@ -191,12 +191,14 @@ export type OpenStudyJobOptions = {
     at?: Date
     // A fixed job id for seeded fixtures whose file paths embed it. QA only.
     id?: string
+    // A fusion study's source organization, which gets its own job. Omitted for the study's own job.
+    sourceOrgId?: string
 }
 
 export async function openStudyJob(
     executor: Executor,
     studyId: string,
-    { actor, createdAt, at, id }: OpenStudyJobOptions,
+    { actor, createdAt, at, id, sourceOrgId }: OpenStudyJobOptions,
 ): Promise<{ id: string; createdAt: Date; statusChangeId: string; round: number }> {
     if (at && actor !== 'qa') throw new Error('only a qa write may set its own timestamp')
     if (id && actor !== 'qa') throw new Error('only a qa write may set its own job id')
@@ -208,6 +210,8 @@ export async function openStudyJob(
             .selectFrom('studyJob')
             .select(['round', 'currentStatus'])
             .where('studyId', '=', studyId)
+            // Rounds are counted per side, so a source organization's job never renumbers the study's own.
+            .where('sourceOrgId', 'is not distinct from', sourceOrgId ?? null)
             .orderBy('round', 'desc')
             .orderBy('id', 'desc')
             .limit(1)
@@ -217,7 +221,13 @@ export async function openStudyJob(
         const { job, initiated } = await insertAsWriter(trx, async () => {
             const job = await trx
                 .insertInto('studyJob')
-                .values({ studyId, round, ...(createdAt ? { createdAt } : {}), ...(id ? { id } : {}) })
+                .values({
+                    studyId,
+                    round,
+                    ...(sourceOrgId ? { sourceOrgId } : {}),
+                    ...(createdAt ? { createdAt } : {}),
+                    ...(id ? { id } : {}),
+                })
                 .returning(['id', 'createdAt'])
                 .executeTakeFirstOrThrow()
             const initiated = await trx
