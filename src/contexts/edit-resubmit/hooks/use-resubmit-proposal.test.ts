@@ -55,6 +55,7 @@ type HookArgs = {
     values: ProposalFormValues
     note?: string
     flushNote?: () => Promise<boolean>
+    canSubmitNote?: () => boolean
     withValidation?: boolean
 }
 
@@ -63,6 +64,7 @@ const renderResubmit = ({
     values,
     note = VALID_NOTE,
     flushNote = () => Promise.resolve(true),
+    canSubmitNote = () => true,
     withValidation = false,
 }: HookArgs) =>
     renderHook(
@@ -77,7 +79,7 @@ const renderResubmit = ({
                 initialValues: { ...initialResubmitNoteValue, resubmissionNote: note },
                 validate: withValidation ? zodResolver(resubmitNoteSchema) : undefined,
             })
-            const resubmit = useResubmitProposal({ studyId, form, noteForm, flushNote })
+            const resubmit = useResubmitProposal({ studyId, form, noteForm, flushNote, canSubmitNote })
             return { form, noteForm, ...resubmit }
         },
         { wrapper: createTestQueryWrapper() },
@@ -226,6 +228,30 @@ describe('useResubmitProposal', () => {
         const study = await db.selectFrom('study').select('status').where('id', '=', studyId).executeTakeFirstOrThrow()
         expect(study.status).toBe('CHANGE-REQUESTED')
         expect(memoryRouter.asPath).toBe('/start')
+        expect(events.events).toEqual([])
+    })
+
+    // The action deletes the shared note, so a page that never loaded it would drop co-authors' edits.
+    it('refuses to resubmit while the note does not hold the shared draft', async () => {
+        const { studyId, user } = await createTestProposalDraft({ enclaveSlug: 'resubmit-note-unsynced' })
+        await setTestStudyStatus(studyId, 'CHANGE-REQUESTED')
+        const events = captureStudyEvents()
+
+        const { result } = renderResubmit({
+            studyId,
+            values: buildValidProposalValues(user.id),
+            canSubmitNote: () => false,
+        })
+
+        let started: boolean | undefined
+        await act(async () => {
+            started = result.current.resubmit()
+        })
+        await waitForPendingMutations()
+
+        expect(started).toBe(false)
+        const study = await db.selectFrom('study').select('status').where('id', '=', studyId).executeTakeFirstOrThrow()
+        expect(study.status).toBe('CHANGE-REQUESTED')
         expect(events.events).toEqual([])
     })
 

@@ -9,6 +9,8 @@
 // `LexicalCollaborationPlugin` but headless (no DOM) and synchronous from the
 // server's perspective.
 
+import { createHash } from 'node:crypto'
+
 import { createHeadlessEditor } from '@lexical/headless'
 import { LinkNode } from '@lexical/link'
 import { ListItemNode, ListNode } from '@lexical/list'
@@ -82,6 +84,11 @@ function createStubProvider(): Provider {
     }
 }
 
+// A seed is not stored until the first edit, so a service restart seeds again and a reconnecting
+// page merges both. Equal content under an equal client id is the same operations, which Yjs keeps
+// once (OTTER-1123). A fixed id would corrupt the merge if the column had changed in between.
+const seedClientId = (content: string) => createHash('sha256').update(content).digest().readUInt32BE(0)
+
 // Seeds the supplied Y.Doc from a stored Lexical JSON string. No-op (returns
 // false) when the JSON is empty/falsy. Returns true on a successful seed.
 //
@@ -126,10 +133,13 @@ export function seedYDocFromLexical(yDoc: Y.Doc, lexicalJson: string | null | un
         },
     )
 
+    const ownClientId = yDoc.clientID
+    yDoc.clientID = seedClientId(trimmed)
     try {
         const parsed = editor.parseEditorState(trimmed)
         editor.setEditorState(parsed, { tag: HISTORY_MERGE_TAG })
     } finally {
+        yDoc.clientID = ownClientId
         removeListener()
     }
 

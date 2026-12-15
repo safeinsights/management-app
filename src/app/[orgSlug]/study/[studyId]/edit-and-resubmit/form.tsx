@@ -53,7 +53,8 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     studyTitle,
     isDraftCreator = false,
 }) => {
-    const { studyId, form, noteForm, isSavingNote, noteLastSavedAt, websocketProvider, yjsForm } = useEditResubmit()
+    const { studyId, form, noteForm, isSavingNote, noteLastSavedAt, publishNoteProvider, websocketProvider, yjsForm } =
+        useEditResubmit()
     const { orgSlug } = useParams<{ orgSlug: string }>()
 
     useSubmissionRedirectListener({ orgSlug, studyId, types: ['proposal-submitted'] })
@@ -90,6 +91,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     initialNote={initialNote}
                     websocketProvider={websocketProvider}
                     autosaveStatus={{ isSaving: isSavingNote, lastSavedAt: noteLastSavedAt }}
+                    onProviderReady={publishNoteProvider}
                 />
 
                 <EditResubmitFooter

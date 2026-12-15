@@ -27,7 +27,8 @@ interface ProposalFooterProps {
     studyTitle?: string | null
     submitLabel: string
     modalCopy: ConfirmModalCopy
-    onSubmit: () => void
+    /** Returning false means the submit did not start, which closes the confirmation. */
+    onSubmit: () => boolean | void
     isSubmitting: boolean
     /** True while the form still holds values older than the saved draft; submitting would send those. */
     isAwaitingSavedValues: boolean
@@ -98,6 +99,10 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
     const hasContent =
         hasLexicalContent(researchQuestions, projectSummary, impact, additionalNotes) || datasets.length > 0 || !!piName
 
+    const handleConfirm = () => {
+        if (onSubmit() === false) closeConfirm()
+    }
+
     const handlePrevious = async () => {
         // Yjs autosave is inactive in single-user mode, so this is the only write path.
         const saved = await saveDraft()
@@ -144,7 +149,7 @@ export const ProposalFooter: FC<ProposalFooterProps> = ({
             <SubmitConfirmationModal
                 isOpen={isConfirmOpen}
                 onClose={closeConfirm}
-                onConfirm={onSubmit}
+                onConfirm={handleConfirm}
                 isSubmitting={isSubmitting}
                 {...modalCopy}
             />

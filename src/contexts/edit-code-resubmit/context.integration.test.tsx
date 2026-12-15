@@ -2,12 +2,12 @@
 // exercises the real eligibility gate the OTTER-558 bug slipped through.
 import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
-import type { HocuspocusProvider } from '@hocuspocus/provider'
 import {
     db,
     fireEvent,
     insertTestStudyJobData,
     mockSessionWithTestData,
+    noteProviderStub,
     renderWithProviders,
     screen,
     waitFor,
@@ -31,8 +31,8 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
     )
 }
 
-// Stands in for the note editor's provider: collaborative mode refuses a resubmit before the note syncs.
-const SYNCED_NOTE_PROVIDER = { isSynced: true, on() {}, off() {} } as unknown as HocuspocusProvider
+// Collaborative mode refuses a resubmit before the note syncs.
+const SYNCED_NOTE_PROVIDER = noteProviderStub({ isSynced: true })
 
 function ResubmitHarness() {
     const { resubmit, publishNoteProvider } = useEditCodeResubmit()

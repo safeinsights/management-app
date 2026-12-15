@@ -16,6 +16,7 @@ import {
     insertTestJobStatuses,
     insertTestSubmittedCode,
     mockSessionWithTestData,
+    noteProviderStub,
     renderWithProviders,
     restoreRealTimers,
     screen,
@@ -55,9 +56,7 @@ const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
 
 const workspaceRoots: string[] = []
 
-// Stands in for the note editor's provider, which these tests do not mount.
-const noteProviderStub = (isSynced: boolean) => ({ isSynced, on() {}, off() {} }) as unknown as HocuspocusProvider
-const SYNCED_NOTE_PROVIDER = noteProviderStub(true)
+const SYNCED_NOTE_PROVIDER = noteProviderStub({ isSynced: true })
 
 function Harness({
     onSaveResult,
@@ -255,7 +254,7 @@ describe('EditCodeResubmitProvider', () => {
 
         renderWithProviders(
             <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="stale draft column">
-                <Harness onSaveResult={vi.fn()} noteProvider={noteProviderStub(false)} />
+                <Harness onSaveResult={vi.fn()} noteProvider={noteProviderStub({ isSynced: false })} />
             </EditCodeResubmitProvider>,
         )
         fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))

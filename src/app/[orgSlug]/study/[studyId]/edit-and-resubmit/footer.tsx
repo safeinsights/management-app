@@ -42,7 +42,7 @@ export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
     orgName,
     studyTitle,
 }) => {
-    const { studyId, form, yjsForm, noteForm, resubmit, isSubmitting } = useEditResubmit()
+    const { studyId, form, yjsForm, noteForm, resubmit, isSubmitting, isAwaitingSavedNote } = useEditResubmit()
     const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
     const validate = () => invalidResubmitFieldIds(form, noteForm)
 
@@ -58,7 +58,7 @@ export const EditResubmitFooter: FC<EditResubmitFooterProps> = ({
             modalCopy={resubmitModalCopy(orgName)}
             onSubmit={resubmit}
             isSubmitting={isSubmitting}
-            isAwaitingSavedValues={isAwaitingSavedValues}
+            isAwaitingSavedValues={isAwaitingSavedValues || isAwaitingSavedNote}
             validate={validate}
             orderedFieldIds={RESUBMIT_ORDERED_FIELD_IDS}
         />

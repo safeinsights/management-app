@@ -64,6 +64,27 @@ describe('seedYDocFromLexical', () => {
         expect(serialized).toContain('Hello, collaborator!')
     })
 
+    // OTTER-1123: the service restarts before the first edit, and a page that still holds the old seed reconnects.
+    it('keeps the content once when a page holding an earlier seed merges into a new one', () => {
+        const heldByPage = new Y.Doc()
+        seedYDocFromLexical(heldByPage, SAMPLE_LEXICAL_JSON)
+        const seededAgain = new Y.Doc()
+        seedYDocFromLexical(seededAgain, SAMPLE_LEXICAL_JSON)
+
+        Y.applyUpdate(seededAgain, Y.encodeStateAsUpdate(heldByPage))
+
+        // One paragraph, not two.
+        expect(seededAgain.get('root', Y.XmlText).length).toBe(1)
+        expect(Y.encodeStateAsUpdate(seededAgain)).toEqual(Y.encodeStateAsUpdate(heldByPage))
+    })
+
+    it('leaves the document its own client id, so later edits do not collide with the seed', () => {
+        const yDoc = new Y.Doc()
+        const { clientID } = yDoc
+        seedYDocFromLexical(yDoc, SAMPLE_LEXICAL_JSON)
+        expect(yDoc.clientID).toBe(clientID)
+    })
+
     it('throws on malformed JSON so caller can decide how to handle corruption', () => {
         const yDoc = new Y.Doc()
         expect(() => seedYDocFromLexical(yDoc, '{ not json')).toThrow()

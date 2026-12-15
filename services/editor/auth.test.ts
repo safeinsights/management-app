@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CompiledQuery } from 'kysely'
-import type { StudyStatus } from '../../src/database/types.ts'
 import { db, insertTestStudyJobData } from '../../tests/unit.helpers'
 
 import {
@@ -16,7 +14,9 @@ import {
     type AuthenticateDeps,
     type DbQuery,
     type ParsedDocumentName,
+    type StudyStatus,
 } from './auth'
+import { pgQuery } from './test-helpers'
 import {
     ENCLAVE_VIEWABLE_STUDY_STATUS,
     ROUND_CLOSING_JOB_STATUSES,
@@ -25,14 +25,6 @@ import {
 
 const STUDY_ID = '019ddb2a-5f38-74ea-b401-94fd79839071'
 const JOB_ID = '019ddb2a-5f38-74ea-b401-94fd798390ff'
-
-// The editor service talks to Postgres through a bare pg-style query; run it on the test database.
-const pgQuery: DbQuery = {
-    async query<T extends Record<string, unknown>>(text: string, values?: unknown[]) {
-        const result = await db.executeQuery<T>(CompiledQuery.raw(text, values))
-        return { rows: result.rows, rowCount: Number(result.numAffectedRows ?? 0) }
-    },
-}
 
 const studyWithCodeNotes = async ({
     status = 'APPROVED',

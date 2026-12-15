@@ -551,7 +551,7 @@ const PublishNoteProvider = ({ provider }: { provider: HocuspocusProvider }) => 
 
 // OTTER-1147: before the sync the note holds the draft column, and a resubmit would replace the
 // shared draft other researchers wrote with it.
-describe('EditStudyCodeFooter — collaborative note sync', () => {
+describe('EditStudyCodeFooter: collaborative note sync', () => {
     it('keeps Resubmit disabled until the note has synced', async () => {
         const note = createNoteProvider()
         renderFooter({
