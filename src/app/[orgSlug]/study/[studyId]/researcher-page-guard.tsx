@@ -1,4 +1,5 @@
 import type React from 'react'
+import type { Route } from 'next'
 import { AccessDeniedAlert, AlertNotFound } from '@/components/errors'
 import { type ActionResponse, isActionError } from '@/lib/errors'
 import { toRecord } from '@/lib/permissions'
@@ -6,7 +7,7 @@ import { Routes } from '@/lib/routes'
 import { sessionFromClerk } from '@/server/clerk'
 import { redirect } from 'next/navigation'
 
-type GuardedStudy = { orgId: string; orgSlug: string; submittedByOrgId: string }
+type GuardedStudy = { orgId: string; orgSlug: string; submittedByOrgId: string; submittedByOrgSlug: string }
 
 type ResearcherPageGuardResult<T extends GuardedStudy> =
     | { ok: true; study: T }
@@ -14,10 +15,13 @@ type ResearcherPageGuardResult<T extends GuardedStudy> =
 
 // Mirror of reviewerPageGuard. `view Study` answers audience, not persona: the Data Partner's members
 // hold it for every submitted study. The subject carries only submittedByOrgId so their rule cannot
-// match, and an SI admin still passes on `manage all`. redirect() throws, so a reviewer never returns.
+// match, and an SI admin still passes on `manage all`. `route` is the calling page's own. redirect()
+// throws, so a reviewer never returns.
 export async function researcherPageGuard<T extends GuardedStudy>(
     study: ActionResponse<T>,
+    orgSlug: string,
     studyId: string,
+    route: (params: { orgSlug: string; studyId: string }) => Route,
 ): Promise<ResearcherPageGuardResult<T>> {
     const notFound = <AlertNotFound title="Study was not found" message="No such study exists" />
 
@@ -28,6 +32,8 @@ export async function researcherPageGuard<T extends GuardedStudy>(
     if (isActionError(study)) return { ok: false, render: notFound }
 
     if (session.can('view', toRecord('Study', { submittedByOrgId: study.submittedByOrgId }))) {
+        // A visit clears the unread dot of the org in the URL, so this side's pages need its slug (OTTER-1078).
+        if (orgSlug !== study.submittedByOrgSlug) redirect(route({ orgSlug: study.submittedByOrgSlug, studyId }))
         return { ok: true, study }
     }
 
