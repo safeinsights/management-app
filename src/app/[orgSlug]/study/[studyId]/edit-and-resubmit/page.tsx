@@ -10,7 +10,7 @@ import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { EditResubmitProvider } from '@/contexts/edit-resubmit'
 import { EditResubmitForm } from './form'
 
-export const metadata: Metadata = { title: 'Edit proposal' }
+export const metadata: Metadata = { title: EDIT_PROPOSAL_STEP.heading }
 
 export default async function StudyEditAndResubmitRoute(props: {
     params: Promise<{ studyId: string; orgSlug: string }>
@@ -60,6 +60,7 @@ export default async function StudyEditAndResubmitRoute(props: {
             <EditResubmitForm
                 header={<StudyPageHeader study={study} step={EDIT_PROPOSAL_STEP} />}
                 orgName={study.orgName}
+                language={study.language}
                 members={memberOptions}
                 researcherName={study.createdBy}
                 researcherId={study.researcherId}
