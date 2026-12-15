@@ -78,21 +78,30 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            # Trivy downloads its binary (via setup-trivy) and vulnerability DB on
-            # every run, so it flakes when those fetches hit a transient upstream
-            # outage. trivy-action enables
-            # its built-in actions/cache by default; we make that cache effective by
-            # (1) pinning the binary `version` so the cache key is stable across runs
-            # instead of drifting, and (2) pointing both scan steps at one shared
-            # `cache-dir` so the DB is fetched at most once per run and reused on
-            # subsequent runs. A version bump naturally busts the cache.
+            # The Trivy DB in the trivy-action cache is never fresh enough for Trivy, so every
+            # run downloaded it again and failed when mirror.gcr.io answered 429. Only the
+            # trivy-db workflow downloads the DB now; this job reads it from the cache.
+            - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              id: trivy_db
+              with:
+                  path: ${{ github.workspace }}/.cache/trivy
+                  key: trivy-db-${{ github.run_id }}
+                  restore-keys: trivy-db-
+            - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+              with:
+                  version: v0.70.0
+                  cache: true
             - name: Run Trivy vulnerability scanner in fs mode
               uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+              env:
+                  # Without a cached DB (first run, or cache evicted) Trivy must download it.
+                  TRIVY_SKIP_DB_UPDATE: ${{ steps.trivy_db.outputs.cache-matched-key != '' }}
               with:
                   scan-type: 'fs'
                   scan-ref: '.'
                   trivy-config: trivy.yaml
-                  version: v0.70.0
+                  skip-setup-trivy: true
+                  cache: 'false'
                   cache-dir: ${{ github.workspace }}/.cache/trivy
             - name: Run Trivy license scanner
               uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -103,7 +112,8 @@ jobs:
                   severity: 'HIGH,CRITICAL'
                   exit-code: '1'
                   trivyignores: '.trivyignore.yaml'
-                  version: v0.70.0
+                  skip-setup-trivy: true
+                  cache: 'false'
                   cache-dir: ${{ github.workspace }}/.cache/trivy
 
     # SAST with Semgrep CE from ci-workflows; findings at ERROR fail the job. It needs no account
