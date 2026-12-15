@@ -4,6 +4,7 @@ import {
     act,
     actionResult,
     beforeAll,
+    db,
     editorProviderFor,
     insertTestStudyJobData,
     mockSessionWithTestData,
@@ -15,17 +16,19 @@ import {
     syncEditorProvider,
     userEvent,
     waitFor,
+    waitForPendingMutations,
+    within,
     type Mock,
 } from '@/tests/unit.helpers'
 import { lexicalJson } from '@/lib/lexical'
-import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
+import { PROPOSAL_DECISION_MAP_NAME, reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { memoryRouter } from 'next-router-mock'
 import { useParams } from 'next/navigation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useState } from 'react'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
 import type { Decision } from '@/lib/review-decision'
-import { PROPOSAL_DECISION_MAP_NAME, ProposalReviewView } from './proposal-review-view'
+import { ProposalReviewView } from './proposal-review-view'
 
 beforeAll(preloadEditor)
 
@@ -157,7 +160,7 @@ describe('ProposalReviewView', () => {
             )
         })
 
-        it('keeps the decision the dialog opened with when a peer changes the draft', async () => {
+        it('submits the decision the dialog opened with when a peer changes the draft', async () => {
             const user = userEvent.setup()
             const provider = await renderView()
             provider.document.getMap(PROPOSAL_DECISION_MAP_NAME).set('decision', 'approve')
@@ -177,6 +180,16 @@ describe('ProposalReviewView', () => {
 
             expect(dialog).toHaveTextContent('Approve proposal?')
             expect(dialog).not.toHaveTextContent('Decline proposal?')
+            await user.click(within(dialog).getByRole('button', { name: 'Approve proposal' }))
+            await waitForPendingMutations()
+
+            const recorded = await db
+                .selectFrom('studyProposalComment')
+                .select('decision')
+                .where('studyId', '=', study.id)
+                .where('entryType', '=', 'REVIEWER-FEEDBACK')
+                .executeTakeFirstOrThrow()
+            expect(recorded.decision).toBe('APPROVE')
         })
     })
 

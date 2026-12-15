@@ -25,12 +25,11 @@ import {
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
 import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
-import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
+import { CODE_DECISION_MAP_NAME, codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import type { StepNav } from '@/lib/study-screen'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { latestJobForStudy } from '@/server/db/queries'
 import { CodeReviewClient } from './code-review-client'
-import { CODE_DECISION_MAP_NAME } from './code-review-feedback-section'
 
 // A recorded decision emails the lab. Spread the real module: mailer reads SI_EMAIL from it.
 vi.mock('@/server/mailgun', async (importOriginal) => ({

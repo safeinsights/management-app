@@ -7,6 +7,7 @@ import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import { ReviewFeedbackProviderShare, useReviewFeedbackProvider } from '@/lib/realtime/review-feedback-provider-context'
+import { PROPOSAL_DECISION_MAP_NAME } from '@/lib/collaboration-documents'
 import { type Decision, PROPOSAL_DECISIONS } from '@/lib/review-decision'
 import { isSubmittedProposalReviewStatus } from '@/lib/proposal-review'
 import { ReviewSubmissionListener } from './review-submission-listener'
@@ -24,9 +25,6 @@ import { type StudyForReview } from './review-types'
 const REVIEW_EDITABLE_STATUSES = ['PENDING-REVIEW'] as const
 
 const FEEDBACK_INPUT_ID = 'review-feedback'
-// The draft decision lives in the feedback document, so it gets that document's authorization and
-// submit-time delete (OTTER-947).
-export const PROPOSAL_DECISION_MAP_NAME = 'proposalReviewDecision'
 const ACTIONS_BAR_ID = 'review-actions-bar'
 
 function scrollToFirstInvalidField(feedbackFlagged: boolean) {
@@ -61,17 +59,14 @@ function useProposalReview({
     const feedback = useReviewFeedback(`Enter your decision for ${submittingLabName} before submitting.`)
     const decision = useReviewDecision()
     const provider = useReviewFeedbackProvider()
-    const { pushDecision } = useYjsDecisionMap({
+    const { select } = useYjsDecisionMap({
         provider,
         mapName: PROPOSAL_DECISION_MAP_NAME,
         decisions: PROPOSAL_DECISIONS,
         selected: decision.selected,
+        onSelect: decision.onSelect,
         onRestore: decision.restore,
     })
-    const onSelect = (next: Decision) => {
-        decision.onSelect(next)
-        pushDecision(next)
-    }
     // Captured when the dialog opens, so a peer's later pick cannot change what the reviewer confirms.
     const [confirming, setConfirming] = useState<Decision | null>(null)
     const closeModal = () => setConfirming(null)
@@ -111,7 +106,7 @@ function useProposalReview({
 
     return {
         feedback,
-        decision: { ...decision, onSelect },
+        decision: { ...decision, onSelect: select },
         handleSubmit,
         confirming,
         closeModal,

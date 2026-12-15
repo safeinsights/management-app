@@ -12,16 +12,13 @@ import {
     useCodeReviewFeedbackProvider,
     usePublishCodeReviewFeedbackProvider,
 } from '@/lib/realtime/code-review-feedback-provider-context'
-import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
+import { CODE_DECISION_MAP_NAME, codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { CODE_DECISIONS, type CodeDecision } from '@/lib/review-decision'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 const SECTION_HEADING_ID = 'code-review-decision-heading'
 export const FEEDBACK_INPUT_ID = 'code-review-feedback'
 export const DECISION_GROUP_ID = 'code-review-decision-group'
-// The draft decision lives in the feedback document, so it gets that document's authorization and
-// submit-time delete (OTTER-947).
-export const CODE_DECISION_MAP_NAME = 'codeReviewDecision'
 
 type CodeReviewFeedbackSectionProps = {
     feedback: ReturnType<typeof useReviewFeedback>
@@ -149,29 +146,6 @@ function DecisionRadioGroup({
     )
 }
 
-function useCodeDecisionDraft({
-    value,
-    onChange,
-    onRestore,
-}: {
-    value: CodeDecision | null
-    onChange: (next: CodeDecision) => void
-    onRestore: (next: CodeDecision | null) => void
-}) {
-    const provider = useCodeReviewFeedbackProvider()
-    const { pushDecision } = useYjsDecisionMap({
-        provider,
-        mapName: CODE_DECISION_MAP_NAME,
-        decisions: CODE_DECISIONS,
-        selected: value,
-        onRestore,
-    })
-    return (next: CodeDecision) => {
-        onChange(next)
-        pushDecision(next)
-    }
-}
-
 export function CodeReviewFeedbackSection({
     feedback,
     studyId,
@@ -183,9 +157,13 @@ export function CodeReviewFeedbackSection({
     decisionError,
     labName,
 }: CodeReviewFeedbackSectionProps) {
-    const handleDecisionChange = useCodeDecisionDraft({
-        value: decisionValue,
-        onChange: onDecisionChange,
+    const provider = useCodeReviewFeedbackProvider()
+    const { select } = useYjsDecisionMap({
+        provider,
+        mapName: CODE_DECISION_MAP_NAME,
+        decisions: CODE_DECISIONS,
+        selected: decisionValue,
+        onSelect: onDecisionChange,
         onRestore: onDecisionRestore,
     })
     return (
@@ -202,7 +180,7 @@ export function CodeReviewFeedbackSection({
                 <FeedbackEditor feedback={feedback} studyId={studyId} jobId={jobId} />
                 <DecisionRadioGroup
                     value={decisionValue}
-                    onChange={handleDecisionChange}
+                    onChange={select}
                     onBlur={onDecisionBlur}
                     error={decisionError}
                     labName={labName}

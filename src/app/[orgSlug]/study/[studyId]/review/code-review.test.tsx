@@ -23,9 +23,8 @@ import dayjs from 'dayjs'
 import { useParams } from 'next/navigation'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { STATUS_ALERT_SEPARATOR } from '@/components/study/status-alert'
-import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
+import { CODE_DECISION_MAP_NAME, codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import { CodeReview } from './code-review'
-import { CODE_DECISION_MAP_NAME } from './code-review-feedback-section'
 
 const ORG_SLUG = 'test-org'
 
