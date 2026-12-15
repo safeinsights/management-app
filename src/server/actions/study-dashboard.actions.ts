@@ -145,13 +145,19 @@ function jobStageActors(eb: ExpressionBuilder<DB, 'study'>) {
 
 const audienceForOrg = (orgType: OrgType): StudyRole => (orgType === 'enclave' ? 'reviewer' : 'researcher')
 
-function orgDashboardStudies(db: DBExecutor, orgId: string, orgType: OrgType, userId: string) {
-    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), userId)
+// The column that places a study on an org's dashboard: the Data Partner it runs at, or the lab that submitted it.
+const dashboardOrgColumn = (orgType: OrgType): 'orgId' | 'submittedByOrgId' =>
+    orgType === 'enclave' ? 'orgId' : 'submittedByOrgId'
+
+// Takes every org of one type at once, so the side nav reads all of a user's orgs in two queries (OTTER-1137).
+function orgsDashboardStudies(db: DBExecutor, orgIds: string[], orgType: OrgType, userId: string) {
+    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), userId).where(
+        `study.${dashboardOrgColumn(orgType)}`,
+        'in',
+        orgIds,
+    )
     if (orgType === 'enclave') {
-        query = query.where('study.orgId', '=', orgId).where('study.status', '!=', 'DRAFT')
-    }
-    if (orgType === 'lab') {
-        query = query.where('study.submittedByOrgId', '=', orgId)
+        query = query.where('study.status', '!=', 'DRAFT')
     }
     return query
         .innerJoin('org as reviewerOrg', 'reviewerOrg.id', 'study.orgId')
@@ -218,7 +224,7 @@ export const fetchStudiesForOrgAction = new Action('fetchStudiesForOrgAction')
                 .executeTakeFirst(),
     )
     .requireAbilityTo('view', 'OrgStudies')
-    .handler(async ({ db, session, orgId, orgType }) => orgDashboardStudies(db, orgId, orgType, session.user.id))
+    .handler(async ({ db, session, orgId, orgType }) => orgsDashboardStudies(db, [orgId], orgType, session.user.id))
 
 export const fetchStudiesForCurrentResearcherUserAction = new Action('fetchStudiesForCurrentResearcherUserAction')
     .requireAbilityTo('view', 'Studies')
@@ -231,30 +237,33 @@ export const fetchStudiesForCurrentReviewerAction = new Action('fetchStudiesForC
 const anyUnread = (rows: unknown[], audience: StudyRole) =>
     (rows as StudyRow[]).some((row) => isStudyUnread(row, audience))
 
+async function unreadOrgIds(db: DBExecutor, orgIds: string[], orgType: OrgType, userId: string) {
+    if (orgIds.length === 0) return []
+    const column = dashboardOrgColumn(orgType)
+    const rows = await orgsDashboardStudies(db, orgIds, orgType, userId)
+    return rows.filter((row) => isStudyUnread(row as StudyRow, audienceForOrg(orgType))).map((row) => row[column])
+}
+
 // Runs the same queries and the same Last updated rule as the tables, so a nav dot never points at
 // a scope whose rows all read as opened (OTTER-838).
 export const fetchNavUnreadAction = new Action('fetchNavUnreadAction')
     .requireAbilityTo('view', 'Studies')
     .handler(async ({ db, session }) => {
         const userId = session.user.id
-        const [researcherRows, reviewerRows, orgs] = await Promise.all([
+        const [researcherRows, reviewerRows, unreadLabIds, unreadEnclaveIds] = await Promise.all([
             researcherMyStudies(db, userId, labOrgIds(session)),
             reviewerMyStudies(db, userId, enclaveOrgIds(session)),
-            Promise.all(
-                Object.values(session.orgs).map(async (org) => ({
-                    slug: org.slug,
-                    isUnread: anyUnread(
-                        await orgDashboardStudies(db, org.id, org.type, userId),
-                        audienceForOrg(org.type),
-                    ),
-                })),
-            ),
+            unreadOrgIds(db, labOrgIds(session), 'lab', userId),
+            unreadOrgIds(db, enclaveOrgIds(session), 'enclave', userId),
         ])
+        const unreadIds = new Set([...unreadLabIds, ...unreadEnclaveIds])
         return {
             myStudies: {
                 researcher: anyUnread(researcherRows, 'researcher'),
                 reviewer: anyUnread(reviewerRows, 'reviewer'),
             },
-            orgSlugs: orgs.filter((org) => org.isUnread).map((org) => org.slug),
+            orgSlugs: Object.values(session.orgs)
+                .filter((org) => unreadIds.has(org.id))
+                .map((org) => org.slug),
         }
     })

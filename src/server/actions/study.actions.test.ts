@@ -839,6 +839,35 @@ describe('dashboard rows (OTTER-617)', () => {
                 expect(actionResult(await fetchNavUnreadAction()).orgSlugs).toEqual([])
             })
 
+            // OTTER-1137: the orgs are read in one query per org type, then split back out per org.
+            it('marks each of several labs and data partners for its own studies', async () => {
+                const first = await submittedStudy()
+                const second = await submittedStudy()
+                const { user } = await insertTestUser({ org: first.lab })
+                const otherOrgs = [first.enclave, second.enclave, second.lab]
+                await db
+                    .insertInto('orgUser')
+                    .values(otherOrgs.map((org) => ({ orgId: org.id, userId: user.id, isAdmin: false })))
+                    .execute()
+                mockClerkSession({
+                    clerkUserId: user.clerkId,
+                    userId: user.id,
+                    orgSlug: first.lab.slug,
+                    orgId: first.lab.id,
+                    orgType: 'lab',
+                    extraOrgs: otherOrgs,
+                })
+                const unreadSlugs = async () => actionResult(await fetchNavUnreadAction()).orgSlugs.toSorted()
+
+                expect(await unreadSlugs()).toEqual(
+                    [first.enclave.slug, first.lab.slug, second.enclave.slug, second.lab.slug].toSorted(),
+                )
+
+                actionResult(await markStudyOpenedAction({ studyId: first.studyId }))
+
+                expect(await unreadSlugs()).toEqual([second.enclave.slug, second.lab.slug].toSorted())
+            })
+
             // One flag per tab, so each My studies table can patch its own half of the nav.
             it('marks the reviewer tab of My studies for a study on that tab', async () => {
                 const { enclave, studyId } = await submittedStudy()

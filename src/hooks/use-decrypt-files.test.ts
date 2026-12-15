@@ -138,6 +138,27 @@ describe('useDecryptFiles', () => {
         await expect(decrypt(await asJobFile(corrupted))).rejects.toThrow(ArchiveIntegrityError)
     })
 
+    // OTTER-1185: tells a job id mismatch apart from a bad key wrap or a damaged body, with no key material.
+    it('describes the archive that failed decryption', async () => {
+        const { manifest, bodies } = await openArchive(await currentArchive())
+        const corrupted = await packArchive(manifest, [{ ...bodies[0], blob: await flipByte(bodies[0].blob) }])
+        const file = await asJobFile(corrupted)
+
+        const failure = await decrypt(file).catch((err: unknown) => err)
+
+        expect(failure).toBeInstanceOf(ArchiveIntegrityError)
+        expect((failure as ArchiveIntegrityError).diagnostics).toEqual({
+            jobId: JOB_ID,
+            manifestJobId: JOB_ID,
+            cipher: 'AES-GCM',
+            fileType: 'ENCRYPTED-RESULT',
+            studyJobFileId: file.studyJobFileId,
+            byteLength: file.encryptedBody.byteLength,
+            manifestEntryCount: 1,
+            failedEntryIndex: 0,
+        })
+    })
+
     // The key is a listed recipient, so a wrap of it that fails to unwrap was altered in the archive.
     // Must not read as a wrong key: that would hide the signal and send the user off to replace a
     // key that is fine.
