@@ -3,6 +3,7 @@
 import { FC } from 'react'
 import { Anchor, Group, Stack, Text } from '@mantine/core'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
+import { RequiredIndicator } from '@/components/required-indicator'
 import { Routes } from '@/lib/routes'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
@@ -18,14 +19,12 @@ interface ResearcherFieldProps {
 }
 
 // Not FormField (its label points at a control that does not exist here) and not ReadOnlyField
-// (no asterisk or description slot). The asterisk is visual only.
+// (no asterisk or description slot).
 export const ResearcherField: FC<ResearcherFieldProps> = ({ researcherName, orgName, isDraftCreator }) => (
     <Stack gap="xxs">
         <Text fw={fontWeight.semibold} size="sm">
-            {LABEL}{' '}
-            <Text component="span" c={semanticColor('error.text')} aria-hidden>
-                *
-            </Text>
+            {LABEL}
+            <RequiredIndicator />
         </Text>
         <ResearcherProfileHint orgName={orgName} isVisible={isDraftCreator} />
         <Group align="center" gap="xxl">

@@ -3,6 +3,7 @@
 import type { DBExecutor } from '@/database'
 import { getOrgBySlug, type UserSession } from '@/lib/types'
 import { latestActivityPerJobFile } from '@/server/db/queries'
+import { notifyStudyChanged } from '@/server/study-events'
 import { Action, ActionFailure, z } from './action'
 import { withStudyJobSubject } from './study-subject'
 
@@ -51,11 +52,11 @@ const resolveActivityOrg = async ({
 // Gated on 'view StudyJob' rather than an approve/reject ability: looking at a file is exactly
 // what a viewer is allowed to do (OTTER-675).
 export const recordJobFileActivityAction = new Action('recordJobFileActivityAction', { performsMutations: true })
-    .params(jobFileActivitySchema)
+    .params(jobFileActivitySchema.extend({ originTabId: z.string().max(64).optional() }))
     .middleware(withStudyJobSubject)
     .requireAbilityTo('view', 'StudyJob')
     .middleware(resolveActivityOrg)
-    .handler(async ({ params: { jobId, files, action }, session, db, activityOrgId }) => {
+    .handler(async ({ params: { jobId, files, action, originTabId }, session, db, studyId, activityOrgId }) => {
         // Scoped to this job's archives, so a forged id cannot attach activity to another study.
         const ownArchives = await db
             .selectFrom('studyJobFile')
@@ -82,6 +83,8 @@ export const recordJobFileActivityAction = new Action('recordJobFileActivityActi
         if (!rows.length) return
 
         await db.insertInto('studyJobFileActivity').values(rows).execute()
+        // No actor in the payload: both sides of the study hear this channel (OTTER-783).
+        await notifyStudyChanged(db, { studyId, jobId, change: 'job-file-activity', originTabId })
     })
 
 export const fetchJobFileActivityAction = new Action('fetchJobFileActivityAction')

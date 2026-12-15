@@ -30,6 +30,7 @@ export const queryKeys = {
     // A resubmit reuses the job id, so the round's submit time keeps the previous round's analysis
     // from being served as current (OTTER-775 review).
     jobAnalysis: (jobId: string, submittedAtMs: number) => ['job', jobId, 'analysis', submittedAtMs] as const,
+    jobFileActivityAll: (jobId: string) => ['job', jobId, 'file-activity'] as const,
     jobFileActivity: (jobId: string, orgSlug: string) => ['job', jobId, 'file-activity', orgSlug] as const,
     // Role is part of the key so a dual-role user is not served the other role's cache.
     jobEncryptedFiles: (jobId: string, role: 'researcher' | 'reviewer', fingerprint?: string) =>
