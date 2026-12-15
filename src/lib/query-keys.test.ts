@@ -21,6 +21,15 @@ describe('queryKeys.legal', () => {
     })
 })
 
+// The preload is a write, and the study events listener invalidates the whole study prefix.
+describe('queryKeys.starterCodePreload', () => {
+    it('sits outside the study prefix', () => {
+        const prefix = queryKeys.study('study-1')
+
+        expect(queryKeys.starterCodePreload('study-1').slice(0, prefix.length)).not.toEqual([...prefix])
+    })
+})
+
 // The groups are written out as literals, so a renamed reader key would otherwise drop out silently.
 describe('queryKeys dependents', () => {
     it('lists the keys every code env reader uses', () => {

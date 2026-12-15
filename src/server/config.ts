@@ -19,7 +19,6 @@ const envSchema = z.object({
     S3_KEY_PREFIX: z.string().optional(),
     S3_ENDPOINT: z.string().optional(),
     S3_BROWSER_ENDPOINT: z.string().optional(),
-    TEST_DATA_BUCKET_NAME: z.string().optional(),
     JOB_QUEUE_URL: z.string().optional(),
     JOB_WORKER: z.string().optional(),
     CODE_BUILD_REPOSITORY_DOMAIN: z.string().optional(),

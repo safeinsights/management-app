@@ -6,7 +6,7 @@ import { latestStudyJobCreatedAt } from '@/server/db/mutations'
 import { fetchFileContents } from '@/server/storage'
 import { writeAgentContext } from '@/server/context-writer'
 import { currentDb } from '@/server/request-context'
-import { studyFileStore } from '@/server/workspace-files'
+import { isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
 
 /**
  * Copies the Data Partner's starter code into a study's workspace. Exported so the Submit code page
@@ -36,7 +36,7 @@ export const copyStarterCodeIntoWorkspace = async (studyId: string, executor: DB
 
     // Only copy when empty, so repeated launches do not clobber user edits. Returning null on the
     // skip path is what stops a caller resetting the researcher's main-file choice.
-    if ((await store.list(studyId)).some((file) => !file.name.startsWith('.'))) {
+    if ((await store.list(studyId)).some((file) => isStudyCodeFileName(file.name))) {
         logger.info(`${logCtx} workspace already has files, skipping starter-code copy`)
         return null
     }

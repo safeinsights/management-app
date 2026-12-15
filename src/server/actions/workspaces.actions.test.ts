@@ -90,6 +90,24 @@ describe('Workspace Actions', () => {
         expect(result.files[0]).toHaveProperty('mtime')
     })
 
+    test('listWorkspaceFilesAction leaves out the IDE assistant files (OTTER-1126)', async () => {
+        const { org, user } = await mockSessionWithTestData()
+        const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
+
+        await writeFiles(study.id, {
+            'main.py': 'print("hello")',
+            'README.md': '# readme',
+            'CLAUDE.md': '# assistant context',
+            '.claude-context-hash': 'abc123',
+        })
+
+        const { listWorkspaceFilesAction } = await import('./workspaces.actions')
+
+        const result = actionResult(await listWorkspaceFilesAction({ studyId: study.id }))
+
+        expect(result.files.map((f: { name: string }) => f.name).sort()).toEqual(['README.md', 'main.py'])
+    })
+
     describe('listWorkspaceFileActivityAction (OTTER-778)', () => {
         const recordActivity = (
             studyId: string,
@@ -227,6 +245,35 @@ describe('Workspace Actions', () => {
             expect(result?.fileNames.sort()).toEqual(['helper.r', 'main.r'])
         })
 
+        test('leaves CLAUDE.md out of a submission that included it (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'PENDING-REVIEW',
+                jobStatus: 'INITIATED',
+            })
+            await db
+                .insertInto('studyJobFile')
+                .values([
+                    { studyJobId: job.id, name: 'main.r', path: `p/${job.id}/main.r`, fileType: 'MAIN-CODE' },
+                    {
+                        studyJobId: job.id,
+                        name: 'CLAUDE.md',
+                        path: `p/${job.id}/CLAUDE.md`,
+                        fileType: 'SUPPLEMENTAL-CODE',
+                    },
+                ])
+                .execute()
+            await insertTestJobStatus(job.id, 'CODE-SUBMITTED', { at: new Date('2026-01-01T00:00:00.000Z') })
+
+            const { getLastSubmissionInfoAction } = await import('./workspaces.actions')
+            const result = actionResult(await getLastSubmissionInfoAction({ studyId: study.id }))
+
+            expect(result?.mainFileName).toBe('main.r')
+            expect(result?.fileNames).toEqual(['main.r'])
+        })
+
         test('ignores a newer INITIATED round job and keeps the prior submission as the baseline', async () => {
             const { org, user } = await mockSessionWithTestData()
             const { study, job } = await insertTestStudyJobData({
@@ -316,6 +363,28 @@ describe('Workspace Actions', () => {
 
             expect((await jobCreatedAt(job.id)).getTime()).toBeGreaterThan(backdated.getTime())
         })
+
+        test('still re-anchors createdAt when the workspace holds only CLAUDE.md (OTTER-1126)', async () => {
+            mockMicrovm()
+
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'INITIATED',
+            })
+
+            const backdated = new Date(Date.now() - 60_000)
+            await db.updateTable('studyJob').set({ createdAt: backdated }).where('id', '=', job.id).execute()
+
+            await writeFiles(study.id, { 'CLAUDE.md': '# assistant context' })
+
+            const { ensureWorkspaceAction } = await import('./workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect((await jobCreatedAt(job.id)).getTime()).toBeGreaterThan(backdated.getTime())
+        })
     })
 
     // Spec rows 8 and 9: the round opens, and both badges leave "Proposal approved", at the first
@@ -374,6 +443,56 @@ describe('Workspace Actions', () => {
             )
 
             expect(await pillsFor(study.id)).toEqual({ researcher: 'code-draft', reviewer: 'code-awaiting' })
+        })
+    })
+
+    describe('explore example data on a draft', () => {
+        const studyAt = async (status: 'DRAFT' | 'PENDING-REVIEW') => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status })
+            return study
+        }
+
+        const jobCount = async (studyId: string) =>
+            (await db.selectFrom('studyJob').select('id').where('studyId', '=', studyId).execute()).length
+
+        test('a draft launches the IDE, which opens its round job', async () => {
+            mockMicrovm()
+            const study = await studyAt('DRAFT')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect(await jobCount(study.id)).toBe(1)
+        })
+
+        test('a draft cannot upload, so nothing reaches its workspace or its activity', async () => {
+            const study = await studyAt('DRAFT')
+
+            const { uploadWorkspaceFileAction } = await import('@/server/actions/workspace-files.actions')
+            const result = await uploadWorkspaceFileAction({
+                studyId: study.id,
+                file: new File(['print(1)'], 'analysis.r', { type: 'text/plain' }),
+            })
+
+            expect(result).toHaveProperty('error.files', 'can only be uploaded once the proposal is approved')
+            expect(await jobCount(study.id)).toBe(0)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .execute()
+            expect(activity).toHaveLength(0)
+            expect(await readFile(study.id, 'analysis.r')).toBeNull()
+        })
+
+        test('a submitted proposal can no longer launch the IDE', async () => {
+            mockMicrovm()
+            const study = await studyAt('PENDING-REVIEW')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            expect(await ensureWorkspaceAction({ studyId: study.id })).toHaveProperty('error')
+            expect(await jobCount(study.id)).toBe(0)
         })
     })
 
@@ -445,6 +564,49 @@ describe('Workspace Actions', () => {
 
             actionResult(await deleteWorkspaceFileAction({ studyId: study.id, fileName: 'helper.r' }))
             expect(await readFile(study.id, 'helper.r')).toBeNull()
+        })
+
+        // OTTER-1126: a tab loaded before CLAUDE.md was hidden still offers its row.
+        test('refuses to star, read, edit or delete CLAUDE.md', async () => {
+            const { study } = await approvedStudy()
+            await writeFiles(study.id, { 'CLAUDE.md': '# assistant context' })
+
+            const {
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            } = await import('./workspace-files.actions')
+            const fileName = 'CLAUDE.md'
+            const before = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+
+            for (const call of [
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            ]) {
+                expect((await call({ studyId: study.id, fileName })) ?? {}).toHaveProperty('error')
+            }
+
+            expect(await readFile(study.id, 'CLAUDE.md')).toBe('# assistant context')
+            const after = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+            expect(after.mainCodeFileName).toBe(before.mainCodeFileName)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .where('fileName', '=', fileName)
+                .execute()
+            expect(activity).toHaveLength(0)
         })
 
         test('stamps the lab edit time on upload, set-main and delete without touching last_updated_at', async () => {

@@ -13,6 +13,11 @@ import { mapLimited } from '@/lib/map-limited'
 import { getS3Client, s3BucketName } from '@/server/aws'
 import { getMicrovmConfig } from '@/server/microvm/config'
 
+// Written for the IDE's AI assistant by context-writer.ts; never part of the study's code.
+export const AGENT_CONTEXT_FILE_NAME = 'CLAUDE.md'
+
+export const isStudyCodeFileName = (name: string) => !name.startsWith('.') && name !== AGENT_CONTEXT_FILE_NAME
+
 export type StudyFile = { name: string; size: number; mtime: Date }
 
 /** The top-level files of a study's workspace, kept in S3; the MicroVM IDE syncs its edits back. */
@@ -121,10 +126,10 @@ export function exceedsStudyTotal(current: SizedFile[], writes: SizedFile[], del
     return after > limit && after > before
 }
 
-/** The files the researcher sees in the workspace: no dotfiles, nothing empty. */
+/** The files the researcher sees in the workspace: no dotfiles, no CLAUDE.md, nothing empty. */
 export async function listStudyFiles(studyId: string): Promise<StudyFile[]> {
     const files = await (await studyFileStore()).list(studyId)
-    return files.filter((file) => !file.name.startsWith('.') && file.size > 0)
+    return files.filter((file) => isStudyCodeFileName(file.name) && file.size > 0)
 }
 
 export async function readStudyFileStream(studyId: string, name: string): Promise<ReadableStream> {

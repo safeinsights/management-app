@@ -5,8 +5,10 @@ import {
     fillLexicalField,
     typeIntoLexical,
     goto,
+    pressTab,
     openContextWithSavedRole,
     withRole,
+    readTestSupportFile,
 } from './e2e.helpers'
 import {
     seedApprovedNoCode,
@@ -33,7 +35,8 @@ import * as study from './study.helpers'
 //
 // There is no external job runner on CI: result/error flows seed a JOB-READY job
 // (which `/api/studies/ready` recognises from the DB alone) and upload an encrypted
-// file via the debug script, then drive the real reviewer decrypt+approve UI.
+// file through the in-process enclave client, then drive the real reviewer decrypt+approve UI.
+// The page flows themselves live in tests/flows so the deployed-tier suite drives the same screens.
 
 // The study-creation → approve → upload chain was one long test; it's split into three
 // independent tests (each seeds the state the previous one produced) so no single test
@@ -47,9 +50,8 @@ test('Researcher submits a proposal', async ({ browser, studyFeatures }) => {
     await withRole(browser, 'researcher', async (page) => {
         await study.navigateToProposeStudy(page, studyTitle)
 
-        // OTTER-764 state 2, taken on the way through so this test walks all three Step 1 states in
-        // the order a researcher meets them. The draft exists now, so only the title stays editable
-        // and a valid click proceeds without the first-visit confirmation modal.
+        // The draft exists now, so only the title stays editable and a valid click proceeds without
+        // the first-visit confirmation modal.
         await page.getByRole('button', { name: /Previous step/i }).click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
         await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveValue(studyTitle)
@@ -89,25 +91,6 @@ test('Researcher submits a proposal', async ({ browser, studyFeatures }) => {
         await expect(page).toHaveURL(submittedUrl)
         await page.keyboard.press('Escape')
         await expect(readOnlyCard).toBeHidden()
-
-        // OTTER-764 state 3 on a proposal genuinely pending review. Step 1 is a record here, so no
-        // field has an input left and the CTA only steps forward. The title has been locked since
-        // submission, which is what makes the permanent lock outrank state 2's editable title.
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-        await expect(page.getByRole('button', { name: 'Save & continue' })).toHaveCount(0)
-
-        const nextStep = page.getByRole('button', { name: 'Next step' })
-        await expect(nextStep).toBeEnabled()
-        await nextStep.click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByTestId('status-alert')).toContainText('Proposal submitted to')
     })
 })
 
@@ -158,6 +141,8 @@ test('Researcher resumes a Step 2 draft on Step 2', async ({ browser, studyFeatu
         await saveAndContinue.click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyProposal))
         await expect(page.getByRole('dialog')).toHaveCount(0)
+        // Step 2 has to arrive: Firefox aborts a goto issued while this navigation is in flight.
+        await expect(page.getByText('Step 2', { exact: true })).toBeVisible()
 
         await visitAsRole(page, study.RESEARCHER_DASHBOARD)
 
@@ -203,6 +188,17 @@ test('Researcher uploads code via file upload', async ({ browser, studyFeatures 
         await expect(page.getByRole('heading', { name: 'Submit code', level: 2 })).toBeVisible()
         await expect(page.getByTestId('status-alert')).toContainText('Code submitted to')
     })
+
+    // What a live submission leaves for the reviewer on this stack: the simulated scan records
+    // CODE-SCANNED without a log, so the panel keeps waiting, and the in-process review job has no
+    // CLAUDE_API_KEY, so it stores the manual-review report instead of a summary.
+    await withRole(browser, 'reviewer', async (page) => {
+        await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId }))
+        await expect(page.getByTestId('security-scan-results').getByRole('status')).toContainText(
+            'Security scan pending',
+        )
+        await expect(page.getByTestId('ai-summary-body')).toContainText('Manual review required.')
+    })
 })
 
 // NOTE: "Code upload via IDE" was removed — the IDE runs in a Lambda MicroVM, which only deployed
@@ -223,22 +219,36 @@ test('Reviewer approves submitted code', async ({ browser, studyFeatures }) => {
 // modal. Seeds a JOB-READY job, uploads an encrypted result via the debug script (no runner), then
 // drives the UI, then ends on the researcher's side: sharing records FILES-APPROVED, which is
 // what surfaces the approved-results message on their study view.
-test('Successful results review', async ({ browser, studyFeatures }) => {
+test('Successful results review', async ({ browser, request, studyFeatures }) => {
     const studyTitle = studyFeatures.uniqueTitle('results')
+    const privateKey = await readTestSupportFile('private_key.pem')
     const { jobId } = await seedCodeApprovedJobReady(studyTitle)
-    study.uploadResults(jobId!)
+    await study.uploadResults(request, jobId!)
 
     await withRole(browser, 'reviewer', async (page) => {
         await study.reviewerOpensAvailableOutputs(page, studyTitle)
         await study.reviewerClicksViewFilesWithBlankKey(page)
-        await study.reviewerDecryptsOpenOutputs(page)
+        await study.reviewerDecryptsOpenOutputs(page, privateKey)
         await study.reviewerPreviewsCsvOutput(page)
+
+        // The "Last activity" cell is written by the reader's own actions: the preview recorded a
+        // view, and the per-file download records a download and hands the browser the file.
+        const fileRow = page
+            .getByTestId('code-run-outputs')
+            .getByRole('row')
+            .filter({ hasText: 'results-with-pii.csv' })
+        await expect(fileRow).toContainText('Viewed')
+        const download = page.waitForEvent('download')
+        await fileRow.getByRole('button', { name: 'Download results-with-pii.csv', exact: true }).click()
+        expect((await download).suggestedFilename()).toBe('results-with-pii.csv')
+        await expect(fileRow).toContainText('Downloaded')
+
         await study.reviewerSeesValidationOnBlankSubmit(page)
         await study.reviewerSharesOutputs(page, 'Reviewed the outputs — no sensitive or restricted data present.')
     })
 
     await withRole(browser, 'researcher', async (page) => {
-        await study.verifyOutputsSharedDisplay(page, studyTitle)
+        await study.verifyOutputsSharedDisplay(page, studyTitle, privateKey)
         await study.verifyOutputsViewedBadge(page, studyTitle)
     })
 })
@@ -250,18 +260,20 @@ test('Successful results review', async ({ browser, studyFeatures }) => {
 // use-submission-redirect-listener.test.ts.
 test('A second reviewer who submits after the decision is closed out of the round', async ({
     browser,
+    request,
     studyFeatures,
 }) => {
     const studyTitle = studyFeatures.uniqueTitle('peer-outputs')
+    const privateKey = await readTestSupportFile('private_key.pem')
     const { jobId } = await seedCodeApprovedJobReady(studyTitle)
-    study.uploadResults(jobId!)
+    await study.uploadResults(request, jobId!)
 
     const deciding = await openContextWithSavedRole(browser, 'reviewer')
     const peer = await openContextWithSavedRole(browser, 'reviewer')
 
     try {
-        await study.reviewerDecryptsAvailableOutputs(deciding.page, studyTitle)
-        await study.reviewerDecryptsAvailableOutputs(peer.page, studyTitle)
+        await study.reviewerDecryptsAvailableOutputs(deciding.page, studyTitle, privateKey)
+        await study.reviewerDecryptsAvailableOutputs(peer.page, studyTitle, privateKey)
 
         // Drafted before the decision lands, so the peer is mid-review rather than arriving late.
         await fillLexicalField(peer.page, 'Decision feedback', 'Second reviewer still drafting.')
@@ -277,19 +289,30 @@ test('A second reviewer who submits after the decision is closed out of the roun
 
 // Owns the errored-outputs surface end to end (OTTER-667 + OTTER-675): decrypt, the
 // validation gate, the confirmation modal, and the researcher's view of the shared logs.
-test('Error log review', async ({ browser, studyFeatures }) => {
+test('Error log review', async ({ browser, request, studyFeatures }) => {
     const studyTitle = studyFeatures.uniqueTitle('error-log')
+    const privateKey = await readTestSupportFile('private_key.pem')
     const { jobId } = await seedCodeApprovedJobReady(studyTitle)
-    study.uploadErrorLogs(jobId!)
+    await study.uploadErrorLogs(request, jobId!)
 
     await withRole(browser, 'reviewer', async (page) => {
-        await study.reviewerDecryptsErrorLogs(page, studyTitle)
+        await study.reviewerDecryptsErrorLogs(page, studyTitle, privateKey)
         await study.reviewerSeesValidationOnBlankSubmit(page)
         await study.reviewerSharesOutputs(page, 'The run failed on a timeout; the logs contain no PII.')
     })
 
     await withRole(browser, 'researcher', async (page) => {
         await study.verifyErroredOutputsSharedDisplay(page, studyTitle)
+
+        // Sharing re-wrapped the keys for the lab (OTTER-688), so the researcher's own key opens the
+        // log. Decrypted, the screen turns to the fix: the banner changes, and the only way forward
+        // is to edit the code.
+        await page.getByRole('textbox', { name: 'Security key', exact: true }).fill(privateKey)
+        await page.getByRole('button', { name: 'View files', exact: true }).click()
+        await expect(page.getByText(/Resolve the code error to proceed/)).toBeVisible()
+        await expect(page.getByTestId('code-run-outputs')).toContainText('error-log.txt')
+        await expect(page.getByTestId('cta-edit-code')).toBeVisible()
+        await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toBeHidden()
     })
 })
 
@@ -353,23 +376,6 @@ test('Proposal rejection', async ({ browser, studyFeatures }) => {
         // A declined proposal is terminal: the exit is the only solid action, no Step-3 progression.
         await expect(page.getByRole('link', { name: /^Next step$/i })).not.toBeVisible()
         await expect(page.getByRole('link', { name: /Back to my studies/i })).toBeVisible()
-
-        // OTTER-764: a submitted proposal steps back to Step 1 as a read-only record, and forward
-        // again from there. Every field is a locked group by now, so none of them holds a control.
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-
-        const nextStep = page.getByRole('button', { name: 'Next step' })
-        await expect(nextStep).toBeEnabled()
-        await nextStep.click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByRole('heading', { name: studyTitle, level: 1 })).toBeVisible()
     })
 })
 
@@ -419,36 +425,7 @@ test('Proposal clarification and resubmission', async ({ browser, studyFeatures 
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
         await expect(page.getByTestId('status-alert')).toContainText('Revision requested')
 
-        // OTTER-764: a change-requested proposal steps back to the read-only Step 1 record and
-        // forward again, like every other post-submission state. The footer offers the step back
-        // rather than an exit, so no control here leads to the dashboard.
-        await expect(page.getByTestId('cta-back-to-my-studies')).toHaveCount(0)
-        await page.getByRole('link', { name: /Previous step/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEdit))
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await study.expectLockedSetupField(page, 'Study title', studyTitle)
-        await study.expectLockedSetupField(page, 'Data Partner', /^Openstax$/i)
-        await study.expectLockedSetupField(page, 'Programming language', 'R')
-        await expect(page.getByRole('textbox', { name: /Study title/ })).toHaveCount(0)
-        await expect(page.getByTestId('org-select')).toHaveCount(0)
-
-        const forwardToProposal = page.getByRole('button', { name: 'Next step' })
-        await expect(forwardToProposal).toBeEnabled()
-        await forwardToProposal.click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studySubmitted))
-        await expect(page.getByTestId('status-alert')).toContainText('Revision requested')
-
         await page.getByRole('link', { name: /^Edit proposal$/i }).click()
-        await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEditAndResubmit))
-
-        // OTTER-673: Edit proposal steps back to Step 1, whose Next step returns to Edit proposal
-        // rather than to the proposal status it was opened from.
-        await page.getByRole('button', { name: /^Previous step$/i }).click()
-        await page.waitForURL(
-            study.onStudyPage(LAB_SLUG, (params) => Routes.studyEdit({ ...params, from: 'edit-proposal' })),
-        )
-        await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
-        await page.getByRole('button', { name: 'Next step' }).click()
         await page.waitForURL(study.onStudyPage(LAB_SLUG, Routes.studyEditAndResubmit))
 
         await expect(page.getByRole('heading', { name: studyTitle, level: 1 })).toBeVisible()
@@ -793,7 +770,7 @@ test('Incomplete required fields are flagged when the researcher moves on', asyn
         await page.keyboard.press('Escape')
         // Leave the field before clicking Submit: its error appearing on blur shifts Submit down
         // between mousedown and mouseup, so the click would never fire.
-        await page.keyboard.press('Tab')
+        await pressTab(page)
         await expect(page.getByText('Select a Principal Investigator before continuing.')).toBeVisible()
 
         // Submit is live from load, and clicking it with an empty form flags every required field

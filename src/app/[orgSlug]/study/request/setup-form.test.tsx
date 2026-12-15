@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { Route } from 'next'
 import { memoryRouter } from 'next-router-mock'
 import {
     beforeEach,
@@ -8,6 +7,7 @@ import {
     describe,
     expect,
     faker,
+    fireEvent,
     insertTestCodeEnv,
     insertTestOrg,
     insertTestStudyJobData,
@@ -18,6 +18,7 @@ import {
     userEvent,
     vi,
     waitFor,
+    waitForPendingMutations,
     within,
 } from '@/tests/unit.helpers'
 import { StudyRequestProvider, type DraftStudyData } from '@/contexts/study-request'
@@ -120,7 +121,6 @@ const renderSetup = (
         studyId?: string
         draftData?: DraftStudyData | null
         submittingLabName?: string | null
-        nextStepHref?: Route
     } = {},
     queryClient?: ReturnType<typeof createTestQueryClient>,
 ) =>
@@ -135,7 +135,14 @@ const renderSetup = (
  * Step 1 and Step 2 sit under the same study layout, so moving between them remounts the page while
  * the form provider stays alive. Changing the key reproduces that without driving a router.
  */
-const RemountableSetup = ({ fixtures }: { fixtures: Fixtures }) => {
+const RemountableSetup = ({
+    fixtures,
+    ...props
+}: {
+    fixtures: Fixtures
+    studyId?: string
+    draftData?: DraftStudyData | null
+}) => {
     const [instance, setInstance] = useState(0)
 
     return (
@@ -143,7 +150,7 @@ const RemountableSetup = ({ fixtures }: { fixtures: Fixtures }) => {
             <button type="button" onClick={() => setInstance((n) => n + 1)}>
                 Remount Step 1
             </button>
-            <StudyProposal key={instance} />
+            <StudyProposal key={instance} {...props} />
         </StudyRequestProvider>
     )
 }
@@ -155,13 +162,17 @@ const lockedFieldValue = (label: string) => screen.getByText(label).parentElemen
 const continueButton = () => screen.getByRole('button', { name: 'Save & continue' })
 const nextStepButton = () => screen.getByRole('button', { name: 'Next step' })
 
-const selectPartner = async (user: ReturnType<typeof userEvent.setup>, partnerName: string) => {
+const openPartnerSelect = async (user: ReturnType<typeof userEvent.setup>) => {
     // The Select stays disabled while its options load, so clicking before then lands on a
     // disabled input and silently does nothing.
     const select = screen.getByTestId('org-select')
     await waitFor(() => expect(select).toBeEnabled())
-
     await user.click(select)
+    return select
+}
+
+const selectPartner = async (user: ReturnType<typeof userEvent.setup>, partnerName: string) => {
+    const select = await openPartnerSelect(user)
     // By text, not by role: this environment renders Mantine's dropdown outside the accessibility
     // tree, so *ByRole('option') matches nothing even with the dropdown open.
     await user.click(await screen.findByText(partnerName))
@@ -649,6 +660,47 @@ describe('Data Partner and programming language fields', () => {
     })
 })
 
+describe('Data Partner search', () => {
+    it('filters the Data Partners as the user types, ignoring case', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        expect(await screen.findByText(fixtures.singleLanguagePartner.name)).toBeInTheDocument()
+        await user.type(select, 'multi language')
+
+        await waitFor(() => {
+            expect(screen.getByText(fixtures.multiLanguagePartner.name)).toBeInTheDocument()
+            expect(screen.queryByText(fixtures.singleLanguagePartner.name)).not.toBeInTheDocument()
+        })
+    })
+
+    it('selects a Data Partner found by typing', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        await user.type(select, 'python only')
+        await user.click(await screen.findByText(fixtures.pythonOnlyPartner.name))
+
+        await waitFor(() => expect(select).toHaveValue(fixtures.pythonOnlyPartner.name))
+        expect(await screen.findByRole('radio', { name: 'Python' })).toBeInTheDocument()
+    })
+
+    it('says when no Data Partner matches', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        await user.type(select, 'zzz-no-such-partner')
+
+        expect(await screen.findByText('Nothing found')).toBeInTheDocument()
+    })
+})
+
 describe('Save & continue button', () => {
     it('renders the new copy and never the old', async () => {
         const fixtures = await setupFixtures()
@@ -862,6 +914,33 @@ describe('Next step confirmation modal', () => {
             expect(memoryRouter.asPath).toBe(Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: study.id })),
         )
     })
+
+    it('creates one draft study on a double-clicked Continue', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const dialog = await openModal(user, fixtures, 'Double continue')
+        const confirmButton = within(dialog).getByRole('button', { name: 'Continue' })
+        // Two synchronous clicks: userEvent awaits between clicks, which would let the busy state land first.
+        fireEvent.click(confirmButton)
+        fireEvent.click(confirmButton)
+
+        await waitForPendingMutations()
+
+        const drafts = await db
+            .selectFrom('study')
+            .select('id')
+            .where('orgId', '=', fixtures.singleLanguagePartner.id)
+            .where('title', '=', 'Double continue')
+            .execute()
+        expect(drafts).toHaveLength(1)
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: drafts[0].id }),
+            ),
+        )
+    })
 })
 
 describe('Footer left action', () => {
@@ -1040,15 +1119,18 @@ describe('Locked fields', () => {
         const fixtures = await setupFixtures()
         const overLimitTitle = 'a'.repeat(61)
         const draftData = submittedDraft(fixtures, { title: overLimitTitle })
-        const nextStepHref = Routes.studySubmitted({ orgSlug: fixtures.lab.slug, studyId: draftData.id })
-        renderSetup(fixtures, { studyId: draftData.id, draftData, nextStepHref })
+        renderSetup(fixtures, { studyId: draftData.id, draftData })
 
         await waitFor(() => expect(lockedFieldValue('Study title')).toHaveTextContent(overLimitTitle))
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 
         await user.click(nextStepButton())
 
-        await waitFor(() => expect(memoryRouter.asPath).toBe(nextStepHref))
+        await waitFor(() =>
+            expect(memoryRouter.asPath).toBe(
+                Routes.studySubmitted({ orgSlug: fixtures.lab.slug, studyId: draftData.id }),
+            ),
+        )
         expect(screen.queryByText(OVER_LIMIT_ERROR)).not.toBeInTheDocument()
     })
 })
@@ -1145,6 +1227,29 @@ describe('Step 1 navigation state: revisiting a draft', () => {
 
         const row = await db.selectFrom('study').select(['title']).where('id', '=', study.id).executeTakeFirst()
         expect(row?.title).toBe('A previously saved title')
+    })
+
+    it('saves again when the researcher comes back from Step 2', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        const { study, draftData } = await insertRevisitableDraft(fixtures)
+        const proposalPath = Routes.studyProposal({ orgSlug: fixtures.lab.slug, studyId: study.id })
+        renderWithProviders(<RemountableSetup fixtures={fixtures} studyId={draftData.id} draftData={draftData} />)
+
+        await waitFor(() => expect(titleInput()).toHaveValue('A previously saved title'))
+        await user.click(continueButton())
+        await waitFor(() => expect(memoryRouter.asPath).toBe(proposalPath))
+
+        memoryRouter.setCurrentUrl('/start')
+        await user.click(screen.getByRole('button', { name: 'Remount Step 1' }))
+        await waitFor(() => expect(titleInput()).toHaveValue('A previously saved title'))
+        await user.clear(titleInput())
+        await typeTitle(user, 'Changed on the second visit')
+        await user.click(continueButton())
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(proposalPath))
+        const row = await db.selectFrom('study').select(['title']).where('id', '=', study.id).executeTakeFirst()
+        expect(row?.title).toBe('Changed on the second visit')
     })
 
     // The blur rule survives the state change too: emptying the field and leaving it stays clean
@@ -1250,30 +1355,13 @@ describe('Step 1 navigation state: a submitted proposal', () => {
 
     // Nothing here is editable, so there is nothing to validate and nothing to save. The click is a
     // step forward and no more.
-    // The page resolves the target from the nav table (setupStepNav); the form only follows it.
-    it('steps forward to the target the page resolved, with no validation and no modal', async () => {
-        const user = userEvent.setup()
-        const fixtures = await setupFixtures()
-        const draftData = submittedDraft(fixtures)
-        const nextStepHref = Routes.studyEditAndResubmit({ orgSlug: fixtures.lab.slug, studyId: draftData.id })
-        renderSetup(fixtures, { studyId: draftData.id, draftData, nextStepHref })
-
-        await waitFor(() => expect(lockedFieldValue('Study title')).toHaveTextContent('A previously saved title'))
-        await user.click(nextStepButton())
-
-        await waitFor(() => expect(memoryRouter.asPath).toBe(nextStepHref))
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(screen.queryByText(BLANK_TITLE_ERROR)).not.toBeInTheDocument()
-        expect(screen.queryByText(PARTNER_ERROR)).not.toBeInTheDocument()
-        expect(screen.queryByText(LANGUAGE_ERROR)).not.toBeInTheDocument()
-    })
-
-    it('steps forward to the proposal status when the page resolved no target', async () => {
+    it('steps forward to the proposal status, with no validation and no modal', async () => {
         const user = userEvent.setup()
         const fixtures = await setupFixtures()
         const draftData = submittedDraft(fixtures)
         renderSetup(fixtures, { studyId: draftData.id, draftData })
 
+        await waitFor(() => expect(lockedFieldValue('Study title')).toHaveTextContent('A previously saved title'))
         await user.click(nextStepButton())
 
         await waitFor(() =>
@@ -1281,6 +1369,10 @@ describe('Step 1 navigation state: a submitted proposal', () => {
                 Routes.studySubmitted({ orgSlug: fixtures.lab.slug, studyId: draftData.id }),
             ),
         )
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.queryByText(BLANK_TITLE_ERROR)).not.toBeInTheDocument()
+        expect(screen.queryByText(PARTNER_ERROR)).not.toBeInTheDocument()
+        expect(screen.queryByText(LANGUAGE_ERROR)).not.toBeInTheDocument()
     })
 })
 

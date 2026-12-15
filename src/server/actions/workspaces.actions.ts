@@ -1,6 +1,6 @@
 'use server'
 
-import { listStudyFiles } from '@/server/workspace-files'
+import { isStudyCodeFileName, listStudyFiles } from '@/server/workspace-files'
 import { getMicrovmConfig } from '@/server/microvm/config'
 import {
     ensureMicrovm,
@@ -20,6 +20,7 @@ import {
 import { ensureRoundJobForLaunch, markStudyOpened } from '@/server/db/mutations'
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
+import { isCodeFileType } from '@/lib/file-type-helpers'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
 async function studyHasWorkspaceFiles(studyId: string): Promise<boolean> {
@@ -195,7 +196,7 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
         if (submittedJob) {
             const submittedAt = submittedJob.statusChanges.find((s) => s.status === 'CODE-SUBMITTED')?.createdAt
             const codeFiles = submittedJob.files.filter(
-                (f) => f.fileType === 'MAIN-CODE' || f.fileType === 'SUPPLEMENTAL-CODE',
+                (f) => isCodeFileType(f.fileType) && isStudyCodeFileName(f.name),
             )
             return {
                 createdAt: new Date(submittedAt ?? submittedJob.createdAt).toISOString(),

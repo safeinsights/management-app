@@ -3,10 +3,10 @@
 import type { DBExecutor } from '@/database'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
+import { exceedsStudyTotal, isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
-import { requireChangeableCodeFiles } from '@/server/study-code-gate'
+import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
@@ -24,6 +24,13 @@ const stampLabEdit = async (db: DBExecutor, studyId: string, userId: string) => 
     await markStudyOpened(db, { studyId, userId, seenAt: editedAt })
 }
 
+// OTTER-1126: a tab loaded before CLAUDE.md was hidden still shows its row, so the actions refuse it.
+const studyCodeFileNameOrFail = (fileName: string) => {
+    const sanitized = sanitizeFileName(fileName)
+    if (!isStudyCodeFileName(sanitized)) throw new ActionFailure(`${sanitized} is not a study code file`)
+    return sanitized
+}
+
 export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction', { performsMutations: true })
     // Both are card rules, so they belong where every caller passes rather than only in the
     // dropzone — the action otherwise accepts anything under next.config's 6 MB body cap.
@@ -38,7 +45,7 @@ export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction',
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
+    .middleware(requireUploadableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, file }, session }) => {
         const fileName = sanitizeFileName(file.name)
         const store = await studyFileStore()
@@ -77,7 +84,12 @@ export const recordWorkspaceFileEditAction = new Action('recordWorkspaceFileEdit
     .handler(async ({ db, params: { studyId, fileName }, session }) => {
         await db
             .insertInto('workspaceFileActivity')
-            .values({ studyId, fileName: sanitizeFileName(fileName), userId: session.user.id, action: 'EDITED_IN_IDE' })
+            .values({
+                studyId,
+                fileName: studyCodeFileNameOrFail(fileName),
+                userId: session.user.id,
+                action: 'EDITED_IN_IDE',
+            })
             .execute()
     })
 
@@ -95,7 +107,7 @@ export const setMainCodeFileAction = new Action('setMainCodeFileAction', { perfo
         const editedAt = new Date()
         await db
             .updateTable('study')
-            .set({ mainCodeFileName: sanitizeFileName(fileName), labEditedAt: editedAt })
+            .set({ mainCodeFileName: studyCodeFileNameOrFail(fileName), labEditedAt: editedAt })
             .where('id', '=', studyId)
             .execute()
         await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
@@ -120,7 +132,7 @@ export const readWorkspaceFileAction = new Action('readWorkspaceFileAction', {})
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
     .handler(async ({ params: { studyId, fileName } }) => {
-        const sanitized = sanitizeFileName(fileName)
+        const sanitized = studyCodeFileNameOrFail(fileName)
         // Raw bytes, not utf-8: workspace files include binary artifacts like png plots (OTTER-516).
         const contents = await (await studyFileStore()).read(studyId, sanitized)
         if (!contents) throw new Error(`File not found: ${sanitized}`)
@@ -133,7 +145,7 @@ export const deleteWorkspaceFileAction = new Action('deleteWorkspaceFileAction',
     .requireAbilityTo('load', 'IDE')
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, fileName }, session }) => {
-        const sanitized = sanitizeFileName(fileName)
+        const sanitized = studyCodeFileNameOrFail(fileName)
 
         // Server-side so both files tables get the rule: /code disables the button, /resubmit's
         // table does not, and deleting it would leave main_code_file_name naming nothing.

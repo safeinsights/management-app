@@ -19,7 +19,11 @@ describe('ensureStarterCodePreloadAction', () => {
             },
         })
 
-    const preloadFor = async (language: 'R' | 'PYTHON', starterNames: string[]) => {
+    const preloadFor = async (
+        language: 'R' | 'PYTHON',
+        starterNames: string[],
+        seedWorkspace?: (studyId: string) => Promise<void>,
+    ) => {
         const { org, user } = await mockSessionWithTestData()
         const codeEnv = await insertTestCodeEnv({ orgId: org.id, language, starterCodeFileNames: starterNames })
         for (const fileName of starterNames) {
@@ -33,6 +37,7 @@ describe('ensureStarterCodePreloadAction', () => {
         const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
         // The code env is joined on study.language, which insertTestStudyOnly does not take.
         await db.updateTable('study').set({ language }).where('id', '=', study.id).execute()
+        await seedWorkspace?.(study.id)
 
         return { study, result: await ensureStarterCodePreloadAction({ studyId: study.id }) }
     }
@@ -77,6 +82,17 @@ describe('ensureStarterCodePreloadAction', () => {
         expect(actionResult(await ensureStarterCodePreloadAction({ studyId: study.id }))).toEqual({ preloaded: false })
 
         expect(await readFile(study.id, 'main.r')).toBe('researcher edits')
+    })
+
+    // OTTER-1126: the IDE assistant's context file is not study code, so it must not block the copy.
+    it.skipIf(!s3Available)('copies the template into a workspace that holds only CLAUDE.md', async () => {
+        const { study, result } = await preloadFor('R', ['main.r'], async (studyId) => {
+            await (await studyFileStore()).write(studyId, 'CLAUDE.md', '# assistant context')
+        })
+
+        expect(actionResult(result)).toEqual({ preloaded: true })
+        expect(await readFile(study.id, 'main.r')).toContain('main.r')
+        expect(await readFile(study.id, 'CLAUDE.md')).toBe('# assistant context')
     })
 
     // The star is the researcher's once they have moved it; a later page load must leave it alone.

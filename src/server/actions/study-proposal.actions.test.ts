@@ -364,6 +364,11 @@ describe('Request Study Actions', () => {
             }),
         )
         const { id: studyJobId } = await insertTestBaselineJob(draft.studyId)
+        // Code uploaded with the proposal, the old way, which is the only code that goes to review with it.
+        await db
+            .insertInto('studyJobFile')
+            .values({ studyJobId, name: 'main.R', path: `test/${studyJobId}/code/main.R`, fileType: 'MAIN-CODE' })
+            .execute()
 
         const visibleWhenSent: boolean[] = []
         const queue = stubJobQueue()
@@ -382,6 +387,30 @@ describe('Request Study Actions', () => {
 
         // The review and the two proposal emails (OTTER-855) all leave after the commit.
         expect(visibleWhenSent).toEqual([true, true, true])
+    })
+
+    it('finalizeStudySubmissionAction leaves a job from exploring example data as a draft round', async () => {
+        const enclave = await insertTestOrg({ type: 'enclave', slug: 'test-explored-draft' })
+        const lab = await insertTestOrg({ slug: `${enclave.slug}-lab`, type: 'lab' })
+        await mockSessionWithTestData({ orgSlug: lab.slug, orgType: 'lab' })
+        const draft = actionResult(
+            await onSaveDraftStudyAction({
+                orgSlug: enclave.slug,
+                studyInfo: { title: 'Explored before submitting', piName: 'PI', language: 'R' as const },
+                submittingOrgSlug: lab.slug,
+            }),
+        )
+        // What launching the IDE from Explore example data leaves behind: a round job, no code files.
+        const { id: studyJobId } = await insertTestBaselineJob(draft.studyId)
+
+        actionResult(await finalizeStudySubmissionAction({ studyId: draft.studyId }))
+
+        const statuses = await db
+            .selectFrom('jobStatusChange')
+            .select('status')
+            .where('studyJobId', '=', studyJobId)
+            .execute()
+        expect(statuses.map((s) => s.status)).toEqual(['INITIATED'])
     })
 
     it('submission flow works with Python language', async () => {
@@ -1361,6 +1390,56 @@ describe('Request Study Actions', () => {
             ])
         })
 
+        it('drops CLAUDE.md from the submitted files (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-claude-md')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, {
+                'main.R': 'print("main")',
+                'CLAUDE.md': '# assistant context',
+                'helper.R': 'print("helper")',
+            })
+
+            actionResult(
+                await submitStudyCodeAction({
+                    studyId: study.id,
+                    mainFileName: 'main.R',
+                    fileNames: ['main.R', 'CLAUDE.md', 'helper.R'],
+                }),
+            )
+
+            await expectStudyJobRecords(study.id, [
+                { name: 'main.R', fileType: 'MAIN-CODE' },
+                { name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' },
+            ])
+            expect(aws.storeS3File).toHaveBeenCalledTimes(2)
+        })
+
+        it('refuses CLAUDE.md as the main file (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            const job = await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-claude-md-main')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, {
+                'main.R': 'print("main")',
+                'CLAUDE.md': '# assistant context',
+            })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'CLAUDE.md',
+                fileNames: ['main.R', 'CLAUDE.md'],
+            })
+
+            expect((result as { error: string }).error).toContain('Main file not in file list')
+            const rows = await db.selectFrom('studyJobFile').select('name').where('studyJobId', '=', job.id).execute()
+            expect(rows).toEqual([])
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
         it('rejects a main file that is not in the workspace file list', async () => {
             const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
             const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
@@ -2135,6 +2214,42 @@ describe('Request Study Actions', () => {
                     is_resubmission: true,
                 }),
             })
+        })
+
+        it('drops CLAUDE.md from the resubmitted files (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'CODE-SUBMITTED',
+            })
+            await insertStatus(job.id, 'CODE-CHANGES-REQUESTED')
+
+            const root = await createWorkspaceDir('resubmit-ide-claude-md')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, {
+                'main.R': 'print("main")',
+                'CLAUDE.md': '# assistant context',
+            })
+
+            const { studyJobId } = actionResult(
+                await resubmitStudyCodeAction({
+                    studyId: study.id,
+                    mainFileName: 'main.R',
+                    fileNames: ['main.R', 'CLAUDE.md'],
+                    resubmissionNote: wordsString(10),
+                }),
+            )
+
+            const rows = await db
+                .selectFrom('studyJobFile')
+                .select(['name', 'fileType'])
+                .where('studyJobId', '=', studyJobId)
+                .where('fileType', 'in', ['MAIN-CODE', 'SUPPLEMENTAL-CODE'])
+                .execute()
+            expect(rows).toEqual([{ name: 'main.R', fileType: 'MAIN-CODE' }])
+            expect(aws.storeS3File).toHaveBeenCalledTimes(1)
         })
 
         it('generates a fresh AI review for the resubmitted code and keeps the previous round (OTTER-779)', async () => {

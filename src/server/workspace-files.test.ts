@@ -1,7 +1,7 @@
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
 import { HeadObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
-import { studyFileStore, studyFilesPrefix } from './workspace-files'
+import { isStudyCodeFileName, studyFileStore, studyFilesPrefix } from './workspace-files'
 
 const s3 = mockClient(S3Client)
 afterEach(() => s3.reset())
@@ -24,4 +24,14 @@ it('lists every page of a study folder', async () => {
 
     expect(files.map((file) => file.name)).toEqual(['a.R', 'b.R'])
     expect(files[1].mtime).toEqual(new Date(1700000000 * 1000))
+})
+
+describe('isStudyCodeFileName', () => {
+    it.each(['CLAUDE.md', '.claude-context-hash', '.claude', '.claude.json'])('excludes %s', (name) => {
+        expect(isStudyCodeFileName(name)).toBe(false)
+    })
+
+    it.each(['main.R', 'README.md', 'claude.md', 'CLAUDE.md.R'])('keeps %s', (name) => {
+        expect(isStudyCodeFileName(name)).toBe(true)
+    })
 })
