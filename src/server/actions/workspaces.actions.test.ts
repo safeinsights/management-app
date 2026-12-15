@@ -18,7 +18,7 @@ import {
 } from '@/tests/unit.helpers'
 import { describe, expect, test, beforeEach, vi } from 'vitest'
 import { pathForStarterCode } from '@/lib/paths'
-import { MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
+import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
 import type { StudyJobStatus } from '@/database/types'
 import { studyFileStore } from '@/server/workspace-files'
 
@@ -409,6 +409,24 @@ describe('Workspace Actions', () => {
             const wrongType = new File(['whatever'], 'notes.exe', { type: 'application/octet-stream' })
 
             expect('error' in (await uploadWorkspaceFileAction({ studyId: study.id, file: wrongType }))).toBe(true)
+        })
+
+        // Every IDE launch downloads all of a study's files, so the study as a whole has a cap too.
+        test('refuses an upload that takes the study over its total, and counts a replaced file once', async () => {
+            const { study } = await approvedStudy()
+            const threeMb = 'x'.repeat(MAX_UPLOAD_FILE_BYTES)
+            const rest = 'x'.repeat(MAX_STUDY_FILES_BYTES - 3 * MAX_UPLOAD_FILE_BYTES - 100)
+            await writeFiles(study.id, { 'a.csv': threeMb, 'b.csv': threeMb, 'c.csv': threeMb, 'd.r': rest })
+
+            const { uploadWorkspaceFileAction } = await import('./workspace-files.actions')
+            const tooMuch = new File(['x'.repeat(101)], 'more.r', { type: 'text/plain' })
+            const refused = await uploadWorkspaceFileAction({ studyId: study.id, file: tooMuch })
+            expect(refused).toEqual({ error: expect.stringContaining(MAX_STUDY_FILES_TEXT) })
+            expect(await readFile(study.id, 'more.r')).toBeNull()
+
+            const replacement = new File(['y'.repeat(MAX_UPLOAD_FILE_BYTES)], 'a.csv', { type: 'text/csv' })
+            actionResult(await uploadWorkspaceFileAction({ studyId: study.id, file: replacement }))
+            expect((await readFile(study.id, 'a.csv'))?.startsWith('y')).toBe(true)
         })
 
         // /code disables the button but /resubmit's table does not, so the rule has to live here or

@@ -13,6 +13,8 @@ import {
 import { LambdaMicrovmsClient, RunMicrovmCommand } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { ensureMicrovm } from './workspaces'
+import launchConfigExample from './contract/launch-config.json'
+import pullResponseExample from './contract/pull-response.json'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
@@ -26,16 +28,18 @@ const storedFiles: Record<string, string> = vi.hoisted(() => ({
     '.Rprofile': 'options(x = 1)',
     'empty.R': '',
 }))
-// Listed, then deleted before the launch reads them.
-const deletedDuringLaunch: Set<string> = vi.hoisted(() => new Set())
 const body = (value: object) =>
     ({ transformToString: async () => JSON.stringify(value) }) as unknown as GetObjectCommandOutput['Body']
 vi.mock('@/server/workspace-files', () => ({
     studyFileStore: async () => ({
         list: async () =>
-            Object.entries(storedFiles).map(([name, body]) => ({ name, size: body.length, mtime: new Date(0) })),
-        read: async (_studyId: string, name: string) =>
-            deletedDuringLaunch.has(name) ? null : Buffer.from(storedFiles[name]),
+            Object.entries(storedFiles).map(([name, body]) => ({
+                name,
+                size: body.length,
+                mtime: new Date(1_800_000_000_000),
+            })),
+        presign: async (studyId: string, name: string, expiresIn: number) =>
+            `https://s3/${studyId}/${name}?expires=${expiresIn}`,
     }),
 }))
 vi.mock('@/server/db/queries', () => ({
@@ -52,8 +56,8 @@ const secrets = mockClient(SecretsManagerClient)
 const studyId = '01a11e77-c475-76d9-a1c2-765bf7fd232d'
 
 beforeEach(() => {
+    vi.stubEnv('MICROVM_CONFIG_PARAMETER', '/safeinsights/microvm-ide-test')
     for (const client of [ssm, s3, microvms, secrets]) client.reset()
-    deletedDuringLaunch.clear()
     ssm.on(GetParameterCommand).resolves({
         Parameter: {
             Value: JSON.stringify({
@@ -102,12 +106,17 @@ it('sends every stored file to a new MicroVM', async () => {
     expect(paths.sort()).toEqual(['.Rprofile', 'Main.R', 'empty.R'])
 })
 
-it('does not bring back a file deleted while the launch listed the files', async () => {
-    deletedDuringLaunch.add('Main.R')
+// The launch config holds only a short-lived url per file; the MicroVM downloads the bytes itself.
+it('gives each file its mtime, its size and a five-minute download url', async () => {
     await ensureMicrovm(studyId)
 
-    const paths = launchConfig().study.files.map((file: { path: string }) => file.path)
-    expect(paths.sort()).toEqual(['.Rprofile', 'empty.R'])
+    const main = launchConfig().study.files.find((file: { path: string }) => file.path === 'Main.R')
+    expect(main).toEqual({
+        path: 'Main.R',
+        mtime: 1_800_000_000,
+        size: 8,
+        url: `https://s3/${studyId}/Main.R?expires=300`,
+    })
 })
 
 // Lambda logs the run hook payload; a code environment's variables and a synced .Renviron can hold credentials.
@@ -117,6 +126,29 @@ it('keeps the environment and the files out of the run hook payload, in the laun
     const payload = microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!
     expect(JSON.parse(payload)).toEqual({ c: 'https://s3/config' })
     expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2' })
+})
+
+it('tells the MicroVM where to push and pull the study files, and with which token', async () => {
+    await ensureMicrovm(studyId)
+
+    expect(launchConfig().sync).toEqual({
+        url: expect.stringMatching(/\/api\/microvm\/files$/),
+        token: expect.any(String),
+        identity: { studyId },
+    })
+})
+
+// The example si-hooks is tested against (see src/app/api/microvm/files/contract.test.ts): every field the app writes
+// must be one si-hooks knows, and each file carries every field it reads.
+it('writes a launch config with the fields of the si-hooks contract example', async () => {
+    await ensureMicrovm(studyId)
+
+    const config = launchConfig()
+    const exampleFileKeys = Object.keys(launchConfigExample.study.files[0]).sort()
+    expect(Object.keys(launchConfigExample)).toEqual(expect.arrayContaining(Object.keys(config)))
+    expect(Object.keys(config.study.files[0]).sort()).toEqual(exampleFileKeys)
+    expect(Object.keys(pullResponseExample.files[0]).sort()).toEqual(exampleFileKeys)
+    expect(Object.keys(config.sync).sort()).toEqual(Object.keys(launchConfigExample.sync).sort())
 })
 
 describe('when two requests race to launch the IDE', () => {

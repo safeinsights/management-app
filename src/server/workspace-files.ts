@@ -8,6 +8,7 @@ import {
     PutObjectCommand,
     type _Object,
 } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { mapLimited } from '@/lib/map-limited'
 import { getS3Client, s3BucketName } from '@/server/aws'
 import { getMicrovmConfig } from '@/server/microvm/config'
@@ -22,6 +23,8 @@ export interface StudyFileStore {
     write(studyId: string, name: string, data: Buffer | string, mtime?: Date): Promise<void>
     /** Idempotent: removing a missing file is not an error. */
     remove(studyId: string, name: string): Promise<void>
+    /** A GET url that needs no credentials until it expires. */
+    presign(studyId: string, name: string, expiresInSeconds: number): Promise<string>
 }
 
 export const studyFilesPrefix = (studyId: string) => `studies/${studyId}/files/`
@@ -82,6 +85,14 @@ const s3Store = (bucket: string): StudyFileStore => ({
     async remove(studyId, name) {
         await getS3Client().send(new DeleteObjectCommand({ Bucket: bucket, Key: studyFilesPrefix(studyId) + name }))
     },
+
+    presign(studyId, name, expiresIn) {
+        return getSignedUrl(
+            getS3Client(),
+            new GetObjectCommand({ Bucket: bucket, Key: studyFilesPrefix(studyId) + name }),
+            { expiresIn },
+        )
+    },
 })
 
 // Locally and in CI there is no MicroVM stack, so the app's own bucket stands in for the workspaces bucket.
@@ -91,6 +102,23 @@ const s3Store = (bucket: string): StudyFileStore => ({
 export async function studyFileStore(): Promise<StudyFileStore> {
     const microvm = await getMicrovmConfig()
     return s3Store(microvm?.workspacesBucket ?? s3BucketName())
+}
+
+type SizedFile = Pick<StudyFile, 'name' | 'size'>
+
+/**
+ * Whether replacing or adding `writes` and then removing `deleted` takes the study's stored bytes over
+ * `limit`. A change that does not grow the total always fits: starter code can already be over the
+ * limit, and such a study must still be able to shrink and to sync.
+ */
+export function exceedsStudyTotal(current: SizedFile[], writes: SizedFile[], deleted: string[], limit: number) {
+    const total = (files: Map<string, number>) => [...files.values()].reduce((sum, size) => sum + size, 0)
+    const sizes = new Map(current.map((file) => [file.name, file.size]))
+    const before = total(sizes)
+    for (const file of writes) sizes.set(file.name, file.size)
+    for (const name of deleted) sizes.delete(name)
+    const after = total(sizes)
+    return after > limit && after > before
 }
 
 /** The files the researcher sees in the workspace: no dotfiles, nothing empty. */

@@ -137,7 +137,11 @@ export function hasAcceptedExtension(fileName: string) {
 const MAX_UPLOAD_FILE_MB = 3
 export const MAX_UPLOAD_FILE_BYTES = MAX_UPLOAD_FILE_MB * 1024 * 1024
 export const MAX_UPLOAD_FILE_TEXT = `Maximum file size is ${MAX_UPLOAD_FILE_MB} MB.`
-export const MAX_UPLOAD_FILE_HINT = `File size: ${MAX_UPLOAD_FILE_MB} MB max.`
+// The count stays open, but the total is capped: every IDE launch downloads all of the study's files.
+const MAX_STUDY_FILES_MB = 10
+export const MAX_STUDY_FILES_BYTES = MAX_STUDY_FILES_MB * 1024 * 1024
+export const MAX_STUDY_FILES_TEXT = `All study files together can be at most ${MAX_STUDY_FILES_MB} MB.`
+export const MAX_UPLOAD_FILE_HINT = `File size: ${MAX_UPLOAD_FILE_MB} MB max, ${MAX_STUDY_FILES_MB} MB total.`
 
 export const minimalOrgInfoSchema = z.object({
     orgSlug: z.string(),

@@ -6,12 +6,16 @@ import {
     DeleteObjectCommand,
     GetObjectCommand,
     type GetObjectCommandOutput,
+    HeadObjectCommand,
+    ListObjectsV2Command,
+    NoSuchKey,
     PutObjectCommand,
     S3Client,
 } from '@aws-sdk/client-s3'
 import { GetMicrovmCommand, LambdaMicrovmsClient } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { applyMicrovmFileSync, getMicrovmLaunchStatus } from './workspaces'
+import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
+import { applyMicrovmFileSync, getMicrovmLaunchStatus, hasUnpushedMicrovmEdits, readSyncHeartbeat } from './workspaces'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
@@ -49,16 +53,27 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest('hex
 const recordBody = (record: object) =>
     ({ transformToString: async () => JSON.stringify(record) }) as unknown as GetObjectCommandOutput['Body']
 
+// The study's stored files, by name and size.
+const storeFiles = (files: Record<string, number>) => {
+    s3.on(ListObjectsV2Command).resolves({
+        Contents: Object.entries(files).map(([name, Size]) => ({ Key: `studies/${studyId}/files/${name}`, Size })),
+    })
+}
+
 beforeEach(() => {
+    vi.stubEnv('MICROVM_CONFIG_PARAMETER', '/safeinsights/microvm-ide-test')
     ssm.reset()
     s3.reset()
     microvms.reset()
     secrets.reset()
     secrets.on(GetSecretValueCommand, { SecretId: config.launchTokenSecret }).resolves({ SecretString: launchKey })
     ssm.on(GetParameterCommand).resolves({ Parameter: { Value: JSON.stringify(config) } })
+    s3.on(GetObjectCommand).rejects(new NoSuchKey({ message: 'none', $metadata: {} }))
     s3.on(GetObjectCommand, { Key: `studies/${studyId}/microvm.json` }).resolves({
         Body: recordBody({ microvmId, syncTokenHash: sha256(syncToken) }),
     })
+    s3.on(HeadObjectCommand).resolves({ Metadata: {} })
+    storeFiles({})
 })
 
 describe('applyMicrovmFileSync', () => {
@@ -67,17 +82,24 @@ describe('applyMicrovmFileSync', () => {
         files: [{ path: 'main.R', content: Buffer.from('print(1)\n').toString('base64'), mtime: 1_800_000_000 }],
         deleted: ['old.R'],
     }
+    const filePuts = () =>
+        s3.commandCalls(PutObjectCommand).filter((call) => call.args[0].input.Key!.includes('/files/'))
+    const heartbeatPuts = () =>
+        s3
+            .commandCalls(PutObjectCommand)
+            .filter((call) => call.args[0].input.Key === `studies/${studyId}/sync-heartbeat.json`)
+    const base64OfSize = (bytes: number) => Buffer.alloc(bytes).toString('base64')
 
     it('refuses a token other than the one the MicroVM was launched with', async () => {
-        expect(await applyMicrovmFileSync(sync, 'someone-else')).toBe(false)
+        expect(await applyMicrovmFileSync(sync, 'someone-else')).toEqual({ applied: false, reason: 'unauthorized' })
         expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
         expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0)
     })
 
     it('writes changed files with their mtime and removes deleted ones', async () => {
-        expect(await applyMicrovmFileSync(sync, syncToken)).toBe(true)
+        expect(await applyMicrovmFileSync(sync, syncToken)).toEqual({ applied: true })
 
-        const [put] = s3.commandCalls(PutObjectCommand)
+        const [put] = filePuts()
         expect(put.args[0].input).toMatchObject({
             Bucket: 'workspaces',
             Key: `studies/${studyId}/files/main.R`,
@@ -93,6 +115,93 @@ describe('applyMicrovmFileSync', () => {
         )
         expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
         expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0)
+    })
+
+    it('writes nothing when one file is over the per-file limit', async () => {
+        const big = { path: 'big.csv', content: base64OfSize(MAX_UPLOAD_FILE_BYTES + 1), mtime: 1 }
+
+        const result = await applyMicrovmFileSync({ ...sync, files: [...sync.files, big] }, syncToken)
+
+        expect(result).toMatchObject({ applied: false, reason: 'too-large' })
+        expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+        expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0)
+    })
+
+    describe('against the study total', () => {
+        // 1000 bytes free.
+        beforeEach(() => {
+            storeFiles({ 'data.csv': MAX_STUDY_FILES_BYTES - 1600, 'old.R': 600 })
+        })
+
+        it('writes nothing when the batch would take the study over the limit', async () => {
+            const grow = { path: 'more.R', content: base64OfSize(1001), mtime: 1 }
+
+            const result = await applyMicrovmFileSync({ studyId, files: [grow], deleted: [], scannedAt: 5 }, syncToken)
+
+            expect(result).toEqual({ applied: false, reason: 'too-large', error: MAX_STUDY_FILES_TEXT })
+            expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+        })
+
+        it('counts a replaced file and a deleted one only once', async () => {
+            // 1000 free + 600 from old.R going, so 1600 new bytes fit exactly.
+            const grow = { path: 'more.R', content: base64OfSize(1600), mtime: 1 }
+
+            const result = await applyMicrovmFileSync({ studyId, files: [grow], deleted: ['old.R'] }, syncToken)
+
+            expect(result).toEqual({ applied: true })
+            expect(filePuts()).toHaveLength(1)
+        })
+
+        // Starter code can put a study over the limit; its IDE must still sync and shrink it.
+        it('accepts a push that does not grow a study already over the limit', async () => {
+            storeFiles({ 'starter.csv': MAX_STUDY_FILES_BYTES + 5000, 'old.R': 600 })
+            const shrink = { path: 'old.R', content: base64OfSize(100), mtime: 1 }
+
+            const result = await applyMicrovmFileSync(
+                { studyId, files: [shrink], deleted: [], scannedAt: 5 },
+                syncToken,
+            )
+
+            expect(result).toEqual({ applied: true })
+            expect(heartbeatPuts()).toHaveLength(1)
+        })
+    })
+
+    it('records the scan time of every applied push, an empty one included', async () => {
+        await applyMicrovmFileSync({ studyId, files: [], deleted: [], scannedAt: 1_800_000_000_123 }, syncToken)
+
+        expect(JSON.parse(heartbeatPuts()[0].args[0].input.Body as string)).toEqual({ scannedAt: 1_800_000_000_123 })
+    })
+
+    // Pushes can land out of order; a late one must not make Submit think the IDE is behind.
+    it('never moves the recorded scan time back', async () => {
+        s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-heartbeat.json` }).resolves({
+            Body: recordBody({ scannedAt: 2_000 }),
+        })
+
+        await applyMicrovmFileSync({ studyId, files: [], deleted: [], scannedAt: 1_000 }, syncToken)
+
+        expect(heartbeatPuts()).toHaveLength(0)
+        expect(await readSyncHeartbeat(studyId)).toBe(2_000)
+    })
+})
+
+describe('hasUnpushedMicrovmEdits', () => {
+    it.each([
+        ['RUNNING', true],
+        ['PENDING', true],
+        ['SUSPENDED', false],
+        ['TERMINATED', false],
+    ] as const)('is %s → %s', async (state, expected) => {
+        microvms.on(GetMicrovmCommand).resolves({ state })
+        expect(await hasUnpushedMicrovmEdits(studyId)).toBe(expected)
+    })
+
+    it('is false for a study whose IDE was never launched', async () => {
+        s3.on(GetObjectCommand, { Key: `studies/${studyId}/microvm.json` }).rejects(
+            new NoSuchKey({ message: 'none', $metadata: {} }),
+        )
+        expect(await hasUnpushedMicrovmEdits(studyId)).toBe(false)
     })
 })
 

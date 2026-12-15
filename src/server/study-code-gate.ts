@@ -20,6 +20,11 @@ export const studyCodeStateFor = async (db: DBExecutor, studyId: string): Promis
     return raw ? projectStudyState(raw) : null
 }
 
+/** Held until db's transaction ends. Every writer of a study's code files takes it, the IDE sync too. */
+export const lockStudyRow = async (db: DBExecutor, studyId: string) => {
+    await db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().execute()
+}
+
 const guard =
     (allows: (s: StudyState) => boolean, failure: Record<string, string> = CODE_LOCKED) =>
     <Ctx extends { db: DBExecutor }>(getStudyId: (ctx: Ctx) => string) =>
@@ -29,7 +34,7 @@ const guard =
         // transaction: the second submit waits, then reads the state the first one committed and
         // stops here, before it touches the first one's files in S3.
         const studyId = getStudyId(ctx)
-        await ctx.db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().execute()
+        await lockStudyRow(ctx.db, studyId)
         const state = await studyCodeStateFor(ctx.db, studyId)
         if (!state) throw new ActionFailure({ study: 'was not found' })
         if (!allows(state)) throw new ActionFailure(failure)

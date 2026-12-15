@@ -3,13 +3,15 @@
 import type { DBExecutor } from '@/database'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { studyFileStore } from '@/server/workspace-files'
+import { exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
 import { requireChangeableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_FILE_TEXT,
 } from '@/lib/types'
@@ -38,10 +40,16 @@ export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction',
     .requireAbilityTo('load', 'IDE')
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, file }, session }) => {
-        await ensureRoundJobForUpload(db, studyId)
-
         const fileName = sanitizeFileName(file.name)
-        await (await studyFileStore()).write(studyId, fileName, Buffer.from(await file.arrayBuffer()))
+        const store = await studyFileStore()
+        // The gate above holds the study row, so an IDE sync cannot change the total until this commits.
+        const write = { name: fileName, size: file.size }
+        if (exceedsStudyTotal(await store.list(studyId), [write], [], MAX_STUDY_FILES_BYTES)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILES_TEXT} Delete files to make room.`)
+        }
+
+        await ensureRoundJobForUpload(db, studyId)
+        await store.write(studyId, fileName, Buffer.from(await file.arrayBuffer()))
 
         // OTTER-693: feeds the Last activity column. Written after the file lands, so a failed
         // write cannot leave activity claiming an upload that never happened.

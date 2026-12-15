@@ -14,6 +14,7 @@ import { onStudyCodeSubmitted, onStudyProposalSubmitted, onStudyReviewRequested 
 import { revalidatePath } from 'next/cache'
 import { resubmissionNoteToLexicalJson, resubmissionNoteParam } from '@/schema/resubmission-note'
 import { requireStudyAgreement } from '@/server/study-agreement'
+import { waitForIdePush } from '@/server/microvm/await-ide-push'
 import { requireOpenedCodeRound, requireResubmittableCode, requireUnsubmittedCodeRound } from '@/server/study-code-gate'
 import {
     attachCodeToRoundJob,
@@ -53,6 +54,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     .middleware(withStudySubject)
     .requireAbilityTo('create', 'StudyJob')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
+    .middleware(waitForIdePush(({ params }) => params.studyId))
     // The confirmation modal promises no changes after submitting, so the round's one submission is
     // enforced here rather than left to markCodeSubmitted, which swallowed a second one (OTTER-693).
     // A resubmission goes through resubmitStudyCodeAction, which requires a resubmission note.
@@ -157,6 +159,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     .middleware(withStudySubject)
     .requireAbilityTo('create', 'StudyJob')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
+    .middleware(waitForIdePush(({ params }) => params.studyId))
     // Also locks the study row, so a co-author's concurrent resubmit of the same round stops here
     // instead of replacing the first one's files in S3.
     .middleware(requireResubmittableCode(({ params }) => params.studyId))

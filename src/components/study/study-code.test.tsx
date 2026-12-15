@@ -1067,7 +1067,7 @@ describe('StudyCode component', () => {
                 /Download the template file from the table above\. Add your code, then edit and test it in the SafeInsights IDE against example data\./,
             )
             expect(section).toHaveTextContent(
-                '(Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
+                '(Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max, 10 MB total.)',
             )
             expect(within(section).getByRole('button', { name: 'Upload your existing files' })).toBeInTheDocument()
         })
