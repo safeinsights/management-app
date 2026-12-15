@@ -279,6 +279,10 @@ If there are Playwright failures on GitHub Actions, the trace file is stored und
 - To scan a new page, add a test that waits for the page's loaded content and then calls `expectNoA11yViolations(page, label)` from `tests/a11y.helpers.ts`. Any other spec can call it too.
 - Automated scanning finds only part of the WCAG issues. Keyboard use, focus order and screen-reader checks remain manual.
 
+`pnpm test:e2e:up` brings up the test database and local S3, migrates, and runs the whole suite; the app
+is built and served by Playwright itself. The suite runs at `retries: 0` with full parallelism. See
+`docs/e2e-architecture.md`.
+
 ### trivy vulnerability scanner
 
 To run trivy locally, you'll need to install it. For mac that would be e.g. `brew install trivy`
