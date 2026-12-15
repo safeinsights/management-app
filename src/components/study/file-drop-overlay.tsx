@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type ReactNode, type DragEvent, type RefObject } from 'react'
+import { useRef, useState, type ReactNode, type DragEvent, type MouseEvent, type RefObject } from 'react'
 import { Anchor, Box, Overlay, Paper, Stack, Text, ThemeIcon } from '@mantine/core'
 import { Dropzone, type FileWithPath } from '@mantine/dropzone'
 import { FileArrowUpIcon } from '@phosphor-icons/react/dist/ssr'
@@ -47,6 +47,12 @@ function HelperText({ isVisible, openRef }: { isVisible: boolean; openRef: RefOb
             .
         </Text>
     )
+}
+
+// The browser fires no change event for a file the input already holds, so choosing the same file
+// again after closing "Replace existing file?" did nothing (OTTER-1104).
+function clearPreviousSelection(event: MouseEvent<HTMLInputElement>) {
+    event.currentTarget.value = ''
 }
 
 interface FileDropOverlayProps {
@@ -113,7 +119,7 @@ export function FileDropOverlay({
             <Dropzone
                 data-testid="file-drop-zone"
                 openRef={openRef}
-                inputProps={{ 'aria-label': 'Upload code files' }}
+                inputProps={{ 'aria-label': 'Upload code files', onClick: clearPreviousSelection }}
                 onDrop={handleDrop}
                 accept={ACCEPTED_FILE_TYPES}
                 activateOnClick={false}
