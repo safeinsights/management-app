@@ -4,6 +4,7 @@ import { FC, useEffect, useRef } from 'react'
 import { Button, Divider, Group, Paper, Stack, Table, Text } from '@mantine/core'
 import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/ssr'
 import { OutputsFileRow, type OutputFileRowData } from './outputs-file-row'
+import { isScrollPositionHeld } from '@/lib/scroll-hold'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 // With one file the row's own download icon already does the job.
@@ -42,11 +43,12 @@ const DownloadAllButton: FC<DownloadAllButtonProps> = ({ isVisible, isPreparing,
 }
 
 // Where a key form gives way to this table, focus would otherwise drop to the top of the page. The
-// title rather than the table: it says what arrived, with one file or many.
+// title rather than the table: it says what arrived, with one file or many. While an open history
+// row is held in place, focus must not scroll it away.
 function useFocusTitle(enabled: boolean) {
     const titleRef = useRef<HTMLParagraphElement>(null)
     useEffect(() => {
-        if (enabled) titleRef.current?.focus()
+        if (enabled) titleRef.current?.focus({ preventScroll: isScrollPositionHeld() })
     }, [enabled])
     return titleRef
 }
