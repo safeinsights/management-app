@@ -83,6 +83,9 @@ const s3Store = (bucket: string): StudyFileStore => ({
 })
 
 // Locally and in CI there is no MicroVM stack, so the app's own bucket stands in for the workspaces bucket.
+// No fallback reads the Coder EFS folders: before this release serves an environment, the one-time
+// migration in safeinsights/iac (management-app/coder-efs-migration, run per DEPLOYMENT.md "Moving
+// study files off Coder") copies each study's files into this bucket at these keys, with their mtimes.
 export async function studyFileStore(): Promise<StudyFileStore> {
     const microvm = await getMicrovmConfig()
     return s3Store(microvm?.workspacesBucket ?? s3BucketName())
