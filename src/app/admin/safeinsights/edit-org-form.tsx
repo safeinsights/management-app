@@ -1,7 +1,7 @@
 'use client'
 
 import { useForm, zodResolver, type FC, useMutation } from '@/common'
-import { Button, Textarea, TextInput, Select } from '@mantine/core'
+import { Button, Switch, Textarea, TextInput, Select } from '@mantine/core'
 import { updateOrgAction, insertOrgAction, fetchAdminOrgsWithStatsAction } from '@/server/actions/org.actions'
 import { orgSchema, type ValidatedOrg } from '@/schema/org'
 import { type ActionSuccessType } from '@/lib/types'
@@ -11,6 +11,7 @@ import { queryKeys } from '@/lib/query-keys'
 
 type Org = ActionSuccessType<typeof fetchAdminOrgsWithStatsAction>[number]
 type NewOrg = Omit<Org, 'id'>
+type StoredSettings = { publicKey?: string; fusionEnabled?: boolean }
 
 const getInitialValues = (orgData?: Org | NewOrg): ValidatedOrg => {
     if (!orgData) {
@@ -24,20 +25,28 @@ const getInitialValues = (orgData?: Org | NewOrg): ValidatedOrg => {
         } as ValidatedOrg
     }
 
+    const settings = orgData.settings as StoredSettings | null
+    const fusionEnabled = settings?.fusionEnabled === true
+
     if (orgData.type === 'enclave') {
-        const settings = orgData.settings as { publicKey?: string } | null
         return {
             ...orgData,
             type: 'enclave',
-            settings: { publicKey: settings?.publicKey || '' },
+            settings: { publicKey: settings?.publicKey || '', fusionEnabled },
         } as ValidatedOrg
     } else {
         return {
             ...orgData,
             type: 'lab',
-            settings: {},
+            settings: { fusionEnabled },
         } as ValidatedOrg
     }
+}
+
+// The fusion flag applies to both org types, so it survives a type change.
+const settingsForType = (type: ValidatedOrg['type'], current: ValidatedOrg['settings']): ValidatedOrg['settings'] => {
+    const fusionEnabled = current.fusionEnabled === true
+    return type === 'enclave' ? { publicKey: '', fusionEnabled } : { fusionEnabled }
 }
 
 const useUpsertOrg = (org: Org | NewOrg | undefined, onCompleteAction?: () => void) => {
@@ -112,12 +121,9 @@ export const EditOrgForm: FC<{
                 ]}
                 {...form.getInputProps('type')}
                 onChange={(value) => {
-                    form.setFieldValue('type', value as 'enclave' | 'lab')
-                    if (value === 'enclave') {
-                        form.setFieldValue('settings', { publicKey: '' })
-                    } else {
-                        form.setFieldValue('settings', {})
-                    }
+                    const type = value as ValidatedOrg['type']
+                    form.setFieldValue('type', type)
+                    form.setFieldValue('settings', settingsForType(type, form.values.settings))
                 }}
                 required
             />
@@ -134,6 +140,15 @@ export const EditOrgForm: FC<{
                     required
                 />
             )}
+
+            <Switch
+                mt="md"
+                label="Fusion enabled"
+                description="Lets this organization take part in fusion studies"
+                name="settings.fusionEnabled"
+                key={form.key('settings.fusionEnabled')}
+                {...form.getInputProps('settings.fusionEnabled', { type: 'checkbox' })}
+            />
 
             <Button type="submit" fullWidth mt="md" loading={isPending}>
                 Submit

@@ -21,9 +21,10 @@ export const orgDescriptionField = z.string().refine((val) => countCharacters(va
 
 const enclaveSettingsSchema = z.object({
     publicKey: z.string().min(1, { error: 'PubKey cannot be blank' }),
+    fusionEnabled: z.boolean().optional(),
 })
 
-const labSettingsSchema = z.object({}).strict()
+const labSettingsSchema = z.object({ fusionEnabled: z.boolean().optional() }).strict()
 
 const baseOrgSchema = z.object({
     slug: z.string().regex(/^[a-z0-9-]+$/, { error: 'Invalid slug: must be all lowercase alphanumeric or dashes' }),
