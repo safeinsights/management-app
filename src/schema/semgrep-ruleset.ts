@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { rulesetDraftFilesSchema } from '@/lib/semgrep-rulesets/schemas'
-import { scratchFileSchema } from '@/lib/semgrep-rulesets/test-run'
+import { scratchFilesSchema } from '@/lib/semgrep-rulesets/test-run'
 import { RULESET_TESTS_DIR, rulesetVersionSchema } from '../../services/semgrep-runner/protocol'
 
 // Below the manifest's 2000, to leave room for the "Promoted from <env> <version>: " prefix.
@@ -25,15 +25,11 @@ export const semgrepRulesetVersionSchema = z.object({ version: rulesetVersionSch
 export const semgrepRulesetRequestSchema = z.object({ requestId: z.uuid() })
 
 export const runSemgrepRulesTestSchema = z
-    .object({ files: rulesetDraftFilesSchema, scratchFiles: z.array(scratchFileSchema).max(20) })
+    .object({ files: rulesetDraftFilesSchema, scratchFiles: scratchFilesSchema })
     .refine(
         ({ files, scratchFiles }) =>
             scratchFiles.length > 0 || files.some((file) => file.path.startsWith(`${RULESET_TESTS_DIR}/`)),
         'nothing to scan: add a test file or a fixture',
-    )
-    .refine(
-        ({ scratchFiles }) => new Set(scratchFiles.map((file) => file.name)).size === scratchFiles.length,
-        'duplicate test file names',
     )
 
 export const semgrepRulesetQueryKeys = {

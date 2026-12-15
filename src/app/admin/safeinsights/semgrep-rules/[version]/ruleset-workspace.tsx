@@ -7,6 +7,7 @@ import { PlayIcon } from '@phosphor-icons/react/dist/ssr'
 import { CodeEditor } from './code-editor'
 import { FileList } from './file-list'
 import { FixtureResults } from './fixture-results'
+import { RuleCompanion } from './rule-companion'
 import { RunSummary } from './run-summary'
 import { SaveVersionForm } from './save-version-form'
 import { ScratchFiles } from './scratch-files'
@@ -57,7 +58,7 @@ export const RulesetWorkspace: FC<{ initialFiles: RulesetDraftFile[]; canRunTest
     return (
         <Stack gap="lg">
             <Grid>
-                <Grid.Col span={{ base: 12, md: 3 }}>
+                <Grid.Col span={{ base: 12, md: 3, xl: 2 }}>
                     <FileList
                         files={ruleset.files}
                         selectedPath={ruleset.selected?.path ?? null}
@@ -66,7 +67,7 @@ export const RulesetWorkspace: FC<{ initialFiles: RulesetDraftFile[]; canRunTest
                         onRemove={ruleset.removeFile}
                     />
                 </Grid.Col>
-                <Grid.Col span={{ base: 12, md: 9 }}>
+                <Grid.Col span={{ base: 12, md: 9, xl: 6 }}>
                     <Paper withBorder>
                         <SelectedFileEditor
                             file={ruleset.selected}
@@ -74,6 +75,13 @@ export const RulesetWorkspace: FC<{ initialFiles: RulesetDraftFile[]; canRunTest
                             onChange={ruleset.updateSelected}
                         />
                     </Paper>
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, xl: 4 }}>
+                    <RuleCompanion
+                        files={ruleset.files}
+                        scratchFiles={scratch.scratchFiles}
+                        onAccept={ruleset.putFile}
+                    />
                 </Grid.Col>
             </Grid>
             <SaveVersionForm files={ruleset.files} isDirty={ruleset.isDirty} />
