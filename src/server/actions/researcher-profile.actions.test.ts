@@ -15,6 +15,7 @@ import { clerkClient } from '@clerk/nextjs/server'
 import { lexicalJson } from '@/lib/lexical'
 import { PROFILE_REQUIRED_ERRORS, type ProfileValues } from '@/schema/researcher-profile'
 import {
+    getProfessionalProfileAction,
     saveResearcherProfileAction,
     updatePersonalInfoAction,
     updateEducationAction,
@@ -350,6 +351,70 @@ describe('researcher-profile.actions', () => {
             expect(await savedProfileFor(user.id)).toBeUndefined()
             expect(await emailFor(user.id)).toBe(user.email)
             expect(await profileAuditRowsFor(user.id)).toEqual([])
+        })
+    })
+
+    describe('getProfessionalProfileAction', () => {
+        it('returns no profile, and creates none, before the first save', async () => {
+            const { user } = await mockSessionWithTestData()
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({
+                user: { id: user.id },
+                primaryEmail: user.email,
+                profile: null,
+                affiliations: [],
+                researchWork: [],
+            })
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+        })
+
+        it('returns the saved profile and only the verified addresses', async () => {
+            const { user } = await mockSessionWithTestData()
+            await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'pending@example.org', verified: false },
+            ])
+            await saveResearcherProfileAction(validProfile)
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({
+                verifiedEmails: [user.email],
+                profile: {
+                    educationDegree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
+                    professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+                    additionalDetails: JSON.parse(validProfile.additionalDetails),
+                    savedAt: expect.any(Date),
+                },
+                affiliations: [{ affiliation: 'Rice University' }, { affiliation: 'OpenStax' }],
+                researchWork: [{ description: 'A study of highlighting', url: 'https://example.org/highlighting' }],
+            })
+        })
+
+        it('returns a carried-over profile as not yet saved', async () => {
+            const { user } = await mockSessionWithTestData()
+            await insertTestResearcherProfile({
+                userId: user.id,
+                education: { institution: 'MIT', degree: 'Other', fieldOfStudy: 'CS' },
+            })
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({ profile: { educationInstitution: 'MIT', savedAt: null } })
+        })
+
+        it('returns the Clerk primary address when user.email has not caught up', async () => {
+            const { user } = await mockSessionWithTestData()
+            await mockClerkEmails(
+                [{ emailAddress: user.email! }, { emailAddress: 'second@example.org' }],
+                'second@example.org',
+            )
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({ primaryEmail: 'second@example.org' })
         })
     })
 

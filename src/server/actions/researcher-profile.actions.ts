@@ -17,6 +17,34 @@ import { throwNotFound } from '@/lib/errors'
 import { hasLexicalContent } from '@/lib/lexical'
 import logger from '@/lib/logger'
 
+const PROFILE_COLUMNS = [
+    'userId',
+    'educationInstitution',
+    'educationDegree',
+    'educationFieldOfStudy',
+    'educationIsCurrentlyPursuing',
+    'educationExpectedCompletionYear',
+    'professionalBackgroundUrl',
+    'additionalDetails',
+    'savedAt',
+] as const
+
+const affiliationsFor = (db: DBExecutor, userId: string) =>
+    db
+        .selectFrom('researcherPosition')
+        .select(['id', 'affiliation', 'position', 'profileUrl', 'sortOrder'])
+        .where('userId', '=', userId)
+        .orderBy('sortOrder', 'asc')
+        .execute()
+
+const researchWorkFor = (db: DBExecutor, userId: string) =>
+    db
+        .selectFrom('researcherResearchWork')
+        .select(['id', 'description', 'url', 'sortOrder'])
+        .where('userId', '=', userId)
+        .orderBy('sortOrder', 'asc')
+        .execute()
+
 const sameEmail = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 // Returns the address to make primary and which records still need it, or null when none is verified.
@@ -86,6 +114,36 @@ export const getResearcherProfileAction = new Action('getResearcherProfileAction
             user,
             profile,
             positions,
+        }
+    })
+
+export const getProfessionalProfileAction = new Action('getProfessionalProfileAction')
+    .middleware(async ({ session }) => ({ id: session?.user.id }))
+    .requireAbilityTo('update', 'User')
+    .handler(async ({ session, db }) => {
+        const userId = session.user.id
+
+        const { clerkId, ...user } = await db
+            .selectFrom('user')
+            .select(['id', 'firstName', 'lastName', 'clerkId'])
+            .where('id', '=', userId)
+            .executeTakeFirstOrThrow()
+
+        const profile = await db
+            .selectFrom('researcherProfile')
+            .select(PROFILE_COLUMNS)
+            .where('userId', '=', userId)
+            .executeTakeFirst()
+
+        const { verified, primaryEmailAddressId } = await getClerkEmails(clerkId)
+
+        return {
+            user,
+            verifiedEmails: verified.map(({ emailAddress }) => emailAddress),
+            primaryEmail: verified.find(({ id }) => id === primaryEmailAddressId)?.emailAddress ?? null,
+            profile: profile ?? null,
+            affiliations: await affiliationsFor(db, userId),
+            researchWork: await researchWorkFor(db, userId),
         }
     })
 
