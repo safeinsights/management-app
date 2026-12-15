@@ -47,6 +47,14 @@ const indexOnlyZone = (folder) => ({
 const awsIndexZone = indexOnlyZone('aws')
 const queriesIndexZone = indexOnlyZone('db/queries')
 
+// tests/flows holds the page flows both e2e tiers share, so nothing in it may reach the database, the
+// server, or the helpers only the local tier has (the DB seeds and the fake-auth session helpers).
+const flowsZone = {
+    target: './tests/flows',
+    from: ['./src/server', './src/database', './src/database.ts', './tests/e2e.seed.ts', './tests/e2e.helpers.ts'],
+    message: 'tests/flows must stay tier-agnostic: drive the page only, and seed from the spec.',
+}
+
 const noProcessEnv = {
     selector: "MemberExpression[object.name='process'][property.name='env']",
     message: 'Read config through `env` from @/server/config, not process.env.',
@@ -182,7 +190,10 @@ const eslintConfig = [
     {
         files: ['**/*.{ts,tsx,mjs}'],
         rules: {
-            'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone] }],
+            'import/no-restricted-paths': [
+                'error',
+                { zones: [serverBoundaryZone, awsIndexZone, queriesIndexZone, flowsZone] },
+            ],
         },
     },
     {
@@ -220,6 +231,31 @@ const eslintConfig = [
             ],
             semi: ['error', 'never'],
             'import/no-duplicates': 'error',
+        },
+    },
+    // After the block above, whose no-restricted-imports would otherwise replace this one.
+    // A flow takes its inputs as arguments: the deployed tier runs the same file against a real
+    // environment, where there is no shell and the environment is resolved by its own config.
+    {
+        files: ['tests/flows/**/*.ts'],
+        rules: {
+            'no-restricted-imports': [
+                'error',
+                {
+                    paths: [
+                        ...restrictedImportPaths,
+                        { name: 'child_process', message: 'Flows drive the page; call services from tests/api.' },
+                        { name: 'node:child_process', message: 'Flows drive the page; call services from tests/api.' },
+                    ],
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: "MemberExpression[object.name='process'][property.name='env']",
+                    message: 'Flows take their inputs as arguments; read the environment in the spec or the config.',
+                },
+            ],
         },
     },
     // One way to get a database handle: currentDb() or a required executor. Only the two files
