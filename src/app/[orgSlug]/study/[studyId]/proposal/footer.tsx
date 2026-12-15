@@ -2,6 +2,7 @@
 
 import { FC } from 'react'
 import { useProposal } from '@/contexts/proposal'
+import { useIsAwaitingSavedValues } from '@/hooks/use-yjs-form-map'
 import { ProposalFooter } from './proposal-footer'
 import { invalidProposalFieldIds } from './use-proposal-submit-attempt'
 import { submitModalCopy } from './copy'
@@ -24,7 +25,8 @@ export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
     studyTitle,
     orgName,
 }) => {
-    const { studyId, form, submitProposal, isSubmitting } = useProposal()
+    const { studyId, form, yjsForm, submitProposal, isSubmitting } = useProposal()
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
     const validate = () => invalidProposalFieldIds(form)
     if (!isVisible) return null
 
@@ -40,6 +42,7 @@ export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
             modalCopy={submitModalCopy(orgName)}
             onSubmit={submitProposal}
             isSubmitting={isSubmitting}
+            isAwaitingSavedValues={isAwaitingSavedValues}
             validate={validate}
             hasPreviousStep
         />
