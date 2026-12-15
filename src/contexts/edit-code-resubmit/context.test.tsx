@@ -25,6 +25,7 @@ import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { queryKeys } from '@/lib/query-keys'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from './context'
 import { saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
+import { CODE_SUBMIT_FAILURE_TITLE, CODE_SUBMIT_SUCCESS_TITLE } from '@/contexts/proposal/hooks/submission-toasts'
 
 // Real by default. A save that rejects after the provider unmounts is a transport failure no real
 // action produces, so that test fails the call itself.
@@ -50,7 +51,7 @@ const setupSubmittedCode = async ({ changesRequested = false } = {}) => {
 const workspaceRoots: string[] = []
 
 function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) {
-    const { noteForm, saveDraft, resubmit } = useEditCodeResubmit()
+    const { noteForm, saveDraft, resubmit, isSubmitting } = useEditCodeResubmit()
 
     return (
         <>
@@ -65,6 +66,7 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
             <button type="button" onClick={async () => onSaveResult(await saveDraft())}>
                 Save
             </button>
+            <span>{isSubmitting ? 'Submitting' : 'Idle'}</span>
         </>
     )
 }
@@ -159,6 +161,39 @@ describe('EditCodeResubmitProvider', () => {
             submittedBy: { name: expect.stringMatching(/.+/) },
             originTabId: expect.any(String),
         })
+    })
+
+    it('a double Resubmit sends the code once and stays locked until the page leaves', async () => {
+        stubJobQueue()
+        const { study } = await setupSubmittedCode({ changesRequested: true })
+        const events = captureStudyEvents()
+        const root = await createWorkspaceDir('resubmit-double')
+        workspaceRoots.push(root)
+        await writeWorkspaceFiles(root, study.id, { 'main.r': 'print("fixed")' })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={study.id} orgName="Test Org" initialNote="fixed the loop">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+        // No render between the two clicks, as with a double-click.
+        const resubmitButton = screen.getByRole('button', { name: 'Resubmit' })
+        fireEvent.click(resubmitButton)
+        fireEvent.click(resubmitButton)
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({ title: CODE_SUBMIT_SUCCESS_TITLE }),
+            ),
+        )
+        await waitForPendingMutations()
+
+        // The simulated scan publishes job-status events of its own.
+        expect(events.events.filter((event) => event.change === 'code-submitted')).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: CODE_SUBMIT_FAILURE_TITLE }),
+        )
+        expect(screen.getByText('Submitting')).toBeInTheDocument()
     })
 
     it('marks the cached previews of the resubmitted round stale, since the round keeps its job id', async () => {

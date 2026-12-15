@@ -238,8 +238,10 @@ function NonEditableBody({ isVisible, nav }: NonEditableBodyProps) {
     )
 }
 
-export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
-    const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
+type ContentProps = Omit<Props, 'latestJobStatus'> & { initiallyEditable: boolean }
+
+// Lives inside <StudyKickOutProvider> so a refused submit can ask whether a peer decided first.
+function CodeReviewContent({ orgSlug, study, job, nav, initiallyEditable }: ContentProps) {
     const labName = study.submittingLabName
     const proposalHref = Routes.studyReviewProposal({ orgSlug, studyId: study.id })
 
@@ -256,14 +258,7 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
     } = useCodeReview({ orgSlug, studyId: study.id, labName })
 
     return (
-        <StudyKickOutProvider
-            studyId={study.id}
-            orgSlug={orgSlug}
-            editableStatuses={[]}
-            isEditable={isCodeReviewEditable}
-            redirectTarget="studyReviewCode"
-            enabled={initiallyEditable}
-        >
+        <>
             <CodeReviewFeedbackProviderShare>
                 <CodeReviewSubmissionListener
                     orgSlug={orgSlug}
@@ -297,6 +292,29 @@ export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: 
                 onClose={closeConfirm}
                 onConfirm={handleConfirmSubmit}
                 isPending={isSubmitting}
+            />
+        </>
+    )
+}
+
+export function CodeReviewClient({ orgSlug, study, job, latestJobStatus, nav }: Props) {
+    const initiallyEditable = isCodeReviewEditable({ latestJobStatus })
+
+    return (
+        <StudyKickOutProvider
+            studyId={study.id}
+            orgSlug={orgSlug}
+            editableStatuses={[]}
+            isEditable={isCodeReviewEditable}
+            redirectTarget="studyReviewCode"
+            enabled={initiallyEditable}
+        >
+            <CodeReviewContent
+                orgSlug={orgSlug}
+                study={study}
+                job={job}
+                nav={nav}
+                initiallyEditable={initiallyEditable}
             />
         </StudyKickOutProvider>
     )
