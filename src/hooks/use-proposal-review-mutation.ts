@@ -29,12 +29,7 @@ export function useProposalReviewMutation({ studyId, orgSlug, reviewVersion }: U
     const { tabId } = useStudyEvents()
     const triggerKickOut = useTriggerStudyKickOut()
 
-    const {
-        mutate,
-        isPending,
-        isSuccess,
-        variables: pendingReview,
-    } = useMutation({
+    const mutation = useMutation({
         mutationFn: async (args: SubmitReviewArgs) =>
             actionResult(
                 await submitProposalReviewAction({
@@ -59,8 +54,7 @@ export function useProposalReviewMutation({ studyId, orgSlug, reviewVersion }: U
         },
     })
 
-    const submitReview = useSubmitOnce(mutate)
+    const { submit: submitReview, isSubmitting } = useSubmitOnce(mutation)
 
-    // isPending clears when the action resolves, before the decided page replaces this one.
-    return { submitReview, isSubmitting: isPending || isSuccess, pendingReview }
+    return { submitReview, isSubmitting, pendingReview: mutation.variables }
 }
