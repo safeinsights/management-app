@@ -30,7 +30,7 @@ const PROFILE_COLUMNS = [
     'savedAt',
 ] as const
 
-// The old page's columns, read until that page is removed.
+// Still shown by the Data Partner profile views.
 const OLD_PROFILE_COLUMNS = ['researchInterests', 'detailedPublicationsUrl', 'featuredPublicationsUrls'] as const
 
 const affiliationsFor = (db: DBExecutor, userId: string) =>
