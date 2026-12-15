@@ -60,6 +60,10 @@ describe('AccountMenu', () => {
             'href',
             Routes.adminSafeinsightsLegal,
         )
+        expect(screen.getByRole('link', { name: 'Semgrep rules' })).toHaveAttribute(
+            'href',
+            Routes.adminSafeinsightsSemgrepRules,
+        )
     })
 
     it('closes when an item is chosen', async () => {

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Route } from 'next'
 import { makeRoute, withQuery } from './builder'
 import { safeRedirectUrl } from '@/lib/utils'
+import { rulesetVersionSchema } from '../../../services/semgrep-runner/protocol'
 
 export const OrgParams = z.object({
     orgSlug: z.string().min(1, 'Organization slug is required'),
@@ -13,6 +14,8 @@ export const StudyParams = z.object({
 })
 
 export const NoParams = z.object({})
+
+export const SemgrepRulesetVersionParams = z.object({ version: rulesetVersionSchema })
 
 export const InviteParams = z.object({
     inviteId: z.uuid('Invite ID must be a valid UUID'),
@@ -160,6 +163,12 @@ export const Routes = {
     adminSafeinsights: '/admin/safeinsights' as Route,
 
     adminSafeinsightsLegal: '/admin/safeinsights/legal' as Route,
+
+    adminSafeinsightsSemgrepRules: '/admin/safeinsights/semgrep-rules' as Route,
+    adminSafeinsightsSemgrepRuleVersion: makeRoute(
+        ({ version }) => `/admin/safeinsights/semgrep-rules/${version}`,
+        SemgrepRulesetVersionParams,
+    ),
 } as const
 
 export const ExternalLinks = {
