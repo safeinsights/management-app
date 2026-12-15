@@ -25,6 +25,7 @@ import {
     triggerCodeScan,
 } from '@/server/study-submission'
 import { notifyStudyChanged } from '@/server/study-events'
+import { requireRunnableMainFile } from '@/server/job-code-approval'
 import type { DBExecutor } from '@/database'
 
 const notifyCodeSubmitted = async (
@@ -70,6 +71,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         if (!fileNames.includes(mainFileName)) {
             throw new ActionFailure('Main file not in file list')
         }
+        await requireRunnableMainFile(db, studyId, mainFileName)
 
         const userId = session.user.id
         const sanitizedMainFileName = sanitizeFileName(mainFileName)
@@ -173,6 +175,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
 
         if (fileNames.length === 0) throw new ActionFailure('No files provided')
         if (!fileNames.includes(mainFileName)) throw new ActionFailure('Main file not in file list')
+        await requireRunnableMainFile(db, studyId, mainFileName)
 
         const userId = session.user.id
         const sanitizedMainFileName = sanitizeFileName(mainFileName)
