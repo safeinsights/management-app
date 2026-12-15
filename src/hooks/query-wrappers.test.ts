@@ -385,37 +385,11 @@ describe('Query Wrappers', () => {
     describe('useMutation invalidates during a read', () => {
         const key = queryKeys.study('mutated-in-flight')
 
-        it('runs the caller onSuccess after a read in flight lands, without a second read', async () => {
+        // A loaded query whose second read is in flight, beside a mutation that invalidates it.
+        const mountWithRefetch = async () => {
             const { reads, queryFn } = holdReads()
             const client = createTestQueryClient()
-            let seen: unknown = 'not run'
-            const { result } = renderHook(
-                () => ({
-                    query: useQuery({ queryKey: key, queryFn }),
-                    mutation: useMutation<string, void>({
-                        mutationFn: () => Promise.resolve('saved'),
-                        invalidates: () => [key],
-                        onSuccess: () => void (seen = client.getQueryData(key)),
-                    }),
-                }),
-                { wrapper: createTestQueryWrapper({ queryClient: client }) },
-            )
-            await waitFor(() => expect(reads).toHaveLength(1))
-
-            act(() => result.current.mutation.mutate())
-            await waitFor(() => expect(client.getQueryState(key)?.isInvalidated).toBe(true))
-            expect(seen).toBe('not run')
-
-            act(() => reads[0].resolve('fresh'))
-            await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
-            expect(seen).toBe('fresh')
-            expect(reads).toHaveLength(1)
-        })
-
-        it('does not hold the caller onSuccess behind a read that is retrying a failure', async () => {
-            const { reads, queryFn } = holdReads()
-            const client = createTestQueryClient()
-            const onSuccess = vi.fn()
+            const onSuccess = vi.fn(() => client.getQueryData(key))
             const { result } = renderHook(
                 () => ({
                     query: useQuery({ queryKey: key, queryFn, retry: 1, retryDelay: 60_000 }),
@@ -432,15 +406,42 @@ describe('Query Wrappers', () => {
             await waitFor(() => expect(client.getQueryData(key)).toBe('first'))
             act(() => void client.refetchQueries({ queryKey: key }))
             await waitFor(() => expect(reads).toHaveLength(2))
-            act(() => reads[1].reject(new Error('network')))
-            await waitFor(() => expect(client.getQueryState(key)?.fetchFailureCount).toBe(1))
+            return { reads, client, onSuccess, mutation: () => result.current.mutation }
+        }
 
-            act(() => result.current.mutation.mutate())
-            await waitFor(() => expect(result.current.mutation.isSuccess).toBe(true))
+        const expectFreshReadBeforeOnSuccess = async ({
+            reads,
+            onSuccess,
+            mutation,
+        }: Awaited<ReturnType<typeof mountWithRefetch>>) => {
+            await waitFor(() => expect(reads).toHaveLength(3))
+            expect(onSuccess).not.toHaveBeenCalled()
 
+            act(() => reads[2].resolve('fresh'))
+            await waitFor(() => expect(mutation().isSuccess).toBe(true))
             expect(onSuccess).toHaveBeenCalledOnce()
-            expect(reads).toHaveLength(2)
-            expect(client.getQueryState(key)).toMatchObject({ fetchStatus: 'fetching', isInvalidated: true })
+            expect(onSuccess).toHaveReturnedWith('fresh')
+        }
+
+        it('reads again instead of joining a refetch that can predate the write', async () => {
+            const mounted = await mountWithRefetch()
+
+            act(() => mounted.mutation().mutate())
+            await waitFor(() => expect(mounted.reads).toHaveLength(3))
+            await act(async () => mounted.reads[1].resolve('stale'))
+
+            await expectFreshReadBeforeOnSuccess(mounted)
+            expect(mounted.client.getQueryData(key)).toBe('fresh')
+        })
+
+        it('reads again before the caller onSuccess when a refetch is retrying a failure', async () => {
+            const mounted = await mountWithRefetch()
+            act(() => mounted.reads[1].reject(new Error('network')))
+            await waitFor(() => expect(mounted.client.getQueryState(key)?.fetchFailureCount).toBe(1))
+
+            act(() => mounted.mutation().mutate())
+
+            await expectFreshReadBeforeOnSuccess(mounted)
         })
 
         it('does not hold the caller onSuccess behind a download with no observer', async () => {

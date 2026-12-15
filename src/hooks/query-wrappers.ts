@@ -116,21 +116,8 @@ export function useMutation<TApiData, TVariables = void>(
     const { invalidates, awaitInvalidation = true, onSuccess, onError, ...rest } = options
     const invalidate = (variables: TVariables, data: TApiData | undefined) => {
         const keys = invalidates?.(variables, data) ?? []
-        // Next.js sends server actions one at a time, so a read still in flight was sent after this write and
-        // is joined. A read retrying a failure is not awaited: its retries pause while the tab is hidden.
-        return Promise.all(
-            keys.map((queryKey) => {
-                void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
-                return queryClient.refetchQueries(
-                    {
-                        queryKey,
-                        type: 'active',
-                        predicate: ({ state }) => state.fetchStatus === 'idle' || state.fetchFailureCount === 0,
-                    },
-                    { cancelRefetch: false },
-                )
-            }),
-        )
+        // Keeps TanStack's default cancel: after a navigation, a read in flight can predate this write.
+        return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
     }
 
     return useTanStackMutation<TApiData, Error, TVariables>({
