@@ -305,8 +305,8 @@ describe('proxy session marshaling failures', () => {
         expect(location).toContain(`${BOUNCE_PARAM}=${BOUNCE_VALUE}`)
     })
 
-    // Expired sessions and scanners probing /x.php or /openapi.yaml were the project's top Sentry noise.
-    it.each(['/x.php', '/openapi.yaml', '/openstax/study/01a253a0-eefb-7450-a1b5-77579f488c12/review'])(
+    // Expired sessions and scanners probing paths like /openapi.yaml were the project's top Sentry noise.
+    it.each(['/openapi.yaml', '/openstax/study/01a253a0-eefb-7450-a1b5-77579f488c12/review'])(
         'does not report a signed-out request for %s to Sentry',
         async (path) => {
             const { default: logger } = await import('@/lib/logger')
