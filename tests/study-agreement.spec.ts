@@ -1,14 +1,9 @@
-import { expect, goto, test, withRole, type Page } from './e2e.helpers'
+import { expect, test, withRole } from './e2e.helpers'
 import { seedApprovedWithPublishedStudyAgreement } from './e2e.seed'
-import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, viewStudyDetails } from './study.helpers'
+import { RESEARCHER_DASHBOARD, REVIEWER_DASHBOARD, openStudy } from './study.helpers'
 
 // Study-scoped, unlike the global Terms of Service, so this spec publishes its own at runtime against
 // a uniquely-titled study and needs no dedicated role.
-
-const openStudy = async (page: Page, studyTitle: string, dashboard = RESEARCHER_DASHBOARD) => {
-    await goto(page, dashboard)
-    await viewStudyDetails(page, studyTitle)
-}
 
 test('a study with an unacknowledged Study Agreement is blocked until it is acknowledged', async ({
     browser,
@@ -32,6 +27,8 @@ test('a study with an unacknowledged Study Agreement is blocked until it is ackn
         // Declining has to lead somewhere: the modal covers the nav.
         await modal.getByRole('button', { name: 'Cancel' }).click()
         await page.waitForURL(RESEARCHER_DASHBOARD)
+        // The dashboard has to finish arriving: Firefox aborts a goto issued while this navigation is in flight.
+        await expect(page.getByRole('row').filter({ hasText: studyTitle })).toBeVisible()
 
         // Cancelling settles nothing — re-entering asks again.
         await openStudy(page, studyTitle)
