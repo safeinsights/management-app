@@ -29,6 +29,9 @@ const PROFILE_COLUMNS = [
     'savedAt',
 ] as const
 
+// The old page's columns, read until that page is removed.
+const OLD_PROFILE_COLUMNS = ['researchInterests', 'detailedPublicationsUrl', 'featuredPublicationsUrls'] as const
+
 const affiliationsFor = (db: DBExecutor, userId: string) =>
     db
         .selectFrom('researcherPosition')
@@ -339,27 +342,16 @@ export const getResearcherProfileByUserIdAction = new Action('getResearcherProfi
 
         const profile = await db
             .selectFrom('researcherProfile')
-            .select([
-                'userId',
-                'educationInstitution',
-                'educationDegree',
-                'educationFieldOfStudy',
-                'educationIsCurrentlyPursuing',
-                'researchInterests',
-                'detailedPublicationsUrl',
-                'featuredPublicationsUrls',
-            ])
+            .select([...PROFILE_COLUMNS, ...OLD_PROFILE_COLUMNS])
             .where('userId', '=', userId)
             .executeTakeFirst()
 
-        if (!profile) return { user, profile: null, positions: [] }
+        if (!profile) return { user, profile: null, positions: [], researchWork: [] }
 
-        const positions = await db
-            .selectFrom('researcherPosition')
-            .select(['id', 'affiliation', 'position', 'profileUrl', 'sortOrder'])
-            .where('userId', '=', userId)
-            .orderBy('sortOrder', 'asc')
-            .execute()
-
-        return { user, profile, positions }
+        return {
+            user,
+            profile,
+            positions: await affiliationsFor(db, userId),
+            researchWork: await researchWorkFor(db, userId),
+        }
     })

@@ -632,6 +632,23 @@ describe('researcher-profile.actions', () => {
             })
         })
 
+        it('returns the new profile fields and research work', async () => {
+            const { org, user } = await mockSessionWithTestData({ isAdmin: true, orgType: 'enclave' })
+            const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
+            await saveResearcherProfileAction(validProfile)
+
+            const result = await getResearcherProfileByUserIdAction({ userId: user.id, studyId: study.id })
+
+            expect(result).toMatchObject({
+                profile: {
+                    professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+                    additionalDetails: JSON.parse(validProfile.additionalDetails),
+                    savedAt: expect.any(Date),
+                },
+                researchWork: [{ description: 'A study of highlighting', url: 'https://example.org/highlighting' }],
+            })
+        })
+
         it('denies an unknown userId instead of confirming the account does not exist', async () => {
             const { org, user } = await mockSessionWithTestData({ isAdmin: true, orgType: 'enclave' })
             const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
