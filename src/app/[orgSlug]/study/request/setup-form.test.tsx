@@ -155,13 +155,17 @@ const lockedFieldValue = (label: string) => screen.getByText(label).parentElemen
 const continueButton = () => screen.getByRole('button', { name: 'Save & continue' })
 const nextStepButton = () => screen.getByRole('button', { name: 'Next step' })
 
-const selectPartner = async (user: ReturnType<typeof userEvent.setup>, partnerName: string) => {
+const openPartnerSelect = async (user: ReturnType<typeof userEvent.setup>) => {
     // The Select stays disabled while its options load, so clicking before then lands on a
     // disabled input and silently does nothing.
     const select = screen.getByTestId('org-select')
     await waitFor(() => expect(select).toBeEnabled())
-
     await user.click(select)
+    return select
+}
+
+const selectPartner = async (user: ReturnType<typeof userEvent.setup>, partnerName: string) => {
+    const select = await openPartnerSelect(user)
     // By text, not by role: this environment renders Mantine's dropdown outside the accessibility
     // tree, so *ByRole('option') matches nothing even with the dropdown open.
     await user.click(await screen.findByText(partnerName))
@@ -646,6 +650,47 @@ describe('Data Partner and programming language fields', () => {
 
         expect(screen.getByText(OVER_LIMIT_ERROR)).toBeInTheDocument()
         expect(screen.queryByText(LANGUAGE_ERROR)).not.toBeInTheDocument()
+    })
+})
+
+describe('Data Partner search', () => {
+    it('filters the Data Partners as the user types, ignoring case', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        expect(await screen.findByText(fixtures.singleLanguagePartner.name)).toBeInTheDocument()
+        await user.type(select, 'multi language')
+
+        await waitFor(() => {
+            expect(screen.getByText(fixtures.multiLanguagePartner.name)).toBeInTheDocument()
+            expect(screen.queryByText(fixtures.singleLanguagePartner.name)).not.toBeInTheDocument()
+        })
+    })
+
+    it('selects a Data Partner found by typing', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        await user.type(select, 'python only')
+        await user.click(await screen.findByText(fixtures.pythonOnlyPartner.name))
+
+        await waitFor(() => expect(select).toHaveValue(fixtures.pythonOnlyPartner.name))
+        expect(await screen.findByRole('radio', { name: 'Python' })).toBeInTheDocument()
+    })
+
+    it('says when no Data Partner matches', async () => {
+        const user = userEvent.setup()
+        const fixtures = await setupFixtures()
+        renderSetup(fixtures)
+
+        const select = await openPartnerSelect(user)
+        await user.type(select, 'zzz-no-such-partner')
+
+        expect(await screen.findByText('Nothing found')).toBeInTheDocument()
     })
 })
 
