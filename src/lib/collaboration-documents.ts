@@ -40,6 +40,12 @@ export const proposalTextFieldSuffix = (slug: ProposalTextSlug) => `-${slug}`
 
 export const PROPOSAL_FIELDS_MAP_NAME = 'fields'
 
+// Each draft decision lives in its screen's feedback document, so it gets that document's authorization and
+// submit-time delete (OTTER-758, OTTER-947).
+export const PROPOSAL_DECISION_MAP_NAME = 'proposalReviewDecision'
+export const CODE_DECISION_MAP_NAME = 'codeReviewDecision'
+export const OUTPUTS_DECISION_MAP_NAME = 'outputsDecision'
+
 export const proposalTextFieldDocName = (studyId: string, fieldKey: ProposalTextFieldKey) =>
     `${PROPOSAL_PREFIX}${studyId}${proposalTextFieldSuffix(FIELD_TO_SLUG[fieldKey])}`
 

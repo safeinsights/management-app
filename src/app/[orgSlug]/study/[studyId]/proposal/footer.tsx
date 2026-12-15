@@ -2,11 +2,13 @@
 
 import { FC } from 'react'
 import { useProposal } from '@/contexts/proposal'
+import { useIsAwaitingSavedValues } from '@/hooks/use-yjs-form-map'
 import { ProposalFooter } from './proposal-footer'
 import { invalidProposalFieldIds } from './use-proposal-submit-attempt'
 import { submitModalCopy } from './copy'
 
 interface DraftProposalFooterProps {
+    isVisible?: boolean
     researcherName: string
     researcherId: string
     enclaveOrgSlug?: string
@@ -16,14 +18,17 @@ interface DraftProposalFooterProps {
 
 // Step 2's footer: the shared ProposalFooter wired to the draft proposal context.
 export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
+    isVisible = true,
     researcherName,
     researcherId,
     enclaveOrgSlug,
     studyTitle,
     orgName,
 }) => {
-    const { studyId, form, submitProposal, isSubmitting } = useProposal()
+    const { studyId, form, yjsForm, submitProposal, isSubmitting } = useProposal()
+    const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
     const validate = () => invalidProposalFieldIds(form)
+    if (!isVisible) return null
 
     return (
         <ProposalFooter
@@ -37,7 +42,9 @@ export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
             modalCopy={submitModalCopy(orgName)}
             onSubmit={submitProposal}
             isSubmitting={isSubmitting}
+            isAwaitingSavedValues={isAwaitingSavedValues}
             validate={validate}
+            hasPreviousStep
         />
     )
 }

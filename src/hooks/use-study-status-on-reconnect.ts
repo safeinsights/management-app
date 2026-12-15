@@ -4,10 +4,13 @@ import { createContext, createElement, useCallback, useContext, useEffect, useRe
 import { usePathname, useRouter } from 'next/navigation'
 
 import { pushDecided } from '@/lib/navigation'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { Routes } from '@/lib/routes'
 import { ActionFailure, isActionError } from '@/lib/errors'
 import { reportError } from '@/components/errors'
 import { showToast } from '@/components/toast-notifications'
+import { hideOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
+import { OUTPUTS_DECIDED_NOTIFICATION_ID } from '@/lib/outputs-review'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
 import type { StudyJobStatus, StudyStatus } from '@/database/types'
 import { useStudyEvents } from '@/hooks/use-study-events'
@@ -31,6 +34,7 @@ const PROPOSAL_SUBMITTED_NOTICE: KickOutNotice = {
 }
 
 const REVIEW_DECIDED_NOTICE: KickOutNotice = {
+    id: REVIEW_DECIDED_NOTIFICATION_ID,
     title: 'Decision submitted',
     message: 'A decision has already been submitted for this review. No further edits are allowed at this point.',
 }
@@ -102,6 +106,12 @@ export function useStudyStatusOnReconnect({
     const pathname = usePathname()
     const hasRedirectedRef = useRef(false)
 
+    // A kick-out to the URL this tab already shows only refreshes it, so the provider stays mounted.
+    // When the next round reopens the screen, its submits must be checked again.
+    useEffect(() => {
+        if (enabled) hasRedirectedRef.current = false
+    }, [enabled])
+
     // Refs so inline arrays/objects from callers don't re-run the effect on every render.
     const editableStatusesRef = useRef(editableStatuses)
     const isEditableRef = useRef(isEditable)
@@ -152,6 +162,7 @@ export function useStudyStatusOnReconnect({
             }
 
             hasRedirectedRef.current = true
+            if (noticeRef.current.id === OUTPUTS_DECIDED_NOTIFICATION_ID) hideOutputsDecisionFailure()
             showToast({ category: 'info', ...noticeRef.current })
             pushDecided(
                 router,

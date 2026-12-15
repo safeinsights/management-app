@@ -62,6 +62,44 @@ describe('continueWithNonce', () => {
     })
 })
 
+describe('proxy scanner probes', () => {
+    beforeEach(() => {
+        vi.resetModules()
+        ;(clerkMiddleware as unknown as Mock).mockImplementation((handler) => handler)
+        ;(createRouteMatcher as unknown as Mock).mockReturnValue(() => false)
+    })
+
+    it.each([
+        '/.env',
+        '/.git/HEAD',
+        '/app/.svn/entries',
+        '/backup.sql',
+        '/site.tar.gz',
+        '/wp-login.php',
+        '/%2Eenv',
+        '/backup%2Esql',
+    ])('returns 404 for %s without checking auth', async (path) => {
+        const { proxy } = await import('./proxy')
+        const auth = vi.fn()
+
+        const res = await (proxy as unknown as ProxyHandler)(auth as Mock, new NextRequest(`https://app.test${path}`))
+
+        expect(res.status).toBe(404)
+        expect(auth).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        '/dashboard',
+        '/.well-known/security.txt',
+        '/dl/results/1/output.sql',
+        '/dl/study-code/1/.Rprofile',
+        '/bad%E0%A4%A',
+    ])('does not treat %s as a probe', async (path) => {
+        const { isScannerProbe } = await import('./proxy')
+        expect(isScannerProbe(path)).toBe(false)
+    })
+})
+
 describe('proxy redirect_url sanitization', () => {
     beforeEach(() => {
         vi.resetModules()
@@ -249,9 +287,14 @@ describe('proxy session marshaling failures', () => {
         const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
 
         const { proxy } = await import('./proxy')
+        const { default: logger } = await import('@/lib/logger')
+        const warnSpy = vi.spyOn(logger, 'warn')
         const req = new NextRequest('https://app.staging.safeinsights.org/dashboard')
 
         const res = await (proxy as unknown as ProxyHandler)(auth, req)
+
+        // A signed-out visit is routine, so it must not reach Sentry as a warning.
+        expect(warnSpy).not.toHaveBeenCalled()
 
         const location = res.headers.get('location')
         expect(location).toContain('/account/signin')

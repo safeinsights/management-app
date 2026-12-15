@@ -1,4 +1,25 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import {
+    afterEach,
+    BLANK_UUID,
+    cleanupWorkspaceDirs,
+    createWorkspaceDir,
+    db,
+    describe,
+    expect,
+    insertTestStudyOnly,
+    it,
+    mockSessionWithTestData,
+    renderWithProviders,
+    screen,
+    syncProposalFieldsDoc,
+    userEvent,
+    waitFor,
+    waitForPendingMutations,
+    waitForPendingQueries,
+    within,
+} from '@/tests/unit.helpers'
+import { sql } from 'kysely'
+import { EXPLORE_DATA_BANNER_SUBJECT } from '@/lib/audit-subjects'
 import { ProposalProvider, type ProposalDraftData } from '@/contexts/proposal'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { ProposalForm } from './form'
@@ -24,11 +45,18 @@ const renderForm = (data: ProposalDraftData = draftData, props: Partial<Paramete
             <ProposalForm
                 members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                 orgName="Rice University"
+                language="R"
                 researcherName="Ada Lovelace"
                 {...props}
             />
         </ProposalProvider>,
     )
+
+// The datasets and PI fields and Submit stay locked until the live draft syncs (OTTER-1066).
+const syncFieldsDoc = async (container: HTMLElement) => {
+    syncProposalFieldsDoc(STUDY_ID)
+    await waitFor(() => expect(container.querySelector('input#datasets')).not.toBeDisabled())
+}
 
 describe('ProposalForm study title removal (OTTER-690)', () => {
     it('does not render a Study title field', () => {
@@ -66,8 +94,9 @@ describe('ProposalForm section header and body copy (OTTER-691)', () => {
 
         const header = screen.getByTestId('proposal-section-header')
         expect(within(header).getByText('Step 2')).toBeInTheDocument()
-        expect(within(header).getByRole('heading', { name: 'Study proposal' })).toBeInTheDocument()
-        expect(screen.getByTestId('proposal-header-divider')).toBeInTheDocument()
+        expect(within(header).getByRole('heading', { name: 'Submit proposal' })).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Study proposal', selected: true })).toBeInTheDocument()
+        expect(within(header).getByRole('tab', { name: 'Explore example data', selected: false })).toBeInTheDocument()
     })
 
     it('does not render the study title in the header', () => {
@@ -158,16 +187,10 @@ describe('ProposalForm field hints (OTTER-769)', () => {
         expect(screen.queryByText(/from your lab/)).not.toBeInTheDocument()
     })
 
-    // The one asterisk on this page that the theme's `required` selector cannot reach, so the only
-    // one that can drift out of step with the others.
-    it('paints the researcher asterisk with the shared design color', () => {
+    it('tells screen readers the researcher is required', () => {
         renderForm()
 
-        const asterisk = screen.getByText('Researcher').querySelector('span')
-
-        expect(asterisk).toHaveTextContent('*')
-        // The token var is what lands inline; it resolves to red.7 via error.text.
-        expect(asterisk?.getAttribute('style') || '').toContain('--si-color-error-text')
+        expect(within(screen.getByText('Researcher')).getByText('required')).toBeInTheDocument()
     })
 
     // The one hand-rolled description on the page, so the only one that can drift from the size
@@ -192,6 +215,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
     it('flags every empty required field at once, with the card wording', async () => {
         const user = userEvent.setup()
         renderForm(emptyDraft)
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -202,9 +226,29 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
         expect(screen.getByText('Select a Principal Investigator before continuing.')).toBeInTheDocument()
     })
 
+    // Until the sync the form holds values older than the saved draft, and Edit proposal would
+    // resubmit them (OTTER-1066).
+    it('does not submit before the saved values have loaded', async () => {
+        const user = userEvent.setup()
+        const { container } = renderForm(emptyDraft)
+        const submit = screen.getByRole('button', { name: 'Submit proposal' })
+        const piSelect = container.querySelector(`#${PI_SELECT_ID}`)
+
+        expect(submit).toBeDisabled()
+        expect(piSelect).toBeDisabled()
+        await user.click(submit)
+        expect(screen.queryByText('Select a dataset of interest before continuing.')).not.toBeInTheDocument()
+
+        syncProposalFieldsDoc(STUDY_ID)
+
+        expect(submit).toBeEnabled()
+        expect(piSelect).toBeEnabled()
+    })
+
     it('moves focus to the first flagged field in page order', async () => {
         const user = userEvent.setup()
-        renderForm(emptyDraft)
+        const { container } = renderForm(emptyDraft)
+        await syncFieldsDoc(container)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -214,6 +258,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
     it('flags only the fields that are actually empty', async () => {
         const user = userEvent.setup()
         renderForm({ ...emptyDraft, datasets: ['dataset-1'] })
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -235,6 +280,7 @@ describe('ProposalForm submit-click validation (OTTER-691)', () => {
             piName: undefined,
             piUserId: undefined,
         })
+        syncProposalFieldsDoc(STUDY_ID)
 
         await user.click(screen.getByRole('button', { name: 'Submit proposal' }))
 
@@ -262,6 +308,7 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
                     <ProposalForm
                         members={[{ value: BLANK_UUID, label: 'Jane Smith' }]}
                         orgName="Rice University"
+                        language="R"
                         researcherName="Ada Lovelace"
                     />
                 </ProposalProvider>
@@ -295,5 +342,77 @@ describe('ProposalForm first-invalid focus (OTTER-691)', () => {
         await submit()
 
         expect(document.activeElement?.id).toBe(PI_SELECT_ID)
+    })
+})
+
+describe('ProposalForm Explore example data', () => {
+    const workspaceRoots: string[] = []
+    afterEach(() => cleanupWorkspaceDirs(workspaceRoots))
+
+    const renderDraft = async (props: Partial<Parameters<typeof ProposalForm>[0]> = {}) => {
+        const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+        const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status: 'DRAFT' })
+        workspaceRoots.push(await createWorkspaceDir('proposal-explore'))
+
+        renderWithProviders(
+            <ProposalProvider studyId={study.id} draftData={draftData}>
+                <ProposalForm orgName="Rice University" language="R" researcherName="Ada Lovelace" {...props} />
+            </ProposalProvider>,
+        )
+        return { userId: user.id }
+    }
+
+    const exploreTab = (selected: boolean) => screen.getByRole('tab', { name: 'Explore example data', selected })
+    const linkBanner = () => screen.queryByText(/Develop and test code here before submitting the proposal\./)
+
+    const bannerViews = (userId: string) =>
+        db
+            .selectFrom('audit')
+            .select('metadata')
+            .where('recordId', '=', userId)
+            .where('eventType', '=', 'VIEWED')
+            .where(sql<string>`audit.metadata->>'subject'`, '=', EXPLORE_DATA_BANNER_SUBJECT)
+            .execute()
+
+    it('switches to Explore example data from its tab, where the proposal buttons do not apply', async () => {
+        await renderDraft()
+
+        await userEvent.setup().click(exploreTab(false))
+
+        expect(exploreTab(true)).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { name: 'Files' })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Submit proposal' })).not.toBeInTheDocument()
+    })
+
+    it('shows the link banner on a first visit, records it, and its link opens the Explore tab', async () => {
+        const { userId } = await renderDraft({ isExploreBannerFirstVisit: true })
+
+        const banner = linkBanner()!.closest<HTMLElement>('[data-testid="status-alert"]')!
+        expect(banner).toHaveTextContent(
+            "Use Rice University's example data to check whether the full dataset includes what the research question needs.",
+        )
+        await waitFor(async () => expect(await bannerViews(userId)).toHaveLength(1))
+
+        await userEvent.setup().click(within(banner).getByRole('button', { name: 'Explore example data' }))
+
+        expect(exploreTab(true)).toBeInTheDocument()
+        await waitForPendingQueries()
+    })
+
+    it('lets the researcher dismiss the link banner', async () => {
+        await renderDraft({ isExploreBannerFirstVisit: true })
+
+        const banner = linkBanner()!.closest<HTMLElement>('[data-testid="status-alert"]')!
+        await userEvent.setup().click(within(banner).getByRole('button', { name: 'Dismiss' }))
+
+        expect(linkBanner()).not.toBeInTheDocument()
+        // The first sight of the banner records itself; let that write land before teardown.
+        await waitForPendingMutations()
+    })
+
+    it('leaves the link banner out once it has been shown', async () => {
+        await renderDraft({ isExploreBannerFirstVisit: false })
+
+        expect(linkBanner()).not.toBeInTheDocument()
     })
 })
