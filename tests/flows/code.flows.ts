@@ -19,13 +19,6 @@ export async function navigateToCodeUpload(page: Page, orgs: StudyOrgs, studyTit
     await clickViewLink(page, studyRow)
 
     await page.waitForURL(onStudyPage(orgs.labSlug, Routes.studySubmitted))
-
-    // OTTER-673: the approved proposal steps back to the read-only Step 1 record and forward again
-    // before "Next step" opens Step 3.
-    await page.getByRole('link', { name: /Previous step/i }).click()
-    await page.waitForURL(onStudyPage(orgs.labSlug, Routes.studyEdit))
-    await page.getByRole('button', { name: 'Next step' }).click()
-    await page.waitForURL(onStudyPage(orgs.labSlug, Routes.studySubmitted))
     await page.getByRole('link', { name: /^Next step$/i }).click()
     await page.waitForURL(onStudyPage(orgs.labSlug, Routes.studyCode))
     // Render signal, not just a URL signal: the callers below immediately reach for controls

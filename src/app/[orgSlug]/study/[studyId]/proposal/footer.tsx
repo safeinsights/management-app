@@ -41,6 +41,7 @@ export const DraftProposalFooter: FC<DraftProposalFooterProps> = ({
             isSubmitting={isSubmitting}
             isAwaitingSavedValues={isAwaitingSavedValues}
             validate={validate}
+            hasPreviousStep
         />
     )
 }
