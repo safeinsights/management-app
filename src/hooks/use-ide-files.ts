@@ -10,6 +10,7 @@ import type { SaveStatusValue } from '@/components/save-status'
 import { NO_CHANGES_MESSAGE, SELECT_MAIN_FILE_MESSAGE } from '@/components/study/submit-code-error'
 import { showUploadFailed, showUploadSucceeded } from '@/components/study/upload-notifications'
 import { showToast } from '@/components/toast-notifications'
+import { showIdeChangesMissing } from '@/contexts/proposal/hooks/submission-toasts'
 import { useUploadQueue } from './use-upload-queue'
 import { useMainFile } from './use-main-file'
 import { useWorkspaceLauncher } from './use-workspace-launcher'
@@ -94,12 +95,15 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
 
     const workspace = useWorkspaceFiles({ studyId, enabled: true, refetchInterval: 15000 })
 
-    // The IDE tab opens the round's job and copies the starter code; the 15 s refetch picks those up.
+    // The IDE tab opens the round's job and copies the starter code; the 15 s refetches pick those up.
     const { launchWorkspace } = useWorkspaceLauncher({ studyId })
 
     const { data: lastJob } = useQuery({
         queryKey: queryKeys.lastJob(studyId),
         queryFn: () => getLastSubmissionInfoAction({ studyId }),
+        // No job until a launch or an upload opens the round. A launch runs in the IDE tab, so nothing
+        // here invalidates this query, and without the job Submit reads as "no changes".
+        refetchInterval: (query) => (query.state.data === null ? 15000 : false),
     })
 
     const { data: starterCodeInfo } = useQuery({
@@ -280,8 +284,9 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             queryKeys.workspaceFiles(studyId),
             queryKeys.lastJob(studyId),
         ],
-        onSuccess: () => {
+        onSuccess: ({ ideChangesMayBeMissing }) => {
             showToast({ category: 'success', title: SUBMIT_SUCCESS_TITLE })
+            if (ideChangesMayBeMissing) showIdeChangesMissing()
 
             if (onSubmitSuccess) {
                 onSubmitSuccess()

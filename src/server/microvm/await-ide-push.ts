@@ -32,10 +32,11 @@ export async function awaitIdePush(studyId: string, since: number = Date.now()):
     return false
 }
 
-/** Middleware for Submit and Resubmit. It must run before the study row lock, which an IDE push also takes. */
+/**
+ * Middleware for Submit and Resubmit. It must run before the study row lock, which an IDE push also
+ * takes. Submit goes on without the push, so an IDE that stopped syncing cannot block it; the
+ * handler returns the flag so the researcher learns the IDE can hold edits the submission lacks.
+ */
 export const waitForIdePush =
     <Ctx>(getStudyId: (ctx: Ctx) => string) =>
-    async (ctx: Ctx) => {
-        await awaitIdePush(getStudyId(ctx))
-        return {}
-    }
+    async (ctx: Ctx) => ({ ideChangesMayBeMissing: !(await awaitIdePush(getStudyId(ctx))) })

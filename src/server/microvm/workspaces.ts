@@ -379,14 +379,14 @@ const heartbeatKey = (studyId: string) => `studies/${studyId}/sync-heartbeat.jso
 /** Unix ms of the newest MicroVM scan whose push the app applied, or null before the first one. */
 export async function readSyncHeartbeat(studyId: string): Promise<number | null> {
     const config = await requireConfig()
-    const stored = await readJson<{ scannedAt: number }>(config.workspacesBucket, heartbeatKey(studyId))
-    return stored?.scannedAt ?? null
+    return readHeartbeatAt(config.workspacesBucket, studyId)
 }
 
-// Callers hold the study row lock, so no other push can write between this read and the write.
+const readHeartbeatAt = async (bucket: string, studyId: string) =>
+    (await readJson<{ scannedAt: number }>(bucket, heartbeatKey(studyId)))?.scannedAt ?? null
+
+// Callers hold the study row lock and have checked that no newer scan landed, so this only moves forward.
 async function recordSyncHeartbeat(bucket: string, studyId: string, scannedAt: number) {
-    const current = await readJson<{ scannedAt: number }>(bucket, heartbeatKey(studyId))
-    if (current && current.scannedAt >= scannedAt) return
     await getS3Client().send(
         new PutObjectCommand({ Bucket: bucket, Key: heartbeatKey(studyId), Body: JSON.stringify({ scannedAt }) }),
     )
@@ -423,6 +423,14 @@ export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string)
     // Checked again under the lock: a relaunch replaces the token.
     if (!(await verifySyncToken(sync.studyId, token))) return { applied: false, reason: 'unauthorized' }
 
+    // A scan older than the heartbeat is superseded by the newer scan's files. Writing it would revert
+    // them, while the heartbeat still tells Submit that the app holds the newer scan.
+    const bucket = (await requireConfig()).workspacesBucket
+    const heartbeatAt = sync.scannedAt === undefined ? null : await readHeartbeatAt(bucket, sync.studyId)
+    if (sync.scannedAt !== undefined && heartbeatAt !== null && heartbeatAt >= sync.scannedAt) {
+        return { applied: true }
+    }
+
     const files = sync.files
         .filter((file) => PLAIN_FILE_NAME.test(file.path))
         .map((file) => ({ ...file, data: Buffer.from(file.content, 'base64') }))
@@ -441,7 +449,7 @@ export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string)
     }
     for (const name of deleted) await store.remove(sync.studyId, name)
     if (sync.scannedAt !== undefined) {
-        await recordSyncHeartbeat((await requireConfig()).workspacesBucket, sync.studyId, sync.scannedAt)
+        await recordSyncHeartbeat(bucket, sync.studyId, sync.scannedAt)
     }
     return { applied: true }
 }

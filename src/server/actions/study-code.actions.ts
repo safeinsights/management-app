@@ -93,7 +93,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     // A resubmission goes through resubmitStudyCodeAction, which requires a resubmission note.
     .middleware(requireUnsubmittedCodeRound(({ params }) => params.studyId))
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
-    .handler(async ({ orgSlug, params, session, db, status, afterCommit }) => {
+    .handler(async ({ orgSlug, params, session, db, status, afterCommit, ideChangesMayBeMissing }) => {
         const { studyId, mainFileName, fileNames, originTabId } = params
         const userId = session.user.id
         const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
@@ -117,7 +117,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
 
         await triggerCodeScan(studyJobId, round)
 
-        return { studyJobId }
+        return { studyJobId, ideChangesMayBeMissing }
     })
 
 // Lab-shared draft note; last write wins, no CRDT merge (OTTER-558).
@@ -172,7 +172,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     // Also locks the study row, so a co-author's concurrent resubmit of the same round stops here
     // instead of replacing the first one's files in S3.
     .middleware(requireResubmittableCode(({ params }) => params.studyId))
-    .handler(async ({ orgSlug, params, session, db, afterCommit }) => {
+    .handler(async ({ orgSlug, params, session, db, afterCommit, ideChangesMayBeMissing }) => {
         const { studyId, mainFileName, fileNames, resubmissionNote, originTabId } = params
         const userId = session.user.id
         const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
@@ -216,5 +216,5 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
 
         await triggerCodeScan(studyJobId, round)
 
-        return { studyJobId }
+        return { studyJobId, ideChangesMayBeMissing }
     })

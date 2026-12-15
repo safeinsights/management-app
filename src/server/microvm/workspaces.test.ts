@@ -173,16 +173,29 @@ describe('applyMicrovmFileSync', () => {
         expect(JSON.parse(heartbeatPuts()[0].args[0].input.Body as string)).toEqual({ scannedAt: 1_800_000_000_123 })
     })
 
-    // Pushes can land out of order; a late one must not make Submit think the IDE is behind.
-    it('never moves the recorded scan time back', async () => {
+    // Pushes can land out of order; a late one must neither revert the newer scan's files nor make
+    // Submit think the IDE is behind.
+    it('drops a scan older than the recorded one, files and all', async () => {
         s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-heartbeat.json` }).resolves({
             Body: recordBody({ scannedAt: 2_000 }),
         })
 
-        await applyMicrovmFileSync({ studyId, files: [], deleted: [], scannedAt: 1_000 }, syncToken)
+        expect(await applyMicrovmFileSync({ ...sync, scannedAt: 1_000 }, syncToken)).toEqual({ applied: true })
 
-        expect(heartbeatPuts()).toHaveLength(0)
+        expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+        expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0)
         expect(await readSyncHeartbeat(studyId)).toBe(2_000)
+    })
+
+    it('applies a scan newer than the recorded one', async () => {
+        s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-heartbeat.json` }).resolves({
+            Body: recordBody({ scannedAt: 1_000 }),
+        })
+
+        await applyMicrovmFileSync({ ...sync, scannedAt: 2_000 }, syncToken)
+
+        expect(filePuts()).toHaveLength(1)
+        expect(JSON.parse(heartbeatPuts()[0].args[0].input.Body as string)).toEqual({ scannedAt: 2_000 })
     })
 })
 

@@ -5,7 +5,7 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm'
 import { GetObjectCommand, type GetObjectCommandOutput, NoSuchKey, S3Client } from '@aws-sdk/client-s3'
 import { GetMicrovmCommand, LambdaMicrovmsClient } from '@aws-sdk/client-lambda-microvms'
 import logger from '@/lib/logger'
-import { awaitIdePush, IDE_PUSH_WAIT_MS } from './await-ide-push'
+import { awaitIdePush, IDE_PUSH_WAIT_MS, waitForIdePush } from './await-ide-push'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
@@ -87,4 +87,18 @@ it('goes on with a warning when it cannot tell whether the IDE is running', asyn
 
     expect(await awaitIdePush(studyId, submittedAt)).toBe(false)
     expect(logger.warn).toHaveBeenCalled()
+})
+
+it('tells Submit when the IDE may hold edits the submission lacks', async () => {
+    heartbeatAt(submittedAt)
+    const flag = waitForIdePush(() => studyId)({})
+
+    await vi.advanceTimersByTimeAsync(IDE_PUSH_WAIT_MS + 250)
+    expect(await flag).toEqual({ ideChangesMayBeMissing: true })
+})
+
+it('tells Submit nothing is missing once the IDE pushed after the click', async () => {
+    heartbeatAt(submittedAt + 1)
+
+    expect(await waitForIdePush(() => studyId)({})).toEqual({ ideChangesMayBeMissing: false })
 })
