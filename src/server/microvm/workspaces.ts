@@ -18,7 +18,7 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { getS3Client } from '@/server/aws'
 import { APP_BASE_URL, env } from '@/server/config'
-import { fetchCodeEnvForStudyId } from '@/server/db/queries'
+import { fetchCodeEnvForStudyId, fetchStudyMainCodeFileName } from '@/server/db/queries'
 import { currentDb } from '@/server/request-context'
 import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
 import { exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
@@ -219,6 +219,8 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
         study,
         ...(await launchSecrets(config, studyId)),
         sync: { url: `${APP_BASE_URL}/api/microvm/files`, token: syncToken, identity: { studyId } },
+        // Each study has its own browser origin, so a new IDE tab has no saved layout to restore.
+        mainFile: (await fetchStudyMainCodeFileName(studyId, currentDb())) ?? '',
     }
     await getS3Client().send(
         new PutObjectCommand({ Bucket: config.workspacesBucket, Key: configKey, Body: JSON.stringify(launchConfig) }),

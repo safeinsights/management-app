@@ -134,6 +134,11 @@ export async function requireRunnerImage(
         .select(['status', 'imageArn', 'imageVersion'])
         .where('url', '=', url)
         .executeTakeFirst()
+    // A url with no row was never built: a new environment has none until the reconcile's next pass.
+    if (!image) {
+        const config = await getMicrovmConfig()
+        if (config) await startImageBuild(db, url, config)
+    }
     // The version, not the status: a rebuild in progress or failed leaves the last good version usable.
     if (!image?.imageArn || !image.imageVersion) throw new ActionFailure(imageNotReadyMessage(image?.status))
     return { imageArn: image.imageArn, imageVersion: image.imageVersion }

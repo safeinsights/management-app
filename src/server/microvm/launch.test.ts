@@ -44,6 +44,7 @@ vi.mock('@/server/workspace-files', () => ({
 }))
 vi.mock('@/server/db/queries', () => ({
     fetchCodeEnvForStudyId: async () => ({ settings: { environment: [{ name: 'DB_PASSWORD', value: 'hunter2' }] } }),
+    fetchStudyMainCodeFileName: async () => 'Main.R',
 }))
 // Plain functions, not vi.fn(): the suite resets mock implementations between tests.
 vi.mock('@/server/request-context', () => ({ currentDb: () => ({}) }))
@@ -127,6 +128,13 @@ it('keeps the environment and the files out of the run hook payload, in the laun
     expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2' })
 })
 
+// Each study has its own browser origin, so a new IDE tab has no saved layout: the IDE opens this file.
+it('names the study main file, which the IDE opens at start', async () => {
+    await ensureMicrovm(studyId)
+
+    expect(launchConfig().mainFile).toBe('Main.R')
+})
+
 it('tells the MicroVM where to push and pull the study files, and with which token', async () => {
     await ensureMicrovm(studyId)
 
@@ -144,7 +152,7 @@ it('writes a launch config with the fields of the si-hooks contract example', as
 
     const config = launchConfig()
     const exampleFileKeys = Object.keys(launchConfigExample.study.files[0]).sort()
-    expect(Object.keys(launchConfigExample)).toEqual(expect.arrayContaining(Object.keys(config)))
+    expect(Object.keys(config).sort()).toEqual(Object.keys(launchConfigExample).sort())
     expect(Object.keys(config.study.files[0]).sort()).toEqual(exampleFileKeys)
     expect(Object.keys(pullResponseExample.files[0]).sort()).toEqual(exampleFileKeys)
     expect(Object.keys(config.sync).sort()).toEqual(Object.keys(launchConfigExample.sync).sort())

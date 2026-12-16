@@ -26,6 +26,11 @@ export const outputsDecisionVersion = async (studyId: string, db: DBExecutor): P
     return Number(row?.count ?? 0) + 1
 }
 
+export const fetchStudyMainCodeFileName = async (studyId: string, db: DBExecutor): Promise<string | null> => {
+    const study = await db.selectFrom('study').select('mainCodeFileName').where('id', '=', studyId).executeTakeFirst()
+    return study?.mainCodeFileName ?? null
+}
+
 // max(version) rather than ordering by createdAt so simultaneous reviewer submissions cannot
 // tie-break wrong.
 export const currentReviewVersion = async (studyId: string): Promise<number> => {

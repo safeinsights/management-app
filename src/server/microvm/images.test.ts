@@ -218,9 +218,24 @@ describe('requireRunnerImage', () => {
         await expect(requireRunnerImage(study.id, db)).rejects.toThrow(imageNotReadyMessage('IMAGE-RUNNING'))
     })
 
-    it('gives no runner when no build was ever started', async () => {
-        const { study } = await studyWithUrl()
+    // A new environment has no images until the reconcile runs, up to 15 minutes later. The first
+    // researcher to ask must not wait for it, and must not be told a build runs when none does.
+    it('starts the first build of a url that has none, and gives no runner yet', async () => {
+        const { study, url } = await studyWithUrl()
         await expect(requireRunnerImage(study.id, db)).rejects.toThrow(imageNotReadyMessage(undefined))
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(1)
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledWith(expect.objectContaining({ url, layerHash: 'layer-1' }))
+        expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING' })
+
+        await expect(requireRunnerImage(study.id, db)).rejects.toThrow(imageNotReadyMessage('IMAGE-PENDING'))
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(1)
+    })
+
+    it('starts no build of a url that has a row', async () => {
+        const { study, url } = await studyWithUrl()
+        await db.insertInto('microvmImage').values({ url, status: 'IMAGE-FAILED', error: 'BUILD_ERROR' }).execute()
+        await expect(requireRunnerImage(study.id, db)).rejects.toThrow(/administrator/)
+        expect(triggerMicrovmImageBuild).not.toHaveBeenCalled()
     })
 
     it('tells the researcher who can help when the only build failed', async () => {
