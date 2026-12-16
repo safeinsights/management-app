@@ -1,13 +1,14 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles, type StudyState } from '@/lib/study-screen'
-import { applyMicrovmFileSync, studyPayload, verifySyncToken } from '@/server/microvm/workspaces'
+import { applyMicrovmFileSync, recordSyncPull, studyPayload, verifySyncToken } from '@/server/microvm/workspaces'
 import { lockStudyRow, studyCodeStateFor } from '@/server/study-code-gate'
 import * as route from './route'
 
 vi.mock('@/server/microvm/workspaces', () => ({
     verifySyncToken: vi.fn(),
     applyMicrovmFileSync: vi.fn(),
+    recordSyncPull: vi.fn(),
     studyPayload: vi.fn(),
 }))
 vi.mock('@/server/study-code-gate', () => ({ studyCodeStateFor: vi.fn(), lockStudyRow: vi.fn() }))
@@ -46,13 +47,26 @@ beforeEach(() => {
 describe('POST', () => {
     test('applies a sync from the study MicroVM while the round is open', async () => {
         expect((await post('the-sync-token')).status).toBe(204)
-        expect(applyMicrovmFileSync).toHaveBeenCalledWith(sync, 'the-sync-token')
+        expect(applyMicrovmFileSync).toHaveBeenCalledWith(
+            { studyId, files: sync.files, deleted: [], endsScan: true },
+            'the-sync-token',
+        )
     })
 
     test('accepts an empty push, the heartbeat the MicroVM sends on every scan', async () => {
         const heartbeat = { studyId, files: [], deleted: [], scannedAt: 1_800_000_000_000 }
         expect((await post('the-sync-token', heartbeat)).status).toBe(204)
-        expect(applyMicrovmFileSync).toHaveBeenCalledWith(heartbeat, 'the-sync-token')
+        expect(applyMicrovmFileSync).toHaveBeenCalledWith(
+            { studyId, files: [], deleted: [], endsScan: true },
+            'the-sync-token',
+        )
+    })
+
+    // si-hooks splits a large scan over several requests and marks only the last with scannedAt.
+    test('passes on that a request without scannedAt does not end a scan', async () => {
+        const { scannedAt: _scannedAt, ...part } = sync
+        await post('the-sync-token', part)
+        expect(applyMicrovmFileSync).toHaveBeenCalledWith({ ...part, endsScan: false }, 'the-sync-token')
     })
 
     test('refuses an unknown token before it reads the study', async () => {
@@ -110,10 +124,22 @@ describe('GET', () => {
         expect(studyPayload).toHaveBeenCalledWith(studyId)
     })
 
+    // The time the list was asked for, so the heartbeat of the push that follows is never later than its scan.
+    test('records when it was asked for the list', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_500)
+        vi.mocked(studyPayload).mockResolvedValue({ files: [] })
+
+        await get('the-sync-token')
+        vi.restoreAllMocks()
+
+        expect(recordSyncPull).toHaveBeenCalledWith(studyId, 1_800_000_000_500)
+    })
+
     test('refuses a caller without the study token', async () => {
         expect((await get('someone-else')).status).toBe(401)
         expect((await get()).status).toBe(401)
         expect(studyPayload).not.toHaveBeenCalled()
+        expect(recordSyncPull).not.toHaveBeenCalled()
     })
 
     test('refuses a request without a study id', async () => {

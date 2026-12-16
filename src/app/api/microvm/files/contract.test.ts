@@ -34,7 +34,9 @@ beforeEach(() => {
 })
 
 describe('the push si-hooks sends', () => {
-    it('is accepted, with every field reaching the sync', async () => {
+    // scannedAt marks the request that ends a scan; sentAt and the times themselves, on the
+    // MicroVM's clock, are not used.
+    it('is accepted, with its files, its deletions and the end of its scan reaching the sync', async () => {
         const res = await route.POST(
             new Request('http://localhost/api/microvm/files', {
                 method: 'POST',
@@ -49,26 +51,9 @@ describe('the push si-hooks sends', () => {
                 studyId,
                 files: pushRequest.files,
                 deleted: pushRequest.deleted,
-                scannedAt: expect.any(Number),
+                endsScan: true,
             },
             launchConfig.sync.token,
         )
-    })
-
-    // sentAt is the VM's clock at send time: the scan time moves by the VM clock's offset from the app's.
-    it('moves scannedAt onto the app clock', async () => {
-        const now = pushRequest.sentAt + 60_000
-        vi.spyOn(Date, 'now').mockReturnValue(now)
-        await route.POST(
-            new Request('http://localhost/api/microvm/files', {
-                method: 'POST',
-                headers: { Authorization: 'Bearer t' },
-                body: JSON.stringify(pushRequest),
-            }),
-        )
-        vi.restoreAllMocks()
-
-        const [sync] = vi.mocked(applyMicrovmFileSync).mock.calls.at(-1)!
-        expect(sync.scannedAt).toBe(pushRequest.scannedAt + (now - pushRequest.sentAt))
     })
 })

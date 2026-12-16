@@ -25,8 +25,8 @@ const submittedAt = 1_800_000_000_000
 
 const jsonBody = (value: object) =>
     ({ transformToString: async () => JSON.stringify(value) }) as unknown as GetObjectCommandOutput['Body']
-const heartbeatAt = (scannedAt: number) =>
-    s3.on(GetObjectCommand, { Key: heartbeatKey }).resolves({ Body: jsonBody({ scannedAt }) })
+const heartbeatAt = (scannedAfter: number) =>
+    s3.on(GetObjectCommand, { Key: heartbeatKey }).resolves({ Body: jsonBody({ scannedAfter }) })
 
 beforeEach(() => {
     vi.useFakeTimers({ now: submittedAt })

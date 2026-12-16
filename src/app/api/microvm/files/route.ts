@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
-import { applyMicrovmFileSync, studyPayload, verifySyncToken } from '@/server/microvm/workspaces'
+import { applyMicrovmFileSync, recordSyncPull, studyPayload, verifySyncToken } from '@/server/microvm/workspaces'
 import { currentDb, withTransaction } from '@/server/request-context'
 import { lockStudyRow, studyCodeStateFor } from '@/server/study-code-gate'
 import logger from '@/lib/logger'
@@ -12,10 +12,9 @@ const schema = z.object({
     studyId: z.string().uuid(),
     files: z.array(z.object({ path: z.string(), content: z.string(), mtime: z.number() })),
     deleted: z.array(z.string()),
+    // si-hooks sends it only on the request that ends the push of a whole scan. Its value is on the
+    // MicroVM's clock, which a MicroVM restored from a snapshot can have wrong, so only its presence counts.
     scannedAt: z.number().optional(),
-    // The MicroVM's clock when it sent the push. A MicroVM restored from a snapshot can start with a
-    // wrong clock, so scannedAt is moved onto the app's clock by the difference.
-    sentAt: z.number().optional(),
 })
 
 const unauthorized = () => new NextResponse('Unauthorized', { status: 401 })
@@ -28,26 +27,25 @@ async function authorized(studyId: string, token: string | null) {
     return false
 }
 
-// The MicroVM pulls the study's files when the app changed them, such as after an upload.
+// The MicroVM lists the study's files at the start of every sync, to get the app's changes, such as an upload.
 export async function GET(req: Request) {
+    const servedAt = Date.now()
     const studyId = z.string().uuid().safeParse(new URL(req.url).searchParams.get('studyId'))
     if (!studyId.success) return new NextResponse('Bad request', { status: 400 })
     if (!(await authorized(studyId.data, bearerToken(req)))) return unauthorized()
 
+    await recordSyncPull(studyId.data, servedAt)
     return NextResponse.json(await studyPayload(studyId.data))
 }
 
 export async function POST(req: Request) {
-    const receivedAt = Date.now()
     const token = bearerToken(req)
     if (!token) return unauthorized()
 
     const parsed = schema.safeParse(await req.json())
     if (!parsed.success) return new NextResponse('Bad request', { status: 400 })
-    const { studyId, sentAt, ...push } = parsed.data
+    const { studyId, scannedAt, ...push } = parsed.data
     if (!(await authorized(studyId, token))) return unauthorized()
-    const scannedAt =
-        push.scannedAt !== undefined && sentAt !== undefined ? push.scannedAt + (receivedAt - sentAt) : push.scannedAt
 
     // Under the study row lock that Submit takes, so a push that arrives mid-submission waits, then
     // finds the round closed instead of changing files after Submit copied them.
@@ -60,7 +58,7 @@ export async function POST(req: Request) {
             return new NextResponse('The code round is closed', { status: 409 })
         }
 
-        const result = await applyMicrovmFileSync({ ...push, studyId, scannedAt }, token)
+        const result = await applyMicrovmFileSync({ ...push, studyId, endsScan: scannedAt !== undefined }, token)
         if (result.applied) return new NextResponse(null, { status: 204 })
         if (result.reason === 'unauthorized') return unauthorized()
         return NextResponse.json({ error: result.error }, { status: 413 })

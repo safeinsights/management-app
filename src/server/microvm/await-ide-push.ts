@@ -10,8 +10,8 @@ async function waitForPushAfter(studyId: string, since: number): Promise<boolean
 
     const deadline = Date.now() + IDE_PUSH_WAIT_MS
     for (;;) {
-        const scannedAt = await readSyncHeartbeat(studyId)
-        if (scannedAt !== null && scannedAt > since) return true
+        const scannedAfter = await readSyncHeartbeat(studyId)
+        if (scannedAfter !== null && scannedAfter > since) return true
         if (Date.now() >= deadline) return false
         await new Promise((resolve) => setTimeout(resolve, POLL_MS))
     }
