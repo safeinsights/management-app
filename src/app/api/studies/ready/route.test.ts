@@ -119,3 +119,13 @@ test('includes approved studies only', async () => {
     const json = await resp.json()
     expect(json.jobs).not.toContainEqual(expect.objectContaining({ studyId: pendingReviewStudy.id }))
 })
+
+test('a fusion study is not handed out as an ordinary job', async () => {
+    const org = await insertTestOrg()
+    await insertTestStudyData({ org })
+    await db.updateTable('study').set({ isFusion: true }).where('orgId', '=', org.id).execute()
+
+    const resp = await apiHandler.GET()
+
+    expect((await resp.json()).jobs).toEqual([])
+})

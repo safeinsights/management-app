@@ -27,6 +27,8 @@ export async function rawStudyStateForStudy(studyId: string, executor: DBExecuto
                 eb
                     .selectFrom('studyJob')
                     .whereRef('studyJob.studyId', '=', 'study.id')
+                    // A fusion source organization's job is not the study's own (see latestJobQuery).
+                    .where('studyJob.sourceOrgId', 'is', null)
                     // Ordered for stable output only; projectStudyState re-selects by round, then id.
                     .orderBy('studyJob.id', 'desc')
                     .select(['studyJob.id', 'studyJob.round', 'studyJob.currentStatus'])

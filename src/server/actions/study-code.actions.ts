@@ -1,6 +1,6 @@
 'use server'
 
-import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
+import { getFusionSourceFilesPath, getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 import * as path from 'node:path'
 import { createReadStream } from 'node:fs'
 import { Readable } from 'node:stream'
@@ -18,7 +18,11 @@ import { revalidatePath } from 'next/cache'
 import { resubmissionNoteToLexicalJson, resubmissionNoteParam } from '@/schema/resubmission-note'
 import { requireStudyAgreement } from '@/server/study-agreement'
 import { requireOpenedCodeRound, requireResubmittableCode, requireUnsubmittedCodeRound } from '@/server/study-code-gate'
+import { isFusionStudy } from '@/server/db/fusion'
+import { ensureFusionRoundJobs } from '@/server/fusion/code'
+import { FUSION_MAX_SOURCES } from '@/schema/study-request'
 import {
+    attachCodeToJob,
     attachCodeToRoundJob,
     markCodeSubmitted,
     sweepDiscardedScanLogs,
@@ -44,14 +48,18 @@ const notifyCodeSubmitted = async (
         originTabId,
     })
 
+type SubmittedCode = {
+    orgSlug: string
+    studyId: string
+    mainFileName: string
+    fileNames: string[]
+    // A fusion source organization's side: its own job and its own folder of the workspace.
+    sourceJob?: { id: string; created: boolean }
+}
+
 async function attachSubmittedCode(
     db: DBExecutor,
-    {
-        orgSlug,
-        studyId,
-        mainFileName,
-        fileNames,
-    }: { orgSlug: string; studyId: string; mainFileName: string; fileNames: string[] },
+    { orgSlug, studyId, mainFileName, fileNames, sourceJob }: SubmittedCode,
 ) {
     // A tab opened before CLAUDE.md left the file list can still send it; it must never be submitted.
     const codeFileNames = fileNames.map(sanitizeFileName).filter(isStudyCodeFileName)
@@ -59,16 +67,20 @@ async function attachSubmittedCode(
     const sanitizedMainFileName = sanitizeFileName(mainFileName)
     if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
 
-    const { studyJobId, discardedScanLogPaths } = await attachCodeToRoundJob(
-        db,
-        studyId,
-        orgSlug,
-        sanitizedMainFileName,
-        codeFileNames.filter((f) => f !== sanitizedMainFileName),
-    )
+    const supplementalFileNames = codeFileNames.filter((f) => f !== sanitizedMainFileName)
+    const { studyJobId, discardedScanLogPaths } = sourceJob
+        ? await attachCodeToJob(db, sourceJob, {
+              studyId,
+              orgSlug,
+              mainCodeFileName: sanitizedMainFileName,
+              codeFileNames: supplementalFileNames,
+          })
+        : await attachCodeToRoundJob(db, studyId, orgSlug, sanitizedMainFileName, supplementalFileNames)
     sweepDiscardedScanLogs(discardedScanLogPaths)
 
-    const coderFilesPath = await getStudyFilesPath(studyId)
+    const coderFilesPath = sourceJob
+        ? await getFusionSourceFilesPath(studyId, orgSlug)
+        : await getStudyFilesPath(studyId)
     // Runs inside the Action transaction, so a later rollback can leave orphaned S3 objects.
     for (const fileName of codeFileNames) {
         const fileStream = createReadStream(path.join(coderFilesPath, fileName))
@@ -80,12 +92,53 @@ async function attachSubmittedCode(
     return studyJobId
 }
 
+const fusionSourceCodeParam = z.object({
+    orgSlug: z.string(),
+    mainFileName: z.string(),
+    fileNames: z.array(z.string()),
+})
+
+type FusionSourceCode = z.infer<typeof fusionSourceCodeParam>
+
+// A fusion study's code goes to review for every side at once, so each source organization's job is
+// submitted in the same transaction as the study's own. Does nothing for an ordinary study.
+async function submitFusionSourceCode(
+    db: DBExecutor,
+    { studyId, userId, sources }: { studyId: string; userId: string; sources: FusionSourceCode[] },
+) {
+    if (!(await isFusionStudy(db, studyId))) {
+        if (sources.length > 0) throw new ActionFailure({ study: 'is not a fusion study' })
+        return []
+    }
+    const sides = (await ensureFusionRoundJobs(db, studyId)).sources
+    const unknown = sources.find((source) => !sides.some((side) => side.slug === source.orgSlug))
+    if (unknown) throw new ActionFailure({ organization: 'is not a source of this study' })
+
+    const submitted: Array<{ studyJobId: string; round: number }> = []
+    for (const side of sides) {
+        const code = sources.find((source) => source.orgSlug === side.slug)
+        if (!code) throw new ActionFailure({ code: `is missing for ${side.name}` })
+        const studyJobId = await attachSubmittedCode(db, {
+            orgSlug: side.slug,
+            studyId,
+            mainFileName: code.mainFileName,
+            fileNames: code.fileNames,
+            sourceJob: side.job,
+        })
+        await markCodeSubmitted(db, { studyJobId, userId })
+        submitted.push({ studyJobId, round: await jobRound(studyJobId, db) })
+    }
+    return submitted
+}
+
 export const submitStudyCodeAction = new Action('submitStudyCodeAction', { performsMutations: true })
     .params(
         z.object({
             studyId: z.uuid(),
             mainFileName: z.string(),
             fileNames: z.array(z.string()),
+            // One entry per source organization of a fusion study; absent for an ordinary study.
+            fusionSources: z.array(fusionSourceCodeParam).max(FUSION_MAX_SOURCES).optional(),
             originTabId: z.string().max(64).optional(),
         }),
     )
@@ -98,12 +151,13 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     .middleware(requireUnsubmittedCodeRound(({ params }) => params.studyId))
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, status, afterCommit }) => {
-        const { studyId, mainFileName, fileNames, originTabId } = params
+        const { studyId, mainFileName, fileNames, fusionSources, originTabId } = params
         const userId = session.user.id
         const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
 
         await markCodeSubmitted(db, { studyJobId, userId })
         const round = await jobRound(studyJobId, db)
+        const sourceJobs = await submitFusionSourceCode(db, { studyId, userId, sources: fusionSources ?? [] })
 
         await markStudyUpdated(db, { studyId, userId })
         await notifyCodeSubmitted(db, { studyId, studyJobId, userId, originTabId })
@@ -120,6 +174,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         revalidatePath(Routes.studyReview({ orgSlug, studyId }))
 
         await triggerCodeScan(studyJobId, round)
+        for (const sourceJob of sourceJobs) await triggerCodeScan(sourceJob.studyJobId, sourceJob.round)
 
         return { studyJobId }
     })

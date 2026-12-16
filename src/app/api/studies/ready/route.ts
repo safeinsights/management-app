@@ -27,6 +27,8 @@ export const GET = wrapApiOrgAction(async () => {
             (join) => join.onRef('readyStatusChange.studyJobId', '=', 'studyJob.id'),
         )
         .where('study.status', '=', 'APPROVED')
+        // A fusion job is never handed out as an ordinary one; its own listing comes with the paired runs.
+        .where('study.isFusion', '=', false)
         .where(({ not, exists, selectFrom }) =>
             not(
                 exists(

@@ -127,6 +127,7 @@ function jobStageActors(eb: ExpressionBuilder<DB, 'study'>) {
         .innerJoin('studyJob', 'studyJob.id', 'jobStatusChange.studyJobId')
         .innerJoin('user as actor', 'actor.id', 'jobStatusChange.userId')
         .whereRef('studyJob.studyId', '=', 'study.id')
+        .where('studyJob.sourceOrgId', 'is', null)
         .where('jobStatusChange.status', 'in', [
             ...CODE_SUBMISSION_JOB_STATUSES,
             ...CODE_DECISION_JOB_STATUSES,

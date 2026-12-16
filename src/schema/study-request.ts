@@ -9,6 +9,9 @@ export const STUDY_TITLE_OVER_LIMIT_ERROR = overCharacterLimitError('Study title
 export const isTitleOverLimit = (title: string) => countCharacters(title) > STUDY_TITLE_MAX_CHARACTERS
 
 export const DATA_PARTNER_REQUIRED_ERROR = 'Select a Data Partner before continuing.'
+// A hub of this many legs is more than any planned study; the limit keeps the request bounded.
+export const FUSION_MAX_SOURCES = 8
+
 export const FUSION_SOURCES_REQUIRED_ERROR = 'Select at least one more Data Partner for a fusion study.'
 export const FUSION_SOURCE_IS_DESTINATION_ERROR = 'A Data Partner cannot be combined with itself.'
 export const PROGRAMMING_LANGUAGE_REQUIRED_ERROR = 'Select a programming language before continuing.'

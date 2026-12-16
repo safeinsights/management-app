@@ -221,9 +221,10 @@ export function fetchStudyQuery(db: DBExecutor) {
                     .selectFrom('studyJob')
                     .select(['studyJob.studyId', 'studyJob.id as jobId', 'studyJob.createdAt as studyJobCreatedAt'])
                     .select(['studyJob.round as jobRound', 'studyJob.currentStatus as jobCurrentStatus'])
+                    .where('studyJob.sourceOrgId', 'is', null)
                     .distinctOn('studyId')
                     .orderBy('studyId')
-                    // The same rule as latestJobQuery: highest round, then newest id.
+                    // The same rule as latestJobQuery: the study's own jobs, highest round, then newest id.
                     .orderBy('studyJob.round', 'desc')
                     .orderBy('studyJob.id', 'desc')
                     .as('latestStudyJob'),

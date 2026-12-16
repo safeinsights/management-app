@@ -27,6 +27,7 @@ import {
     STUDY_TITLE_MAX_CHARACTERS,
     STUDY_TITLE_OVER_LIMIT_ERROR,
     draftStudyApiSchema,
+    FUSION_MAX_SOURCES,
 } from '@/schema/study-request'
 import { isDesignatedTestLab } from '@/server/db/test-lab'
 import { fusionParticipants, insertFusionParticipants, orgsWithoutCodeEnv } from '@/server/db/fusion'
@@ -44,9 +45,6 @@ async function snapshotCodeEnv(db: Kysely<DB>, studyId: string) {
         .where('id', '=', studyId)
         .execute()
 }
-
-// A hub of this many legs is more than any planned study; the limit keeps the request bounded.
-const FUSION_MAX_SOURCES = 8
 
 const onSaveDraftStudyActionArgsSchema = z.object({
     orgSlug: z.string(),
