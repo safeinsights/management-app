@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
-import { NOTE_DRAFT_COLUMN, SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed'
+import {
+    NOTE_DRAFT_COLUMN,
+    SLUG_TO_STUDY_COLUMN,
+    seedClientId,
+    seedYDocFromLexical,
+    toLexicalJsonIfPlain,
+} from './lexical-seed'
 
 const SAMPLE_LEXICAL_JSON = JSON.stringify({
     root: {
@@ -76,6 +82,18 @@ describe('seedYDocFromLexical', () => {
         // One paragraph, not two.
         expect(seededAgain.get('root', Y.XmlText).length).toBe(1)
         expect(Y.encodeStateAsUpdate(seededAgain)).toEqual(Y.encodeStateAsUpdate(heldByPage))
+    })
+
+    // Another Lexical version can write other operations for the same content. Under one id Yjs would skip them.
+    it('seeds under an id that changes with the Lexical version', () => {
+        expect(seedClientId(SAMPLE_LEXICAL_JSON, '0.53.0')).not.toBe(seedClientId(SAMPLE_LEXICAL_JSON, '0.54.0'))
+
+        const yDoc = new Y.Doc()
+        seedYDocFromLexical(yDoc, SAMPLE_LEXICAL_JSON)
+        const seededIds = [...Y.decodeStateVector(Y.encodeStateVector(yDoc)).keys()]
+        expect(seededIds).toHaveLength(1)
+        // Fails if lexical stops reporting its version.
+        expect(seededIds).not.toContain(seedClientId(SAMPLE_LEXICAL_JSON, 'undefined'))
     })
 
     it('leaves the document its own client id, so later edits do not collide with the seed', () => {
