@@ -1,4 +1,4 @@
-import { createPublicKey, sign as rsaSign, verify as rsaVerify, type KeyObject } from 'node:crypto'
+import { createHash, createPublicKey, sign as rsaSign, verify as rsaVerify, type KeyObject } from 'node:crypto'
 
 // Byte-for-byte the tunnel's signature payload (fusion-tunnel-app src/schemas/bma.ts). The tunnel
 // verifies a peer's blob against the pinned org key, so a difference here rejects every key.
@@ -32,6 +32,10 @@ export const keyBlobSignaturePayload = (input: KeyBlobSignatureInput): Buffer =>
         input.publicKey,
         input.popKey,
     ])
+
+// Not covered by the signature, so it is recomputed before a relay token vouches for it.
+export const tunnelKeyFingerprint = ({ publicKey, popKey }: Pick<KeyBlobSignatureInput, 'publicKey' | 'popKey'>) =>
+    createHash('sha256').update(publicKey).update(popKey).digest('base64url')
 
 // The Setup App signs with the org key; this app only does so in tests.
 export const signKeyBlob = (orgPrivateKey: KeyObject, input: KeyBlobSignatureInput): Buffer =>
