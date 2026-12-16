@@ -266,10 +266,11 @@ export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
     .handler(async ({ params: { studyId }, db }) => {
-        const { fetchCodeEnvForStudyId } = await import('@/server/db/queries')
-        const codeEnv = await fetchCodeEnvForStudyId(studyId, db)
-        const fileNames = codeEnv.starterCodeFileNames ?? []
-        if (fileNames.length === 0) return { starterFiles: [], templateFileName: null }
+        const { fetchCodeEnvForStudyIdOrNull } = await import('@/server/db/queries')
+        // The code page still works with no code env: the starter-code copy skips it the same way.
+        const codeEnv = await fetchCodeEnvForStudyIdOrNull(studyId, db)
+        const fileNames = codeEnv?.starterCodeFileNames ?? []
+        if (!codeEnv || fileNames.length === 0) return { starterFiles: [], templateFileName: null }
 
         const { signedUrlForFile } = await import('@/server/aws')
         const { pathForStarterCode } = await import('@/lib/paths')

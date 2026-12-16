@@ -215,6 +215,17 @@ describe('Workspace Actions', () => {
 
             expect(result.starterFiles).toEqual([])
         })
+
+        // MANAGEMENT-APP-1KD8: the code page loads for a study with no code env, so this must not throw.
+        test('returns no starter files when the study has no code env', async () => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study } = await insertTestStudyJobData({ org, researcherId: user.id, language: 'R' })
+
+            const { getStarterCodeInfoAction } = await import('./workspaces.actions')
+            const result = actionResult(await getStarterCodeInfoAction({ studyId: study.id }))
+
+            expect(result).toEqual({ starterFiles: [], templateFileName: null })
+        })
     })
 
     // OTTER-601: the submit-enable baseline is the last *submission* time, not the round job's
