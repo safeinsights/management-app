@@ -6,6 +6,7 @@ import {
     LambdaMicrovmsClient,
     ResourceNotFoundException,
     RunMicrovmCommand,
+    TerminateMicrovmCommand,
     type MicrovmState,
 } from '@aws-sdk/client-lambda-microvms'
 import {
@@ -25,7 +26,7 @@ import { env } from '@/server/config'
 import { fetchCodeEnvForStudyId } from '@/server/db/queries'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
 import { requireRunnerImage } from './images'
-import { studyEnvironment } from './workspaces'
+import { currentIdeMicrovmId, studyEnvironment } from './workspaces'
 
 // The runner is the study's code environment image with the run agent; see iac's microvm/runner.
 // The IDE's terminal is a session on it, and the two keep the study folder equal.
@@ -45,7 +46,8 @@ export type RunnerAnswer =
     | { ready: true; id: string; endpoint: string; token: string; expiresAt: number; commandLines: CommandLines }
     | { ready: false; message: string }
 
-type RunnerRecord = { microvmId: string; imageVersion: string }
+// ideMicrovmId is the IDE VM the runner syncs with. A record from before it was kept has none.
+type RunnerRecord = { microvmId: string; imageVersion: string; ideMicrovmId?: string }
 // Written before a runner starts, so a second request for the study sees one is on its way.
 type RunnerClaim = { claimedAt: number }
 type StoredRecord = { body: RunnerRecord | RunnerClaim; etag: string }
@@ -114,10 +116,12 @@ async function startRunner(
     config: MicrovmConfig,
     studyId: string,
     image: { imageArn: string; imageVersion: string },
+    ideMicrovmId: string,
 ): Promise<RunnerRecord> {
     // The variables hold the sample-data credentials, and the service logs the run hook payload, so
-    // the agent reads them from a short-lived address instead. The object itself expires after a day
-    // under the bucket's launch/ lifecycle rule (iac management-app/microvm-stack.ts).
+    // the agent reads them from a short-lived address instead. The bucket's launch/ lifecycle rule removes
+    // the object after about 2 days: a day to expire and, as the bucket keeps versions, a day more for
+    // the noncurrent version (iac management-app/microvm-stack.ts).
     const configKey = `launch/${randomUUID()}.json`
     await getS3Client().send(
         new PutObjectCommand({
@@ -150,7 +154,7 @@ async function startRunner(
             clientToken: randomUUID(),
         }),
     )
-    const record: RunnerRecord = { microvmId: run.microvmId!, imageVersion: image.imageVersion }
+    const record: RunnerRecord = { microvmId: run.microvmId!, imageVersion: image.imageVersion, ideMicrovmId }
     await getS3Client().send(
         new PutObjectCommand({
             Bucket: config.workspacesBucket,
@@ -188,6 +192,10 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
     }
 
     const starting: RunnerAnswer = { ready: false, message: 'The run environment is starting.' }
+    // Only an IDE calls this, so its VM is on record unless that record is being replaced.
+    const ideMicrovmId = await currentIdeMicrovmId(studyId)
+    if (!ideMicrovmId) return starting
+
     let record: RunnerRecord
     let vm: Awaited<ReturnType<typeof runnerVm>>
     const stored = await readRecord(config.workspacesBucket, studyId)
@@ -195,11 +203,21 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
 
     // A runner that is in use keeps the image version it started with. A researcher's terminals are
     // sessions on that VM; a new image version reaches the study when this runner has ended.
-    vm = stored && isRunner(stored.body) ? await runnerVm(stored.body.microvmId) : null
-    if (stored && isRunner(stored.body) && vm && REUSABLE.includes(vm.state)) {
-        record = stored.body
+    // A runner serves one IDE VM only. A new IDE VM has no sync record, so with the old runner it
+    // would pull back the files deleted in the app since that runner last synced.
+    const previous = stored && isRunner(stored.body) ? stored.body : null
+    vm = previous ? await runnerVm(previous.microvmId) : null
+    if (previous && vm && REUSABLE.includes(vm.state) && previous.ideMicrovmId === ideMicrovmId) {
+        record = previous
     } else {
         const claim = await claimRunner(config.workspacesBucket, studyId, stored)
+        if (claim && previous && vm && REUSABLE.includes(vm.state)) {
+            await microvms()
+                .send(new TerminateMicrovmCommand({ microvmIdentifier: previous.microvmId }))
+                .catch((e) =>
+                    logger.warn(`[runner study=${studyId}] could not terminate old runner ${previous.microvmId}`, e),
+                )
+        }
         if (!claim) {
             // Another request claimed it first; its runner is the study's.
             const winner = await readRecord(config.workspacesBucket, studyId)
@@ -208,7 +226,7 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
             vm = await waitUntilStarted(record.microvmId)
         } else {
             try {
-                record = await startRunner(config, studyId, image)
+                record = await startRunner(config, studyId, image, ideMicrovmId)
             } catch (e) {
                 // Released so the next request retries now instead of reporting "starting" until the claim expires.
                 await getS3Client()
@@ -237,7 +255,8 @@ export async function ensureRunner(studyId: string, db: DBExecutor): Promise<Run
     const { commandLines } = await fetchCodeEnvForStudyId(studyId, db)
     return {
         ready: true,
-        // The IDE's sync keeps a record for one runner; a new id tells it the record is void.
+        // The IDE's sync keeps a record for one runner; a new id tells it the record is void. With
+        // no record the sync deletes nothing, which is safe only because a new IDE VM gets a new runner.
         id: record.microvmId,
         endpoint: vm.endpoint.startsWith('https://') ? vm.endpoint : `https://${vm.endpoint}`,
         token: auth.authToken!['X-aws-proxy-auth'],

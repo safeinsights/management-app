@@ -81,7 +81,7 @@ describe('claimImageBuild', () => {
 
     // The reconcile must not start the same failed build every 15 minutes, but an admin who saves
     // the url again after correcting the image in Harbor must get a new build.
-    it('claims a build that failed on this layer only when asked to retry', async () => {
+    it('claims a build that failed on this layer only when asked to rebuild', async () => {
         const url = newUrl()
         await claimImageBuild(db, url, 'layer-1')
         await db
@@ -90,12 +90,60 @@ describe('claimImageBuild', () => {
             .where('url', '=', url)
             .execute()
         expect(await claimImageBuild(db, url, 'layer-1')).toBe(false)
-        expect(await claimImageBuild(db, url, 'layer-1', { retryFailed: true })).toBe(true)
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(true)
         expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', error: null })
+    })
+
+    // An org can push new content under the same tag, and a save must build from it.
+    it('claims a url already built on this layer when asked to rebuild, and keeps the usable version', async () => {
+        const url = newUrl()
+        await claimImageBuild(db, url, 'layer-1')
+        await db
+            .updateTable('microvmImage')
+            .set({ status: 'IMAGE-READY', imageVersion: '1.0' })
+            .where('url', '=', url)
+            .execute()
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(true)
+        expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', imageVersion: '1.0' })
+    })
+
+    it('refuses a rebuild while a build is in progress', async () => {
+        const url = newUrl()
+        await claimImageBuild(db, url, 'layer-1')
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(false)
+        await db.updateTable('microvmImage').set({ status: 'IMAGE-RUNNING' }).where('url', '=', url).execute()
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(false)
     })
 })
 
 describe('requestImageBuild', () => {
+    // The tag can name new content in the registry, so every save builds again.
+    it('starts a new build when the url is already built on the current layer', async () => {
+        const url = newUrl()
+        await requestImageBuild(db, url)
+        await db
+            .updateTable('microvmImage')
+            .set({ status: 'IMAGE-READY', imageVersion: '1.0', layerHash: 'layer-1' })
+            .where('url', '=', url)
+            .execute()
+        await requestImageBuild(db, url)
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(2)
+        expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', imageVersion: '1.0' })
+    })
+
+    it('retries a build that failed on the current layer', async () => {
+        const url = newUrl()
+        await requestImageBuild(db, url)
+        await db
+            .updateTable('microvmImage')
+            .set({ status: 'IMAGE-FAILED', error: 'BUILD_ERROR' })
+            .where('url', '=', url)
+            .execute()
+        await requestImageBuild(db, url)
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(2)
+    })
+
+    // Two saves together, or two code environments with one url, must give one build.
     it('starts one build for a new url, with the hash and the current layer', async () => {
         const url = newUrl()
         await requestImageBuild(db, url)

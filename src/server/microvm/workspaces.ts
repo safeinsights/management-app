@@ -89,6 +89,13 @@ async function readRecord(bucket: string, studyId: string): Promise<MicrovmRecor
     return stored && isLaunched(stored.body) ? stored.body : null
 }
 
+/** The id of the study's IDE MicroVM, or null while there is none or one is still being claimed. */
+export async function currentIdeMicrovmId(studyId: string): Promise<string | null> {
+    const config = await getMicrovmConfig()
+    if (!config) return null
+    return (await readRecord(config.workspacesBucket, studyId))?.microvmId ?? null
+}
+
 const lostRace = (e: unknown) => e instanceof S3ServiceException && [409, 412].includes(e.$metadata.httpStatusCode ?? 0)
 
 /**
@@ -197,8 +204,9 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
     const study = await studyPayload(studyId)
 
     const syncToken = randomBytes(32).toString('base64url')
-    // It holds secrets and outlives its 300 s url: the workspaces bucket expires launch/ after a day
-    // (iac management-app/microvm-stack.ts, lifecycleRules).
+    // It holds secrets and outlives its 300 s url: the workspaces bucket removes launch/ objects after
+    // about 2 days, a day to expire and, as the bucket keeps versions, a day more for the noncurrent
+    // version (iac management-app/microvm-stack.ts, lifecycleRules).
     const configKey = `launch/${randomUUID()}.json`
     const configUrl = await getSignedUrl(
         getS3Client(),
@@ -345,7 +353,8 @@ export async function getMicrovmLaunchStatus(
         // A suspended MicroVM resumes on its first request, so it is as good as running.
         if (vm.state !== 'PENDING') {
             const token = await launchToken(config, studyId, user)
-            const url = `https://${config.ideDomain}/_auth/${studyId}/?t=${token}`
+            // Each study's IDE has its own origin, so a page in one study cannot use another study's cookies.
+            const url = `https://${studyId}.${config.ideDomain}/_auth/?t=${token}`
             return status({ reason: `MicroVM ${vm.state}`, url })
         }
         if (Date.now() > deadline) return status({ reason: 'MicroVM is starting' })

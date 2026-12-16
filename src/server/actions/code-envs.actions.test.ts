@@ -1463,9 +1463,9 @@ describe('run environment image', () => {
         expect(vi.mocked(requestImageBuild).mock.calls[0][1]).toBe(url)
     })
 
-    // A save is the admin's only way to retry a failed build. requestImageBuild starts nothing for a
-    // url whose image is built or building, so asking on every save costs one query.
-    it('asks again on a save that keeps the url, so that a failed build can be retried', async () => {
+    // The tag can name new content in the registry, and a save is the admin's only way to get it
+    // into the image or to retry a failed build.
+    it('asks again on a save that keeps the url, so that the image is built again', async () => {
         const { org } = await mockSessionWithTestData({ isAdmin: true })
         const codeEnv = await insertTestCodeEnv({ orgId: org.id, language: 'R', isTesting: true })
         vi.mocked(requestImageBuild).mockClear()

@@ -18,13 +18,14 @@ export const IN_PROGRESS_STATUSES: MicrovmImageStatus[] = ['IMAGE-PENDING', 'IMA
  *
  * The row is the lock: one build for each url at a time, however many code environments name it.
  * A url already attempted on this layer is left alone, built or failed, unless the caller asks to
- * retry a failure. The usable version stays in the row, so launches continue during a rebuild.
+ * rebuild: the tag can name new content in the registry, which only a new build picks up. The
+ * usable version stays in the row, so launches continue during a rebuild.
  */
 export async function claimImageBuild(
     db: DBExecutor,
     url: string,
     layerHash: string,
-    opts: { retryFailed?: boolean } = {},
+    opts: { rebuild?: boolean } = {},
 ): Promise<boolean> {
     const inserted = await db
         .insertInto('microvmImage')
@@ -39,12 +40,7 @@ export async function claimImageBuild(
         .set({ status: 'IMAGE-PENDING', attemptedLayerHash: layerHash, error: null, updatedAt: new Date() })
         .where('url', '=', url)
         .where('status', 'not in', IN_PROGRESS_STATUSES)
-        .where((eb) =>
-            eb.or([
-                eb('attemptedLayerHash', 'is distinct from', layerHash),
-                ...(opts.retryFailed ? [eb('status', '=', 'IMAGE-FAILED' as const)] : []),
-            ]),
-        )
+        .$if(!opts.rebuild, (qb) => qb.where('attemptedLayerHash', 'is distinct from', layerHash))
         .returning('id')
         .executeTakeFirst()
     return !!updated
@@ -55,7 +51,7 @@ export async function startImageBuild(
     db: DBExecutor,
     url: string,
     config: MicrovmConfig,
-    opts: { retryFailed?: boolean } = {},
+    opts: { rebuild?: boolean } = {},
 ): Promise<boolean> {
     if (!(await claimImageBuild(db, url, config.layerHash, opts))) return false
     try {
@@ -84,8 +80,9 @@ export async function startImageBuild(
 }
 
 /**
- * Called on every save of a code environment. It starts a build for a url that has no image, whose
- * image is on an older IDE layer, or whose last build failed: a save is the admin's way to retry.
+ * Called on every save of a code environment. It starts a build unless one is in progress, also
+ * for a url already built: an org can push new content under the same tag, and a save is the
+ * admin's way to get it, or to retry a failed build.
  */
 export async function requestImageBuild(db: DBExecutor, url: string): Promise<void> {
     if (SIMULATE_CODE_BUILD) {
@@ -113,7 +110,7 @@ export async function requestImageBuild(db: DBExecutor, url: string): Promise<vo
         return
     }
     if (!config) return
-    await startImageBuild(db, url, config, { retryFailed: true })
+    await startImageBuild(db, url, config, { rebuild: true })
 }
 
 export function imageNotReadyMessage(status: MicrovmImageStatus | undefined): string {

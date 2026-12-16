@@ -14,8 +14,10 @@ import {
     GetMicrovmCommand,
     LambdaMicrovmsClient,
     RunMicrovmCommand,
+    TerminateMicrovmCommand,
 } from '@aws-sdk/client-lambda-microvms'
 import { db } from '@/database'
+import logger from '@/lib/logger'
 import { insertTestCodeEnv, insertTestStudyOnly } from '@/tests/unit.helpers'
 import { ensureRunner } from './runner'
 
@@ -25,9 +27,14 @@ const config = {
     workspacesBucket: 'workspaces',
     runnerLogGroup: '/aws/lambda-microvms/runner-test',
 }
+// The study's IDE VM, as its workspace record names it; null while there is none or it is claimed.
+let ideMicrovmId: string | null = 'ide-1'
 // Plain functions: the suite resets vi.fn() implementations between tests.
 vi.mock('./config', () => ({ getMicrovmConfig: async () => config }))
-vi.mock('./workspaces', () => ({ studyEnvironment: async () => ({ DATA_PATH: 's3://bucket/sample' }) }))
+vi.mock('./workspaces', () => ({
+    studyEnvironment: async () => ({ DATA_PATH: 's3://bucket/sample' }),
+    currentIdeMicrovmId: async () => ideMicrovmId,
+}))
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: async () => 'https://s3/launch-config' }))
 
 const s3 = mockClient(S3Client)
@@ -53,6 +60,7 @@ const studyWithImage = async (image: { imageVersion: string | null; status?: 'IM
 }
 
 beforeEach(() => {
+    ideMicrovmId = 'ide-1'
     s3.reset()
     microvms.reset()
     s3.on(GetObjectCommand).rejects(new NoSuchKey({ message: 'none', $metadata: {} }))
@@ -60,6 +68,7 @@ beforeEach(() => {
     microvms.on(RunMicrovmCommand).resolves({ microvmId: 'runner-new' })
     microvms.on(GetMicrovmCommand).resolves({ state: 'RUNNING', endpoint: 'abc.lambda-microvm.example' })
     microvms.on(CreateMicrovmAuthTokenCommand).resolves({ authToken: { 'X-aws-proxy-auth': 'the-runner-token' } })
+    microvms.on(TerminateMicrovmCommand).resolves({})
 })
 
 describe('ensureRunner', () => {
@@ -138,7 +147,11 @@ describe('ensureRunner', () => {
             .commandCalls(PutObjectCommand)
             .filter((call) => call.args[0].input.Key === `studies/${study.id}/runner.json`)
             .at(-1)
-        expect(JSON.parse(String(record!.args[0].input.Body))).toEqual({ microvmId: 'runner-new', imageVersion: '2.0' })
+        expect(JSON.parse(String(record!.args[0].input.Body))).toEqual({
+            microvmId: 'runner-new',
+            imageVersion: '2.0',
+            ideMicrovmId: 'ide-1',
+        })
     })
 
     // Two requests that both find no runner must not start two: the second would split the study's
@@ -176,7 +189,7 @@ describe('ensureRunner', () => {
             const key = `studies/${study.id}/runner.json`
             s3.on(GetObjectCommand, { Key: key })
                 .rejectsOnce(new NoSuchKey({ message: 'none', $metadata: {} }))
-                .resolves({ Body: body({ microvmId: 'runner-winner', imageVersion: '2.0' }) })
+                .resolves({ Body: body({ microvmId: 'runner-winner', imageVersion: '2.0', ideMicrovmId: 'ide-1' }) })
             s3.on(PutObjectCommand, { Key: key }).rejects(preconditionFailed())
 
             const answer = await ensureRunner(study.id, db)
@@ -210,12 +223,134 @@ describe('ensureRunner', () => {
             const [claim] = s3.commandCalls(PutObjectCommand, { Key: `studies/${study.id}/runner.json` })
             expect(claim.args[0].input.IfMatch).toBe('"stale-claim"')
         })
+
+        // Both requests come from the IDE VM that replaced the one the runner on record belongs to.
+        it('starts one runner, and ends the old one once, when two requests come from a new IDE VM', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            const key = `studies/${study.id}/runner.json`
+            ideMicrovmId = 'ide-2'
+            // S3's conditional writes, so that the two requests race on one record.
+            let etags = 1
+            let current: { body: object; etag: string } | null = {
+                body: { microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' },
+                etag: '"e1"',
+            }
+            s3.on(GetObjectCommand, { Key: key }).callsFake(async () => {
+                if (!current) throw new NoSuchKey({ message: 'none', $metadata: {} })
+                return { Body: body(current.body), ETag: current.etag }
+            })
+            s3.on(PutObjectCommand, { Key: key }).callsFake(async (input) => {
+                if (input.IfMatch && input.IfMatch !== current?.etag) throw preconditionFailed()
+                if (input.IfNoneMatch && current) throw preconditionFailed()
+                current = { body: JSON.parse(String(input.Body)), etag: `"e${++etags}"` }
+                return { ETag: current.etag }
+            })
+            microvms.on(GetMicrovmCommand, { microvmIdentifier: 'runner-old' }).resolves({
+                state: 'SUSPENDED',
+                endpoint: 'old.lambda-microvm.example',
+            })
+
+            const answers = await Promise.all([ensureRunner(study.id, db), ensureRunner(study.id, db)])
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(1)
+            const terminated = microvms.commandCalls(TerminateMicrovmCommand)
+            expect(terminated).toHaveLength(1)
+            expect(terminated[0].args[0].input.microvmIdentifier).toBe('runner-old')
+            for (const answer of answers) {
+                if (answer.ready) expect(answer.id).toBe('runner-new')
+                else expect(answer).toEqual({ ready: false, message: 'The run environment is starting.' })
+            }
+            expect(answers.some((answer) => answer.ready)).toBe(true)
+        })
+    })
+
+    // https://github.com/safeinsights/iac/pull/256#discussion_r4931913305
+    // A new IDE VM has no sync record. With the old runner it would pull back every file the
+    // researcher deleted in the app since that runner last synced, and make .conflict files.
+    describe('when the study has a new IDE VM', () => {
+        const runnerRecord = (studyId: string, record: object) =>
+            s3.on(GetObjectCommand, { Key: `studies/${studyId}/runner.json` }).resolves({
+                Body: body(record),
+                ETag: '"runner-etag"',
+            })
+
+        beforeEach(() => {
+            microvms.on(GetMicrovmCommand, { microvmIdentifier: 'runner-old' }).resolves({
+                state: 'SUSPENDED',
+                endpoint: 'old.lambda-microvm.example',
+            })
+        })
+
+        it('starts a new runner and ends the one the old IDE used', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            runnerRecord(study.id, { microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' })
+            ideMicrovmId = 'ide-2'
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(1)
+            const terminated = microvms.commandCalls(TerminateMicrovmCommand)
+            expect(terminated).toHaveLength(1)
+            expect(terminated[0].args[0].input.microvmIdentifier).toBe('runner-old')
+            expect(answer).toMatchObject({ ready: true, id: 'runner-new' })
+            const [claim] = s3.commandCalls(PutObjectCommand, { Key: `studies/${study.id}/runner.json` })
+            expect(claim.args[0].input.IfMatch).toBe('"runner-etag"')
+        })
+
+        it('keeps the runner, and ends nothing, while the IDE VM is the same', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            runnerRecord(study.id, { microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' })
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+            expect(microvms.commandCalls(TerminateMicrovmCommand)).toHaveLength(0)
+            expect(answer).toMatchObject({ ready: true, id: 'runner-old' })
+        })
+
+        // A record from before runners were tied to an IDE VM cannot show which IDE it synced with.
+        it('starts a new runner for a record that names no IDE VM', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            runnerRecord(study.id, { microvmId: 'runner-old', imageVersion: '2.0' })
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(1)
+            expect(answer).toMatchObject({ ready: true, id: 'runner-new' })
+        })
+
+        it('still answers with the new runner when the old one cannot be ended', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            runnerRecord(study.id, { microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' })
+            ideMicrovmId = 'ide-2'
+            const failure = new Error('terminate failed')
+            microvms.on(TerminateMicrovmCommand).rejects(failure)
+            const warn = vi.spyOn(logger, 'warn')
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(answer).toMatchObject({ ready: true, id: 'runner-new' })
+            expect(warn).toHaveBeenCalledWith(expect.stringContaining('runner-old'), failure)
+            warn.mockRestore()
+        })
+
+        it('says the runner is starting while the IDE VM is not on record', async () => {
+            const study = await studyWithImage({ imageVersion: '2.0' })
+            runnerRecord(study.id, { microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' })
+            ideMicrovmId = null
+
+            const answer = await ensureRunner(study.id, db)
+
+            expect(answer).toEqual({ ready: false, message: 'The run environment is starting.' })
+            expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+            expect(microvms.commandCalls(TerminateMicrovmCommand)).toHaveLength(0)
+        })
     })
 
     it.each(['RUNNING', 'SUSPENDED'] as const)('uses the runner the study has when it is %s', async (state) => {
         const study = await studyWithImage({ imageVersion: '2.0' })
         s3.on(GetObjectCommand, { Key: `studies/${study.id}/runner.json` }).resolves({
-            Body: body({ microvmId: 'runner-old', imageVersion: '2.0' }),
+            Body: body({ microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' }),
         })
         microvms.on(GetMicrovmCommand).resolves({ state, endpoint: 'old.lambda-microvm.example' })
 
@@ -233,7 +368,7 @@ describe('ensureRunner', () => {
     it('keeps a runner that is in use on the image version it started with', async () => {
         const study = await studyWithImage({ imageVersion: '3.0' })
         s3.on(GetObjectCommand, { Key: `studies/${study.id}/runner.json` }).resolves({
-            Body: body({ microvmId: 'runner-old', imageVersion: '2.0' }),
+            Body: body({ microvmId: 'runner-old', imageVersion: '2.0', ideMicrovmId: 'ide-1' }),
         })
 
         const answer = await ensureRunner(study.id, db)

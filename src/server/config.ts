@@ -10,6 +10,7 @@ const envSchema = z.object({
     SIMULATE_CODE_BUILD: z.string().optional(),
     SINGLE_USER_EDITING: z.string().optional(),
     SECRETS_ARN: z.string().optional(),
+    MICROVM_RECONCILE_SECRET_ARN: z.string().optional(),
     DB_SECRET_ARN: z.string().optional(),
     DATABASE_URL: z.string().optional(),
     AWS_REGION: z.string().optional(),
@@ -131,6 +132,13 @@ export async function getConfigValue(key: ConfigKey, throwIfNotFound = true): Pr
     if (throwIfNotFound && !secret[key]) throw new Error(`failed to find ${key} in config`)
 
     return secret[key] ?? null
+}
+
+// The image reconcile schedule has its own secret, so that caller can read none of SECRETS_ARN.
+export async function getReconcileToken(): Promise<string | null> {
+    const arn = env.MICROVM_RECONCILE_SECRET_ARN
+    if (!arn) return null
+    return (await cachedSecrets(arn)).token || null
 }
 
 export async function databaseURL(): Promise<string> {

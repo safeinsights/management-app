@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, vi } from 'vitest'
+import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { mockClient } from 'aws-sdk-client-mock'
 import { db } from '@/database'
 import * as apiHandler from './route'
 
@@ -33,6 +35,22 @@ const ready = (url: string, imageVersion = '1.0', layerHash = 'layer-1') => ({
 test('refuses a wrong token', async () => {
     const resp = await post({ url: newUrl(), status: 'IMAGE-RUNNING' }, 'wrong')
     expect(resp.status).toBe(401)
+})
+
+// The reconcile schedule's token proves only that the caller is the schedule, not a build.
+test('refuses the reconcile token', async () => {
+    const reconcileToken = 'test-reconcile-token'
+    const originalArn = process.env.MICROVM_RECONCILE_SECRET_ARN
+    process.env.MICROVM_RECONCILE_SECRET_ARN = 'arn:aws:secretsmanager:us-east-1:123:secret:results-route-test'
+    const secretsManagerMock = mockClient(SecretsManagerClient)
+    secretsManagerMock.on(GetSecretValueCommand).resolves({ SecretString: JSON.stringify({ token: reconcileToken }) })
+    try {
+        expect((await post({ url: newUrl(), status: 'IMAGE-RUNNING' }, reconcileToken)).status).toBe(401)
+    } finally {
+        secretsManagerMock.restore()
+        if (originalArn === undefined) delete process.env.MICROVM_RECONCILE_SECRET_ARN
+        else process.env.MICROVM_RECONCILE_SECRET_ARN = originalArn
+    }
 })
 
 test('IMAGE-RUNNING marks the claimed row as running', async () => {

@@ -15,7 +15,13 @@ import {
 import { GetMicrovmCommand, LambdaMicrovmsClient } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
-import { applyMicrovmFileSync, getMicrovmLaunchStatus, hasUnpushedMicrovmEdits, readSyncHeartbeat } from './workspaces'
+import {
+    applyMicrovmFileSync,
+    currentIdeMicrovmId,
+    getMicrovmLaunchStatus,
+    hasUnpushedMicrovmEdits,
+    readSyncHeartbeat,
+} from './workspaces'
 
 vi.mock('@/server/config', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@/server/config')>()),
@@ -39,7 +45,7 @@ const config = {
     sampleDataSecrets: [],
     workspacesBucket: 'workspaces',
     logGroup: '/aws/lambda-microvms/crate-ide-sandbox',
-    ideDomain: 'ide.example.cloudfront.net',
+    ideDomain: 'code.example.org',
     launchTokenSecret: 'MicrovmLaunchTokenKey',
 }
 const launchKey = 'the-launch-key'
@@ -232,6 +238,26 @@ describe('hasUnpushedMicrovmEdits', () => {
     })
 })
 
+describe('currentIdeMicrovmId', () => {
+    it('is the id of the launched IDE MicroVM', async () => {
+        expect(await currentIdeMicrovmId(studyId)).toBe(microvmId)
+    })
+
+    it('is null while a launch holds the claim', async () => {
+        s3.on(GetObjectCommand, { Key: `studies/${studyId}/microvm.json` }).resolves({
+            Body: recordBody({ claimedAt: Date.now() }),
+        })
+        expect(await currentIdeMicrovmId(studyId)).toBeNull()
+    })
+
+    it('is null for a study whose IDE was never launched', async () => {
+        s3.on(GetObjectCommand, { Key: `studies/${studyId}/microvm.json` }).rejects(
+            new NoSuchKey({ message: 'none', $metadata: {} }),
+        )
+        expect(await currentIdeMicrovmId(studyId)).toBeNull()
+    })
+})
+
 describe('getMicrovmLaunchStatus', () => {
     it('hands back an IDE url carrying a launch token for the study once the MicroVM runs', async () => {
         microvms.on(GetMicrovmCommand).resolves({ state: 'RUNNING' })
@@ -240,7 +266,8 @@ describe('getMicrovmLaunchStatus', () => {
 
         expect(status.failed).toBe(false)
         const url = new URL(status.url!)
-        expect(`${url.origin}${url.pathname}`).toBe(`https://${config.ideDomain}/_auth/${studyId}/`)
+        // Each study's IDE has its own origin, so a page in one study cannot read another study's IDE.
+        expect(`${url.origin}${url.pathname}`).toBe(`https://${studyId}.${config.ideDomain}/_auth/`)
         const [payload, signature] = url.searchParams.get('t')!.split('.')
         expect(signature).toBe(createHmac('sha256', launchKey).update(payload).digest('base64url'))
         const claims = JSON.parse(Buffer.from(payload, 'base64url').toString())
