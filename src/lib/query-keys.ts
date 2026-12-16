@@ -53,6 +53,7 @@ export const queryKeys = {
     currentUserInfo: (clerkUserId: string | undefined) => ['current-user-info', clerkUserId] as const,
     userOrgs: () => ['user-orgs'] as const,
     researcherProfile: () => ['researcher-profile'] as const,
+    professionalProfile: () => ['professional-profile'] as const,
     linkPreview: (pathname: string | null) => ['link-preview', pathname] as const,
 
     orgs: () => ['orgs'] as const,
