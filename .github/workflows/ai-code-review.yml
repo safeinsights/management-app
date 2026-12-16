@@ -8,6 +8,9 @@
 # bot-authored PRs are skipped too.
 # The job fails while an Important finding is open or while the PR changes a rule file (CLAUDE.md,
 # AGENTS.md, REVIEW.md). An approval of the head commit from a person with write access passes it.
+# `judge: true` runs the v6 risk vote in observe mode: the review also says if enforce mode would pass
+# the PR without a person, but the check result does not change. .github/ai-review.json holds the
+# settings and the extra protected paths; the review reads it from the base commit.
 # Pinned to the ci-workflows release commit, tag in the comment; Dependabot bumps the SHA.
 name: AI code review
 on:
@@ -25,6 +28,7 @@ jobs:
             contents: read
             pull-requests: write
             id-token: write
-        uses: safeinsights/ci-workflows/.github/workflows/ai-code-review.yaml@da2aeb1d4b7e95e7b811325ffb99046e5ad5eb1d # v5.0.0
+        uses: safeinsights/ci-workflows/.github/workflows/ai-code-review.yaml@8dcaee002b636e72ea642706bf66d0c2b58b56af # v6.0.0
         with:
             depth: standard
+            judge: true

@@ -1,0 +1,4 @@
+{
+    "depth": "standard",
+    "protectedPaths": ["src/database/migrations/**", "Jenkinsfile", "trivy.yaml"]
+}
