@@ -10,7 +10,6 @@
         ]
     },
     "env": { "DB_PASSWORD": "example" },
-    "claudeApiKey": "example-key",
     "sync": {
         "url": "https://app.example.org/api/microvm/files",
         "token": "example-token",

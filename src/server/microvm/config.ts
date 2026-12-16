@@ -18,7 +18,6 @@ export type MicrovmConfig = {
     workspacesBucket: string
     logGroup: string
     ideDomain: string
-    claudeApiKeySecret: string
     // HMAC key for launch tokens, which the IDE's CloudFront login function verifies.
     launchTokenSecret: string
 }

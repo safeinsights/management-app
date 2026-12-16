@@ -67,7 +67,6 @@ beforeEach(() => {
                 sampleDataSecrets: [],
                 workspacesBucket: 'workspaces',
                 logGroup: '/aws/lambda-microvms/ide-test',
-                claudeApiKeySecret: '',
             }),
         },
     })

@@ -40,7 +40,6 @@ const config = {
     workspacesBucket: 'workspaces',
     logGroup: '/aws/lambda-microvms/crate-ide-sandbox',
     ideDomain: 'ide.example.cloudfront.net',
-    claudeApiKeySecret: '',
     launchTokenSecret: 'MicrovmLaunchTokenKey',
 }
 const launchKey = 'the-launch-key'

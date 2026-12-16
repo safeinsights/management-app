@@ -140,10 +140,6 @@ const secretString = async (name: string) => {
     return SecretString
 }
 
-async function claudeApiKey(config: MicrovmConfig): Promise<string | undefined> {
-    return config.claudeApiKeySecret ? secretString(config.claudeApiKeySecret) : undefined
-}
-
 // Each sample-data secret holds one <PARTNER>_<DB>_DB_URL key, which the IDE reads from an environment
 // variable of the same name. A database whose secret is missing is skipped rather than
 // failing the launch, as a cluster may not be deployed in every environment.
@@ -192,8 +188,7 @@ export async function studyPayload(studyId: string): Promise<{ files: StudyPaylo
 // The environment and the secrets stay out of the run hook payload, which Lambda logs and keeps with
 // the MicroVM: a code environment's variables can hold credentials too.
 async function launchSecrets(config: MicrovmConfig, studyId: string) {
-    const [apiKey, env] = await Promise.all([claudeApiKey(config), studyEnvironment(config, studyId)])
-    return { claudeApiKey: apiKey, env }
+    return { env: await studyEnvironment(config, studyId) }
 }
 
 async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<string> {
