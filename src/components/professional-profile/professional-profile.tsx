@@ -5,8 +5,11 @@ import dayjs from 'dayjs'
 import { Button, Container, Divider, Group, Loader, Paper, Select, Stack, Text, Title } from '@mantine/core'
 import { FormFieldLabel } from '@/components/form-field-label'
 import { PageHeader } from '@/components/page-header'
+import { AffiliationSection } from './affiliation-section'
+import { ResearchWorkSection } from './research-work-section'
 import type { ProfessionalProfileData } from './use-professional-profile'
-import { profileFieldId, useProfileForm, type ProfileForm } from './use-profile-form'
+import { useProfileForm, type ProfileForm } from './use-profile-form'
+import { profileFieldId } from './use-profile-list'
 
 export function ProfessionalProfileLayout({ children }: { children: ReactNode }) {
     return (
@@ -112,6 +115,8 @@ function ProfileCard({ data }: { data: ProfessionalProfileData }) {
                 <Stack gap="lg">
                     <ProfileHeader profile={profile} emails={data.verifiedEmails} />
                     <Divider />
+                    <AffiliationSection profile={profile} data={data} />
+                    <ResearchWorkSection profile={profile} data={data} />
                     <ProfileFooter profile={profile} />
                 </Stack>
             </form>
