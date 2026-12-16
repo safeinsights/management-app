@@ -7,6 +7,9 @@ import { v7 as uuidv7 } from 'uuid'
 import { db, sql } from '@/database'
 import type { Language, StudyJobStatus, StudyStatus } from '@/database/types'
 import { pathForLegalDocumentVersion, pathForStudyJobCodeFile } from '@/lib/paths'
+import { insertFusionParticipants } from '@/server/db/fusion'
+import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
+import { jobOrgId } from '@/server/db/latest-job'
 import { findOrCreateLegalDocument, writeStudyAgreementVersion } from '@/server/db/legal-document'
 import { getS3Client, s3BucketName, withS3Prefix } from '@/server/aws'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
@@ -684,6 +687,56 @@ export async function seedOrg({
             .execute()
     }
     return { id: org.id, slug, name }
+}
+
+export type SeededFusionOrgs = { lab: SeededOrgRef; destination: SeededOrgRef; source: SeededOrgRef }
+
+// A lab and two Data Partners enabled for fusion. Orgs of their own, because the flag on a fixture
+// org would put the fusion field in front of every other worker's proposal.
+export async function seedFusionOrgs(): Promise<SeededFusionOrgs> {
+    const lab = await seedOrg({ type: 'lab', memberRoles: ['researcher'] })
+    const destination = await seedOrg({ type: 'enclave', memberRoles: ['reviewer'] })
+    const source = await seedOrg({ type: 'enclave', memberRoles: ['reviewer'] })
+    for (const org of [lab, destination, source]) await setOrgFusionEnabled(db, { orgId: org.id, enabled: true })
+    for (const org of [destination, source]) {
+        await seedCodeEnv({ orgSlug: org.slug, name: 'R', identifier: 'r_fusion', scanStatus: 'SCAN-COMPLETE' })
+        await db.insertInto('orgDataSource').values({ orgId: org.id, name: 'Student Activity Logs' }).execute()
+    }
+    return { lab, destination, source }
+}
+
+export async function seedApprovedFusionStudy(
+    title: string,
+    { lab, destination, source }: SeededFusionOrgs,
+): Promise<SeedResult> {
+    const { study } = await insertStudy({
+        title,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        labSlug: lab.slug,
+        enclaveSlug: destination.slug,
+    })
+    await db.updateTable('study').set({ isFusion: true }).where('id', '=', study.id).execute()
+    await insertFusionParticipants(db, {
+        studyId: study.id,
+        destinationOrgId: destination.id,
+        sourceOrgIds: [source.id],
+    })
+    return { studyId: study.id }
+}
+
+export async function submittedMainFilesByOrg(studyId: string) {
+    const rows = await db
+        .selectFrom('studyJob')
+        .innerJoin('study', 'study.id', 'studyJob.studyId')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
+        .innerJoin('studyJobFile', 'studyJobFile.studyJobId', 'studyJob.id')
+        .select(['org.slug', 'studyJobFile.name'])
+        .where('studyJob.studyId', '=', studyId)
+        .where('studyJob.currentStatus', '!=', 'INITIATED')
+        .where('studyJobFile.fileType', '=', 'MAIN-CODE')
+        .execute()
+    return Object.fromEntries(rows.map(({ slug, name }) => [slug, name]))
 }
 
 export async function orgMemberIsAdmin(userId: string, orgSlug: string): Promise<boolean> {

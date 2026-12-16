@@ -4,10 +4,27 @@ import { reportMutationError } from '@/components/errors'
 import { showUploadFailed, showUploadSucceeded } from '@/components/study/upload-notifications'
 import { queryKeys } from '@/lib/query-keys'
 import {
+    ACCEPTED_FILE_FORMATS_TEXT,
+    hasAcceptedExtension,
+    MAX_UPLOAD_FILE_BYTES,
+    MAX_UPLOAD_FILE_TEXT,
+} from '@/lib/types'
+import { sanitizeFileName } from '@/lib/utils'
+import {
     deleteFusionSourceFileAction,
     listFusionSourceFilesAction,
     uploadFusionSourceFileAction,
 } from '@/server/actions/fusion-code.actions'
+
+// The study's own table asks before replacing a file; here an existing one has to be deleted first.
+export const uploadRefusalOf = (file: File, existingNames: string[]) => {
+    if (!hasAcceptedExtension(file.name)) return ACCEPTED_FILE_FORMATS_TEXT
+    if (file.size > MAX_UPLOAD_FILE_BYTES) return MAX_UPLOAD_FILE_TEXT
+    if (existingNames.includes(sanitizeFileName(file.name))) {
+        return 'A file with this name already exists. Delete it first to replace it.'
+    }
+    return null
+}
 
 const UPLOAD_RETRY_MESSAGE = 'Check your connection and try again.'
 
@@ -66,7 +83,14 @@ export function useFusionSourceCode({ studyId, isFusion }: { studyId: string; is
 
     const uploadMutation = useMutation({
         mutationFn: async ({ orgSlug, files }: { orgSlug: string; files: File[] }) => {
+            const existingNames =
+                sources.find((source) => source.slug === orgSlug)?.files.map((existing) => existing.name) ?? []
             for (const file of files) {
+                const refusal = uploadRefusalOf(file, existingNames)
+                if (refusal) {
+                    showUploadFailed(file.name, refusal)
+                    continue
+                }
                 const result = await uploadFusionSourceFileAction({ studyId, orgSlug, file })
                 if ('error' in result) {
                     showUploadFailed(file.name, UPLOAD_RETRY_MESSAGE)

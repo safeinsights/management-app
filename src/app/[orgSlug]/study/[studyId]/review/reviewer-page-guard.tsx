@@ -20,7 +20,7 @@ export async function reviewerPageGuard(orgSlug: string, studyId: string): Promi
     const session = await sessionFromClerk()
     if (!session) return { ok: false, render: <AccessDeniedAlert /> }
 
-    const study = await getStudyAction({ studyId })
+    const study = await getStudyAction({ studyId, orgSlug })
     if (isActionError(study) || !study) return { ok: false, render: notFound }
 
     // Gated on the review ability, not org membership, so an SI admin can review any org's study.

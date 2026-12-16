@@ -3,6 +3,7 @@
 import { ActionFailure, throwNotFound } from '@/lib/errors'
 import { ActionSuccessType } from '@/lib/types'
 import { markStudyOpened } from '@/server/db/mutations'
+import { reviewingParticipant } from '@/server/fusion/review'
 import { toRecord } from '@/lib/permissions'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
@@ -20,10 +21,11 @@ export const markStudyOpenedAction = new Action('markStudyOpenedAction', { perfo
     })
 
 export const getStudyAction = new Action('getStudyAction')
-    .params(z.object({ studyId: z.string() }))
+    // orgSlug: the organization whose page this is, which decides who a fusion study is reviewed for.
+    .params(z.object({ studyId: z.string(), orgSlug: z.string().optional() }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ params: { studyId }, db, session }) => {
+    .handler(async ({ params: { studyId, orgSlug }, db, session }) => {
         const study = await fetchStudyQuery(db)
             .where('study.id', '=', studyId)
             .innerJoin('org', 'org.id', 'study.orgId')
@@ -67,8 +69,7 @@ export const getStudyAction = new Action('getStudyAction')
             .executeTakeFirstOrThrow(throwNotFound('Study'))
 
         // The Data Partner this viewer reviews a fusion study for; null for anyone else.
-        const memberOf = new Set(Object.values(session?.orgs ?? {}).map((org) => org.id))
-        const reviewingOrgId = study.fusionParticipants.find((org) => memberOf.has(org.orgId))?.orgId ?? null
+        const reviewingOrgId = reviewingParticipant(study.fusionParticipants, session, orgSlug)?.orgId ?? null
         return { ...study, reviewingOrgId }
     })
 

@@ -18,7 +18,7 @@ import {
     userEvent,
     waitFor,
 } from '@/tests/unit.helpers'
-import { disabledReasonOf, mainFileOf, useFusionSourceCode } from '@/hooks/use-fusion-source-code'
+import { disabledReasonOf, mainFileOf, uploadRefusalOf, useFusionSourceCode } from '@/hooks/use-fusion-source-code'
 import { onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
 import { FusionSourceCodeSection } from './fusion-source-code-section'
@@ -103,6 +103,14 @@ describe('FusionSourceCodeSection', () => {
         expect(screen.queryByTestId('fusion-source-code-section')).not.toBeInTheDocument()
         expect(screen.getByTestId('reason')).toBeEmptyDOMElement()
     })
+})
+
+it('refuses a wrong type, an oversized file and a name already taken, each by its own reason', () => {
+    const file = (name: string, size = 1) => new File(['x'.repeat(size)], name)
+    expect(uploadRefusalOf(file('notes.docx'), [])).toContain('Accepted formats')
+    expect(uploadRefusalOf(file('big.R', 4 * 1024 * 1024), [])).toContain('Maximum file size')
+    expect(uploadRefusalOf(file('a.R'), ['a.R'])).toContain('already exists')
+    expect(uploadRefusalOf(file('a.R'), ['b.R'])).toBeNull()
 })
 
 describe('the main file of a source', () => {

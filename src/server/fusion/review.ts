@@ -8,22 +8,29 @@ import { fusionEnabledOrgIds } from '@/server/db/fusion-flags'
 
 export type FusionProposalOutcome = 'approved' | 'rejected' | 'changes-requested' | 'waiting'
 
+// The participant a reviewer acts for: the page's organization, since one reviewer can belong to
+// several Data Partners of a study. Off those pages only a sole membership is unambiguous.
+export function reviewingParticipant<T extends { orgId: string; slug: string }>(
+    participants: T[],
+    session: UserSession | null | undefined,
+    orgSlug?: string,
+): T | undefined {
+    const memberOf = new Set(Object.values(session?.orgs ?? {}).map((org) => org.id))
+    const candidates = participants.filter((participant) => memberOf.has(participant.orgId))
+    return (
+        candidates.find((participant) => participant.slug === orgSlug) ??
+        (candidates.length === 1 ? candidates[0] : undefined)
+    )
+}
+
 // The organization a reviewer decides for. Membership is checked here and not left to the ability:
 // an SI admin's `manage all` passes every rule, and a decision has to belong to one participant.
 export async function decidingOrgFor(
     db: DBExecutor,
     { studyId, session, orgSlug }: { studyId: string; session: UserSession; orgSlug: string },
 ) {
-    const participants = await fusionParticipants(db, studyId)
-    const memberOf = new Set(
-        Object.values(session.orgs)
-            .filter((org) => org.type === 'enclave')
-            .map((org) => org.id),
-    )
-    const candidates = participants.filter((participant) => memberOf.has(participant.orgId))
-    // The page's organization when the reviewer belongs to several participants.
-    const org = candidates.find((participant) => participant.slug === orgSlug) ?? candidates[0]
-    if (!org || (candidates.length > 1 && org.slug !== orgSlug)) {
+    const org = reviewingParticipant(await fusionParticipants(db, studyId), session, orgSlug)
+    if (!org) {
         throw new ActionFailure({ study: 'can only be reviewed by a member of one of its Data Partners.' })
     }
     return org

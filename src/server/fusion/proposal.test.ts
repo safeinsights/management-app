@@ -11,6 +11,8 @@ import { getStudyAction } from '@/server/actions/study.actions'
 import { getDraftStudyAction, onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { withStudyAccessSubject } from '@/server/actions/study-subject'
 import { sessionFromClerk } from '@/server/clerk'
+import { fusionParticipants } from '@/server/db/fusion'
+import { reviewingParticipant } from '@/server/fusion/review'
 import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
 import { studyAgreementState } from '@/server/db/legal-document'
 import { latestJobForStudyOrNull } from '@/server/db/queries'
@@ -226,6 +228,24 @@ describe('who can see a fusion study', () => {
         const study = actionResult(await getStudyAction({ studyId }))
         expect(study.reviewingOrgId).toBe(sourceA.id)
         expect(study.fusionParticipants).toHaveLength(3)
+    })
+
+    it('reviews for the organization of the page when the reviewer belongs to several', async () => {
+        const { studyId, destination, sourceA, sourceB } = await submittedFusionStudy()
+        await signInTo(destination)
+        const session = await currentSession()
+        const orgs = {
+            ...session.orgs,
+            [sourceA.slug]: { ...session.orgs[destination.slug], id: sourceA.id, slug: sourceA.slug },
+        }
+        const participants = await fusionParticipants(db, studyId)
+        const reviewsFor = (slug?: string) => reviewingParticipant(participants, { ...session, orgs }, slug)?.orgId
+
+        expect(reviewsFor(destination.slug)).toBe(destination.id)
+        expect(reviewsFor(sourceA.slug)).toBe(sourceA.id)
+        // Neither a page of an organization they are not in, nor no page at all, picks one for them.
+        expect(reviewsFor(sourceB.slug)).toBeUndefined()
+        expect(reviewsFor()).toBeUndefined()
     })
 
     it('makes a source reviewer a party to the study agreement', async () => {
