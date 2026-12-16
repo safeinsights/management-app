@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StudyState } from '@/lib/study-screen'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
-import { applyMicrovmFileSync, verifySyncToken } from '@/server/microvm/workspaces'
+import { applyMicrovmFileSync, studyPayload, verifySyncToken } from '@/server/microvm/workspaces'
 import launchConfig from '@/server/microvm/contract/launch-config.json'
+import pullResponse from '@/server/microvm/contract/pull-response.json'
 import pushRequest from '@/server/microvm/contract/push-request.json'
 import * as route from './route'
 
@@ -34,9 +35,10 @@ beforeEach(() => {
 })
 
 describe('the push si-hooks sends', () => {
-    // scannedAt marks the request that ends a scan; sentAt and the times themselves, on the
-    // MicroVM's clock, are not used.
-    it('is accepted, with its files, its deletions and the end of its scan reaching the sync', async () => {
+    // scannedAt, on the MicroVM's clock, only marks the request that ends a scan; pulledAt, on the
+    // app's clock, is the heartbeat time.
+    it('is accepted, with its files, its deletions and its list time reaching the sync', async () => {
+        vi.spyOn(Date, 'now').mockReturnValue(pushRequest.pulledAt + 1_000)
         const res = await route.POST(
             new Request('http://localhost/api/microvm/files', {
                 method: 'POST',
@@ -44,6 +46,7 @@ describe('the push si-hooks sends', () => {
                 body: JSON.stringify(pushRequest),
             }),
         )
+        vi.restoreAllMocks()
 
         expect(res.status).toBe(204)
         expect(applyMicrovmFileSync).toHaveBeenCalledWith(
@@ -51,9 +54,22 @@ describe('the push si-hooks sends', () => {
                 studyId,
                 files: pushRequest.files,
                 deleted: pushRequest.deleted,
-                endsScan: true,
+                scannedAfter: pushRequest.pulledAt,
             },
             launchConfig.sync.token,
         )
+    })
+})
+
+describe('the list si-hooks fetches', () => {
+    it('has the fields of the example', async () => {
+        vi.mocked(studyPayload).mockResolvedValue({ files: pullResponse.files })
+        const res = await route.GET(
+            new Request(`http://localhost/api/microvm/files?studyId=${studyId}`, {
+                headers: { Authorization: `Bearer ${launchConfig.sync.token}` },
+            }),
+        )
+
+        expect(Object.keys(await res.json()).sort()).toEqual(Object.keys(pullResponse).sort())
     })
 })

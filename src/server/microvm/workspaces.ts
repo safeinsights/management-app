@@ -365,8 +365,11 @@ export type MicrovmFileSync = {
     studyId: string
     files: Array<{ path: string; content: string; mtime: number }>
     deleted: string[]
-    /** Whether this request ends the push of a whole scan. si-hooks marks such a request with scannedAt. */
-    endsScan: boolean
+    /**
+     * Set only on the request that ends the push of a whole scan: unix ms, on the app's clock, when the
+     * app served the file list that si-hooks fetched before that scan. The scan was taken after it.
+     */
+    scannedAfter?: number
 }
 
 export type MicrovmFileSyncResult =
@@ -375,7 +378,6 @@ export type MicrovmFileSyncResult =
     | { applied: false; reason: 'too-large'; error: string }
 
 const heartbeatKey = (studyId: string) => `studies/${studyId}/sync-heartbeat.json`
-const pulledKey = (studyId: string) => `studies/${studyId}/sync-pulled.json`
 
 /**
  * Unix ms, on the app's clock, before which the MicroVM took the newest scan it pushed in full, or
@@ -389,34 +391,13 @@ export async function readSyncHeartbeat(studyId: string): Promise<number | null>
 const readHeartbeatAt = async (bucket: string, studyId: string) =>
     (await readJson<{ scannedAfter: number }>(bucket, heartbeatKey(studyId)))?.scannedAfter ?? null
 
-/**
- * Records when the app served the MicroVM's file list. si-hooks runs one sync at a time: it lists the
- * files, then scans the study folder, then pushes. So the scan that the next full push carries was
- * taken after this time. That holds on the app's clock alone, whatever the MicroVM's clock says.
- */
-export async function recordSyncPull(studyId: string, servedAt: number) {
-    const config = await requireConfig()
-    await getS3Client().send(
-        new PutObjectCommand({
-            Bucket: config.workspacesBucket,
-            Key: pulledKey(studyId),
-            Body: JSON.stringify({ servedAt }),
-        }),
-    )
-}
-
-// Callers hold the study row lock, so the heartbeat only moves forward.
-async function recordSyncHeartbeat(bucket: string, studyId: string) {
-    const pulledAt = (await readJson<{ servedAt: number }>(bucket, pulledKey(studyId)))?.servedAt ?? null
-    if (pulledAt === null) return
+// Callers hold the study row lock, so the heartbeat only moves forward. A push that arrives late
+// carries the list time of its own scan, so it cannot stand in for a newer scan.
+async function recordSyncHeartbeat(bucket: string, studyId: string, scannedAfter: number) {
     const heartbeatAt = await readHeartbeatAt(bucket, studyId)
-    if (heartbeatAt !== null && heartbeatAt >= pulledAt) return
+    if (heartbeatAt !== null && heartbeatAt >= scannedAfter) return
     await getS3Client().send(
-        new PutObjectCommand({
-            Bucket: bucket,
-            Key: heartbeatKey(studyId),
-            Body: JSON.stringify({ scannedAfter: pulledAt }),
-        }),
+        new PutObjectCommand({ Bucket: bucket, Key: heartbeatKey(studyId), Body: JSON.stringify({ scannedAfter }) }),
     )
 }
 
@@ -472,6 +453,8 @@ export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string)
         await store.write(sync.studyId, file.path, file.data, new Date(file.mtime * 1000))
     }
     for (const name of deleted) await store.remove(sync.studyId, name)
-    if (sync.endsScan) await recordSyncHeartbeat((await requireConfig()).workspacesBucket, sync.studyId)
+    if (sync.scannedAfter !== undefined) {
+        await recordSyncHeartbeat((await requireConfig()).workspacesBucket, sync.studyId, sync.scannedAfter)
+    }
     return { applied: true }
 }

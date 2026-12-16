@@ -81,7 +81,6 @@ describe('applyMicrovmFileSync', () => {
         studyId,
         files: [{ path: 'main.R', content: Buffer.from('print(1)\n').toString('base64'), mtime: 1_800_000_000 }],
         deleted: ['old.R'],
-        endsScan: false,
     }
     const filePuts = () =>
         s3.commandCalls(PutObjectCommand).filter((call) => call.args[0].input.Key!.includes('/files/'))
@@ -138,7 +137,7 @@ describe('applyMicrovmFileSync', () => {
             const grow = { path: 'more.R', content: base64OfSize(1001), mtime: 1 }
 
             const result = await applyMicrovmFileSync(
-                { studyId, files: [grow], deleted: [], endsScan: true },
+                { studyId, files: [grow], deleted: [], scannedAfter: 5 },
                 syncToken,
             )
 
@@ -159,13 +158,10 @@ describe('applyMicrovmFileSync', () => {
         // Starter code can put a study over the limit; its IDE must still sync and shrink it.
         it('accepts a push that does not grow a study already over the limit', async () => {
             storeFiles({ 'starter.csv': MAX_STUDY_FILES_BYTES + 5000, 'old.R': 600 })
-            s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-pulled.json` }).resolves({
-                Body: recordBody({ servedAt: 5 }),
-            })
             const shrink = { path: 'old.R', content: base64OfSize(100), mtime: 1 }
 
             const result = await applyMicrovmFileSync(
-                { studyId, files: [shrink], deleted: [], endsScan: true },
+                { studyId, files: [shrink], deleted: [], scannedAfter: 5 },
                 syncToken,
             )
 
@@ -175,20 +171,13 @@ describe('applyMicrovmFileSync', () => {
     })
 
     describe('heartbeat', () => {
-        const pulledAt = (servedAt: number) =>
-            s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-pulled.json` }).resolves({
-                Body: recordBody({ servedAt }),
-            })
         const heartbeatAt = (scannedAfter: number) =>
             s3.on(GetObjectCommand, { Key: `studies/${studyId}/sync-heartbeat.json` }).resolves({
                 Body: recordBody({ scannedAfter }),
             })
 
-        // The MicroVM's clock plays no part: the scan follows the list the app served, on the app's clock.
-        it('moves to the time the app served the list the pushed scan followed', async () => {
-            pulledAt(1_800_000_000_123)
-
-            await applyMicrovmFileSync({ studyId, files: [], deleted: [], endsScan: true }, syncToken)
+        it('moves to the list time that the push of a whole scan carries', async () => {
+            await applyMicrovmFileSync({ studyId, files: [], deleted: [], scannedAfter: 1_800_000_000_123 }, syncToken)
 
             expect(JSON.parse(heartbeatPuts()[0].args[0].input.Body as string)).toEqual({
                 scannedAfter: 1_800_000_000_123,
@@ -196,19 +185,18 @@ describe('applyMicrovmFileSync', () => {
         })
 
         it('stays put on a request that does not end a scan', async () => {
-            pulledAt(2_000)
-
-            await applyMicrovmFileSync({ ...sync, endsScan: false }, syncToken)
+            await applyMicrovmFileSync(sync, syncToken)
 
             expect(filePuts()).toHaveLength(1)
             expect(heartbeatPuts()).toHaveLength(0)
         })
 
-        it('never moves back', async () => {
-            pulledAt(1_000)
+        // A push the IDE gave up on can land after the next sync listed the files again. It keeps the
+        // list time of its own scan, so it cannot pass for the newer scan that Submit waits for.
+        it('never moves back, so a late push leaves the newer heartbeat in place', async () => {
             heartbeatAt(2_000)
 
-            await applyMicrovmFileSync({ ...sync, endsScan: true }, syncToken)
+            await applyMicrovmFileSync({ ...sync, scannedAfter: 1_000 }, syncToken)
 
             expect(heartbeatPuts()).toHaveLength(0)
             expect(await readSyncHeartbeat(studyId)).toBe(2_000)
@@ -216,10 +204,9 @@ describe('applyMicrovmFileSync', () => {
 
         // A push the app acknowledges is one the IDE counts as synced, so skipping its files loses them.
         it('applies every push, whatever the heartbeat says', async () => {
-            pulledAt(1_000)
             heartbeatAt(2_000)
 
-            expect(await applyMicrovmFileSync({ ...sync, endsScan: true }, syncToken)).toEqual({ applied: true })
+            expect(await applyMicrovmFileSync({ ...sync, scannedAfter: 1_000 }, syncToken)).toEqual({ applied: true })
 
             expect(filePuts()).toHaveLength(1)
             expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(1)
