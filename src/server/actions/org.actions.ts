@@ -10,6 +10,7 @@ import { type DBExecutor } from '@/database'
 import { isPgUniqueViolation } from '@/lib/errors'
 import { Language } from '@/database/types'
 import { deleteOrgFromClerk, syncOrgToClerk } from '@/server/clerk-org-sync'
+import { fusionEnabledEnclaves, isFusionEnabledOrg } from '@/server/db/fusion-flags'
 
 // Mass-assignment path: overwriting settings.publicKey would let an org admin forge M2M API JWTs,
 // and flipping type lab->enclave grants reviewer abilities — hence ('manage','all') (MA-5).
@@ -168,6 +169,25 @@ export const getStudyCapableEnclaveOrgsAction = new Action('getStudyCapableEncla
 
         // Sorted here rather than in SQL so the order does not depend on the database collation (OTTER-1107).
         return orgs.sort((a, b) => orgNameCollator.compare(a.name, b.name) || a.slug.localeCompare(b.slug, 'en'))
+    })
+
+// What a lab needs to start a fusion study: whether it may, and which Data Partners it can combine.
+// Cross-org like the catalog above, and catalog columns only. A lab that is not enabled gets nothing.
+export const getFusionEnabledEnclaveOrgsAction = new Action('getFusionEnabledEnclaveOrgsAction')
+    .requireAbilityTo('view', 'Orgs')
+    .params(z.object({ labSlug: z.string().min(1) }))
+    .handler(async ({ db, session, params: { labSlug } }) => {
+        const lab = session?.orgs[labSlug]
+        if (!lab || lab.type !== 'lab' || !(await isFusionEnabledOrg(db, lab.id))) {
+            return { isLabEnabled: false, orgs: [] }
+        }
+        const orgs = await fusionEnabledEnclaves(db)
+        return {
+            isLabEnabled: true,
+            orgs: orgs
+                .map(({ slug, name }) => ({ slug, name }))
+                .sort((a, b) => orgNameCollator.compare(a.name, b.name) || a.slug.localeCompare(b.slug, 'en')),
+        }
     })
 
 type StarterCodeUrl = { fileName: string; url: string }

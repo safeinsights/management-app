@@ -7,6 +7,7 @@ import { ProposalStepHeader, SET_UP_STUDY_STEP } from '@/components/study/propos
 import { StudyProposalFormValues } from '@/schema/study-request'
 import { StudyTitleField } from './fields/study-title-field'
 import { DataPartnerField } from './fields/data-partner-field'
+import { FusionField } from './fields/fusion-field'
 import { ProgrammingLanguageField } from './fields/programming-language-field'
 import type { SetupFormLocks } from './use-setup-form'
 
@@ -20,6 +21,7 @@ interface SetupFormProps extends SetupFormLocks {
     onTitleBlur: () => void
     lockedOrgName?: string
     lockedLanguageLabel?: string
+    lockedFusionSourceNames?: string[]
     isIntroVisible: boolean
 }
 
@@ -40,6 +42,7 @@ export const SetupForm: FC<SetupFormProps> = ({
     isLanguageLocked,
     lockedOrgName,
     lockedLanguageLabel,
+    lockedFusionSourceNames = [],
     isIntroVisible,
 }) => (
     <ProposalStepHeader stepLabel={SET_UP_STUDY_STEP.label} heading={SET_UP_STUDY_STEP.heading}>
@@ -54,6 +57,7 @@ export const SetupForm: FC<SetupFormProps> = ({
                     isLocked={isTitleLocked}
                 />
                 <DataPartnerField form={form} isLocked={isOrgLocked} lockedOrgName={lockedOrgName} />
+                <FusionField form={form} isLocked={isOrgLocked} lockedSourceNames={lockedFusionSourceNames} />
                 <ProgrammingLanguageField
                     form={form}
                     isLocked={isLanguageLocked}

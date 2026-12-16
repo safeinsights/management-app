@@ -60,6 +60,7 @@ export const queryKeys = {
     orgsWithLanguages: () => ['orgs-with-languages'] as const,
 
     orgLanguages: (orgSlug: string) => ['org', orgSlug, 'languages'] as const,
+    fusionOrgs: (labSlug: string) => ['org', labSlug, 'fusion-orgs'] as const,
     orgDataSources: (orgSlug: string) => ['org', orgSlug, 'data-sources'] as const,
     orgCodeEnvs: (orgSlug: string) => ['org', orgSlug, 'code-envs'] as const,
     orgCodeEnvHistory: (orgSlug: string, codeEnvId: string) => ['org', orgSlug, 'code-env-history', codeEnvId] as const,

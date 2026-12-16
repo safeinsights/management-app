@@ -24,7 +24,9 @@ export async function reviewerPageGuard(orgSlug: string, studyId: string): Promi
     if (isActionError(study) || !study) return { ok: false, render: notFound }
 
     // Gated on the review ability, not org membership, so an SI admin can review any org's study.
-    const canReview = session.can('review', toRecord('Study', { orgId: study.orgId }))
+    // A fusion study is also reviewed by its other Data Partners.
+    const participatingOrgIds = study.fusionParticipants.map((org) => org.orgId)
+    const canReview = session.can('review', toRecord('Study', { orgId: study.orgId, participatingOrgIds }))
     if (!canReview) {
         if (session.can('view', toRecord('Study', { submittedByOrgId: study.submittedByOrgId }))) {
             redirect(Routes.studyView({ orgSlug: study.submittedByOrgSlug, studyId }))

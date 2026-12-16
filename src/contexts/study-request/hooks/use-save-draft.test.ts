@@ -7,6 +7,8 @@ const formValues = (overrides: Partial<StudyProposalFormValues> = {}): StudyProp
     title: 'A study',
     orgSlug: '',
     language: null,
+    isFusion: false,
+    fusionSourceOrgSlugs: [],
     piName: '',
     description: '',
     stepIndex: 0,

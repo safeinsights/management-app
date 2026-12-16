@@ -7,6 +7,7 @@ import { toRecord } from '@/lib/permissions'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 import { fetchStudyQuery } from '@/server/db/queries'
+import { jsonArrayFrom } from 'kysely/helpers/postgres'
 
 // Recorded from the client on entering and leaving a study, not during its render: a render-time
 // write would fire on link prefetch. Viewing is not a change, so Last updated is left alone.
@@ -22,8 +23,8 @@ export const getStudyAction = new Action('getStudyAction')
     .params(z.object({ studyId: z.string() }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ params: { studyId }, db }) => {
-        return await fetchStudyQuery(db)
+    .handler(async ({ params: { studyId }, db, session }) => {
+        const study = await fetchStudyQuery(db)
             .where('study.id', '=', studyId)
             .innerJoin('org', 'org.id', 'study.orgId')
             .innerJoin('org as submittingOrg', 'submittingOrg.id', 'study.submittedByOrgId')
@@ -36,8 +37,39 @@ export const getStudyAction = new Action('getStudyAction')
                 'study.irbDocPath',
                 'study.agreementDocPath',
                 'study.language',
+                'study.isFusion',
+            ])
+            // Every Data Partner of a fusion study, the destination first. Empty for an ordinary study.
+            .select((eb) => [
+                jsonArrayFrom(
+                    eb
+                        .selectFrom('fusionStudyOrg')
+                        .innerJoin('org as participant', 'participant.id', 'fusionStudyOrg.orgId')
+                        .select([
+                            'participant.id as orgId',
+                            'participant.slug',
+                            'participant.name',
+                            'fusionStudyOrg.role',
+                        ])
+                        .whereRef('fusionStudyOrg.studyId', '=', 'study.id')
+                        .orderBy('fusionStudyOrg.role')
+                        .orderBy('participant.name'),
+                ).as('fusionParticipants'),
+                // PROPOSAL decisions per Data Partner and round, for the "waiting on" notice.
+                jsonArrayFrom(
+                    eb
+                        .selectFrom('fusionReviewDecision')
+                        .select(['fusionReviewDecision.orgId', 'fusionReviewDecision.round'])
+                        .whereRef('fusionReviewDecision.studyId', '=', 'study.id')
+                        .where('fusionReviewDecision.stage', '=', 'PROPOSAL'),
+                ).as('fusionProposalDecisions'),
             ])
             .executeTakeFirstOrThrow(throwNotFound('Study'))
+
+        // The Data Partner this viewer reviews a fusion study for; null for anyone else.
+        const memberOf = new Set(Object.values(session?.orgs ?? {}).map((org) => org.id))
+        const reviewingOrgId = study.fusionParticipants.find((org) => memberOf.has(org.orgId))?.orgId ?? null
+        return { ...study, reviewingOrgId }
     })
 
 export type SelectedStudy = ActionSuccessType<typeof getStudyAction>
@@ -46,7 +78,7 @@ export const ackAgreementsAction = new Action('ackAgreementsAction', { performsM
     .params(z.object({ studyId: z.string(), role: z.enum(['researcher', 'reviewer']) }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ orgId, submittedByOrgId, params: { studyId, role }, db, session }) => {
+    .handler(async ({ orgId, submittedByOrgId, participatingOrgIds, params: { studyId, role }, db, session }) => {
         const userOrgIds = new Set(Object.values(session?.orgs ?? {}).map((org) => org.id))
 
         // Scoped to the rendered role: a user in both orgs would otherwise ack both columns at
@@ -54,7 +86,8 @@ export const ackAgreementsAction = new Action('ackAgreementsAction', { performsM
         const requiredOrgId = role === 'reviewer' ? orgId : submittedByOrgId
         // SI admins review studies for orgs they do not belong to; the researcher path stays
         // membership-only.
-        const canReviewStudy = role === 'reviewer' && session.can('review', toRecord('Study', { orgId }))
+        const canReviewStudy =
+            role === 'reviewer' && session.can('review', toRecord('Study', { orgId, participatingOrgIds }))
         if (!userOrgIds.has(requiredOrgId) && !canReviewStudy) {
             throw new ActionFailure({ user: `not a member of the study ${role} org` })
         }

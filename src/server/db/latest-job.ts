@@ -7,6 +7,8 @@ export function latestJobQuery(executor: DBExecutor, studyId: string, { submitte
     const query = executor
         .selectFrom('studyJob')
         .where('studyJob.studyId', '=', studyId)
+        // A fusion study's source organizations have jobs of their own; "the study's job" is never one of them.
+        .where('studyJob.sourceOrgId', 'is', null)
         .orderBy('studyJob.round', 'desc')
         .orderBy('studyJob.id', 'desc')
         .limit(1)

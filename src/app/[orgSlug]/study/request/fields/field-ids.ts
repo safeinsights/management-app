@@ -6,8 +6,11 @@ export const ORG_SELECT_ID = 'studyOrg'
 // renders it, so getElementById would find nothing.
 export const LANGUAGE_FIELD_ID = 'programming-language-field'
 
+export const FUSION_SOURCES_ID = 'fusionSources'
+
 export const FIELD_ID_TO_FORM_PATH = {
     [TITLE_INPUT_ID]: 'title',
     [ORG_SELECT_ID]: 'orgSlug',
     [LANGUAGE_FIELD_ID]: 'language',
+    [FUSION_SOURCES_ID]: 'fusionSourceOrgSlugs',
 } as const
