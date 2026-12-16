@@ -1,26 +1,14 @@
 'use client'
 
-import { useResearcherProfile } from '@/hooks/use-researcher-profile'
-import {
-    PersonalInfoSection,
-    EducationSection,
-    PositionsSection,
-    ResearchDetailsSection,
-} from '@/components/researcher-profile'
-import { ResearcherProfileLayout } from '@/components/researcher-profile/researcher-profile-view'
+import { ProfessionalProfile, ProfessionalProfileLayout } from '@/components/professional-profile/professional-profile'
+import { useProfessionalProfile } from '@/components/professional-profile/use-professional-profile'
 
 export default function ResearcherProfilePage() {
-    const { data } = useResearcherProfile()
+    const { data } = useProfessionalProfile()
 
     return (
-        <ResearcherProfileLayout>
-            <PersonalInfoSection data={data} />
-
-            <EducationSection data={data} />
-
-            <PositionsSection data={data} />
-
-            <ResearchDetailsSection data={data} />
-        </ResearcherProfileLayout>
+        <ProfessionalProfileLayout>
+            <ProfessionalProfile data={data} />
+        </ProfessionalProfileLayout>
     )
 }
