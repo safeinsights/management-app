@@ -190,7 +190,10 @@ jobs:
               # would be parsed as positional filters (silently running the whole suite).
               # Reporter is chosen by vitest.config (github-actions on CI). --shard splits
               # the test FILES across the matrix runners; --maxWorkers uses all vCPUs.
-              run: pnpm exec vitest run --shard="${{ matrix.shard }}/3" --maxWorkers="$VITEST_MAX_WORKERS"
+              # SHARD is an env var because Semgrep cannot parse `${{ }}` inside a quoted word.
+              env:
+                  SHARD: ${{ matrix.shard }}
+              run: pnpm exec vitest run --shard="$SHARD/3" --maxWorkers="$VITEST_MAX_WORKERS"
             - name: stage unit coverage
               # vitest-monocart leaves raw V8 coverage in .cache (coverage-*.json); copy this
               # shard's slice into a stable raw/ dir for the coverage job to merge. Never fail

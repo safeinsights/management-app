@@ -11,8 +11,8 @@ import {
 } from '@/tests/unit.helpers'
 
 // The route only reads the DB row for auth + path; stub the signed-URL helper so no S3 is needed.
-vi.mock('@/server/storage', async () => {
-    const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, urlForStudyJobCodeFile: vi.fn(async () => 'https://signed.example/main.r') }
 })
 

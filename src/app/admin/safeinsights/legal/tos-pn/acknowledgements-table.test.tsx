@@ -18,8 +18,8 @@ import {
 } from '@/server/actions/legal-document.actions'
 import { ACKNOWLEDGEMENTS_PAGE_SIZE, AcknowledgementsTable } from './acknowledgements-table'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async () => 'https://mock-signed-url.example.com/file'),

@@ -5,8 +5,8 @@ import { verifyToken } from '@clerk/nextjs/server'
 import { headers } from 'next/headers'
 import { POST } from './route'
 
-vi.mock('@/server/mailgun', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/mailgun')>()
+vi.mock(import('@/server/mailgun'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, deliver: vi.fn(async () => {}) }
 })
 

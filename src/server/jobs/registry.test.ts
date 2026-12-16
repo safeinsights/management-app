@@ -4,8 +4,8 @@ import { deliver } from '@/server/mailgun'
 import { insertTestStudyJobData, mockSessionWithTestData } from '@/tests/unit.helpers'
 import { runJob } from './registry'
 
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 
