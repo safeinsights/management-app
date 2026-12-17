@@ -23,7 +23,7 @@ import { fetchCodeEnvForStudyId, fetchCodeEnvForStudyIdOrNull, fetchStudyMainCod
 import { ActionFailure } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
 import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
-import { exceedsStudyFileCount, exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
+import { exceedsStudyFileCount, exceedsStudyTotal, studyFileStore, type StudyFile } from '@/server/workspace-files'
 import logger from '@/lib/logger'
 import {
     MAX_STUDY_FILE_COUNT,
@@ -197,6 +197,9 @@ export async function studyEnvironment(config: MicrovmConfig, studyId: string): 
 
 export type StudyPayloadFile = { path: string; mtime: number; size: number; url: string }
 
+/** A file's mtime as the IDE sees it: whole seconds, the unit si-hooks keeps. */
+const listedMtime = (file: StudyFile) => Math.floor(file.mtime.getTime() / 1000)
+
 // Every stored file, dotfiles and empty ones included: a new MicroVM must get back what the last one
 // synced. The MicroVM downloads each url itself and skips a 404, a file deleted since this listing.
 export async function studyPayload(studyId: string): Promise<{ files: StudyPayloadFile[] }> {
@@ -204,7 +207,7 @@ export async function studyPayload(studyId: string): Promise<{ files: StudyPaylo
     const files = await Promise.all(
         (await store.list(studyId)).map(async (file) => ({
             path: file.name,
-            mtime: Math.floor(file.mtime.getTime() / 1000),
+            mtime: listedMtime(file),
             size: file.size,
             url: await store.presign(studyId, file.name, FILE_URL_SECONDS),
         })),
@@ -409,12 +412,24 @@ export type MicrovmFileSync = {
      * app served the file list that si-hooks fetched before that scan. The scan was taken after it.
      */
     scannedAfter?: number
+    /**
+     * For each path written or deleted, the mtime the app listed for it when si-hooks last synced it,
+     * or null when si-hooks saw no file there. Absent from an si-hooks that predates the check.
+     */
+    expected?: Record<string, number | null>
 }
 
 export type MicrovmFileSyncResult =
     | { applied: true }
     | { applied: false; reason: 'unauthorized' }
     | { applied: false; reason: 'too-large'; error: string }
+    | { applied: false; reason: 'stale'; paths: string[] }
+
+// The paths the app changed since si-hooks last synced them, such as an upload during the IDE's scan.
+function stalePaths(current: StudyFile[], expected: Record<string, number | null>, paths: string[]) {
+    const stored = new Map(current.map((file) => [file.name, listedMtime(file)]))
+    return paths.filter((path) => path in expected && (stored.get(path) ?? null) !== expected[path])
+}
 
 const heartbeatKey = (studyId: string) => `studies/${studyId}/sync-heartbeat.json`
 
@@ -485,6 +500,10 @@ export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string)
     const store = await studyFileStore()
     const writes = files.map((file) => ({ name: file.path, size: file.data.length }))
     const current = await store.list(sync.studyId)
+    if (sync.expected) {
+        const stale = stalePaths(current, sync.expected, [...writes.map((file) => file.name), ...deleted])
+        if (stale.length > 0) return { applied: false, reason: 'stale', paths: stale }
+    }
     if (exceedsStudyTotal(current, writes, deleted, MAX_STUDY_FILES_BYTES)) {
         return { applied: false, reason: 'too-large', error: MAX_STUDY_FILES_TEXT }
     }

@@ -181,6 +181,50 @@ describe('applyMicrovmFileSync', () => {
         })
     })
 
+    // An upload in the app while the IDE scans must not be overwritten or deleted by that scan's push.
+    describe("against the app's changes since the IDE last synced", () => {
+        beforeEach(() => {
+            storeFiles({ 'main.R': 10, 'old.R': 10 })
+            for (const [name, mtime] of [
+                ['main.R', '1000.5'],
+                ['old.R', '900'],
+            ]) {
+                s3.on(HeadObjectCommand, { Key: `studies/${studyId}/files/${name}` }).resolves({ Metadata: { mtime } })
+            }
+        })
+
+        it('applies a push whose expected times match what the app holds', async () => {
+            const result = await applyMicrovmFileSync(
+                { ...sync, expected: { 'main.R': 1000, 'old.R': 900 } },
+                syncToken,
+            )
+
+            expect(result).toEqual({ applied: true })
+            expect(filePuts()).toHaveLength(1)
+        })
+
+        it('writes and deletes nothing when the app changed a file since', async () => {
+            const result = await applyMicrovmFileSync({ ...sync, expected: { 'main.R': 999, 'old.R': 900 } }, syncToken)
+
+            expect(result).toEqual({ applied: false, reason: 'stale', paths: ['main.R'] })
+            expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+            expect(s3.commandCalls(DeleteObjectCommand)).toHaveLength(0)
+        })
+
+        it('refuses a new file when the app has one by that name that the IDE has not seen', async () => {
+            const result = await applyMicrovmFileSync(
+                { ...sync, expected: { 'main.R': null, 'old.R': 900 } },
+                syncToken,
+            )
+
+            expect(result).toEqual({ applied: false, reason: 'stale', paths: ['main.R'] })
+        })
+
+        it('applies a push from an si-hooks that sends no expected times', async () => {
+            expect(await applyMicrovmFileSync(sync, syncToken)).toEqual({ applied: true })
+        })
+    })
+
     describe('against the file count', () => {
         const tenFiles = Object.fromEntries(
             Array.from({ length: MAX_STUDY_FILE_COUNT }, (_, i) => [i === 0 ? 'old.R' : `f${i}.R`, 10]),

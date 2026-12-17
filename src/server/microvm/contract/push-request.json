@@ -3,5 +3,6 @@
     "scannedAt": 1800000000000,
     "pulledAt": 1800000000100,
     "files": [{ "path": "Main.R", "content": "cHJpbnQoMSk=", "mtime": 1800000000 }],
-    "deleted": ["old.R"]
+    "deleted": ["old.R"],
+    "expected": { "Main.R": null, "old.R": 1799999000 }
 }

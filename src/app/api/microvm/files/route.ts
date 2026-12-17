@@ -17,6 +17,8 @@ const schema = z.object({
     scannedAt: z.number().optional(),
     // The pulledAt of the file list that si-hooks fetched before that scan, on the app's clock.
     pulledAt: z.number().optional(),
+    // Each pushed or deleted path's mtime as si-hooks last saw it in the app, or null for no file.
+    expected: z.record(z.string(), z.number().nullable()).optional(),
 })
 
 const unauthorized = () => new NextResponse('Unauthorized', { status: 401 })
@@ -67,6 +69,8 @@ export async function POST(req: Request) {
         const result = await applyMicrovmFileSync({ ...push, studyId, scannedAfter }, token)
         if (result.applied) return new NextResponse(null, { status: 204 })
         if (result.reason === 'unauthorized') return unauthorized()
+        // si-hooks pulls on its next tick, gets the app's change, and merges it before it pushes again.
+        if (result.reason === 'stale') return NextResponse.json({ stale: result.paths }, { status: 412 })
         return NextResponse.json({ error: result.error }, { status: 413 })
     })
 }
