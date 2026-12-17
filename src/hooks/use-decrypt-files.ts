@@ -24,6 +24,7 @@ class DecryptionError extends Error {}
 class WrongKeyError extends Error {}
 
 // Enough to tell a job id mismatch from a bad key wrap or a damaged body (OTTER-1185). No key material.
+// `failedEntryIndex` and `keyUnwraps` are null when the failure came before any entry was read.
 type ArchiveDiagnostics = {
     jobId: string
     manifestJobId: string | null
@@ -32,7 +33,8 @@ type ArchiveDiagnostics = {
     studyJobFileId: string
     byteLength: number
     manifestEntryCount: number
-    failedEntryIndex: number
+    failedEntryIndex: number | null
+    keyUnwraps: boolean | null
 }
 
 export class ArchiveIntegrityError extends Error {
@@ -65,8 +67,10 @@ async function readArchive(
     )
     // Captured so approval can re-wrap each key per researcher.
     const entries: DecryptedEntry[] = []
+    let readingEntries = false
     try {
         await proveKey(reader, privateKey, fingerprint, artifact.recipientKeys)
+        readingEntries = true
         for await (const { path, contents, rawAesKey } of reader.entries()) {
             entries.push({ path, contents, rawAesKey })
         }
@@ -87,13 +91,29 @@ async function readArchive(
                 studyJobFileId: artifact.studyJobFileId,
                 byteLength: artifact.encryptedBody.byteLength,
                 manifestEntryCount: Object.keys(reader.manifest.files).length,
-                failedEntryIndex: entries.length,
+                failedEntryIndex: readingEntries ? entries.length : null,
+                keyUnwraps: readingEntries ? await allWrapsUnwrap(reader, privateKey, fingerprint) : null,
             }
             // A breadcrumb, so it reaches whichever caller captures the error.
             Sentry.addBreadcrumb({ category: 'results-archive', level: 'error', data: diagnostics })
             throw new ArchiveIntegrityError(ARCHIVE_INTEGRITY_MESSAGE, { cause: err }, diagnostics)
         }
         throw err
+    }
+}
+
+// proveKey skips the unwrap for a reviewer, so a bad wrap and a damaged body fail the read with the
+// same error. Unwrapping again here tells them apart.
+async function allWrapsUnwrap(reader: ResultsReader, privateKey: ArrayBuffer, fingerprint: string) {
+    try {
+        for (const file of Object.values(reader.manifest.files)) {
+            const crypt = file.keys[fingerprint]?.crypt
+            if (!crypt) return false
+            await unwrapAesKey(crypt, privateKey, CURRENT_CIPHER)
+        }
+        return true
+    } catch {
+        return false
     }
 }
 
