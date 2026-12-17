@@ -48,7 +48,8 @@ overrides:
     # GHSA-fxqj-rqcc-2cmp, an incomplete fix of the follow-up GHSA-6g55-p6wh-862q: an
     # attacker-controlled sourceMappingURL still reads arbitrary .map files when `from` is unset.
     postcss: ^8.5.23
-    vite: ^8.3.4
+    # vite <8.3.7: CVE-2026-140097 (remote code execution via the `__vite-browser-external` module).
+    vite: ^8.3.7
     # ws <8.23.0: CVE-2026-140009 (memory exhaustion DoS via unbounded automatic pong responses).
     ws: ^8.23.0
     # js-yaml <4.3.2: CVE-2026-59869, then CVE-2026-59870 (GHSA-5p4m-2wfm-xmqj) against 4.3.0, now
