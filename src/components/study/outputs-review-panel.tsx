@@ -21,11 +21,11 @@ import { OutputsReviewFeedbackProviderShare } from '@/lib/realtime/outputs-revie
 import { jobHasDecryptableRunOutcome } from '@/lib/file-type-helpers'
 import {
     codeRunEndedAt,
-    hasOutputsDecision,
     isOutputsReviewEditable,
     OUTPUTS_DECIDED_NOTICE,
     OUTPUTS_KEY_DESCRIPTIONS,
 } from '@/lib/outputs-review'
+import { hasOutputsDecision } from '@/lib/study-job-status'
 import type { PhasedStepNav } from '@/lib/study-screen'
 import type { JobFileInfo } from '@/lib/types'
 import type { LatestJobForStudy, PriorCodeRun } from '@/server/db/queries'

@@ -7,6 +7,7 @@ import {
     type UseQueryResult,
     type UseMutationResult,
     type UseMutateFunction,
+    type QueryClient,
     useQueryClient,
     skipToken,
     keepPreviousData,
@@ -77,6 +78,29 @@ export function useQuery<TApiData>(
 // The keys a write changes. Every query under them is refetched if active, or marked stale.
 export type InvalidatedKeys = readonly (readonly unknown[])[]
 
+// For another tab's write: TanStack reuses a read in flight, or cancels it without stopping its server
+// action, so each in-flight read is joined and its query invalidated once more after it settles.
+export function invalidateAfterReads(queryClient: QueryClient, queryKey: readonly unknown[]): Promise<void> {
+    const followUps = queryClient
+        .getQueryCache()
+        .findAll({ queryKey, fetchStatus: 'fetching' })
+        .flatMap((query) => {
+            const read = query.promise
+            if (!read) return []
+            const again = () =>
+                queryClient.invalidateQueries(
+                    { predicate: (candidate) => candidate === query },
+                    { cancelRefetch: false },
+                )
+            // After a failure too, or the other tab's write stays unseen until the next trigger.
+            const followUp = read.then(again, again)
+            return query.isActive() ? [followUp] : []
+        })
+    return Promise.all([queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false }), ...followUps]).then(
+        () => undefined,
+    )
+}
+
 // Invalidates on error too, because a failed write can have committed part of its work. The
 // caller's onSuccess runs after active queries refetch, so it sees fresh data. onError does not
 // wait: a refetch can stall as long as the failure that caused it, and error feedback must not.
@@ -92,6 +116,8 @@ export function useMutation<TApiData, TVariables = void>(
     const { invalidates, awaitInvalidation = true, onSuccess, onError, ...rest } = options
     const invalidate = (variables: TVariables, data: TApiData | undefined) => {
         const keys = invalidates?.(variables, data) ?? []
+        // Keeps TanStack's default cancel: after a navigation, a refetch in flight can predate this write.
+        // A first load has no data yet, so TanStack keeps that read instead of replacing it.
         return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
     }
 

@@ -114,7 +114,7 @@ export const fetchAdminOrgsWithStatsAction = new Action('fetchAdminOrgsWithStats
     })
 
 // Invites and memberships go with the org. Studies, legal documents and code environments need a purge
-// the cascade can't do (code envs own Athena/Postgres databases and S3 data), so they block it (OTTER-986).
+// the cascade can't do (code envs own starter code in S3), so they block it (OTTER-986).
 const orgHasRecords = async (db: DBExecutor, orgId: string) => {
     const [study, legalDocument, codeEnv] = await Promise.all([
         db
@@ -144,11 +144,14 @@ export const deleteOrgAction = new Action('deleteOrgAction', { performsMutations
         await deleteOrgFromClerk(org.slug)
     })
 
+// Fixed locale, so the order does not depend on the server's default one.
+const orgNameCollator = new Intl.Collator('en', { sensitivity: 'base' })
+
 // Cross-org by design. Selects catalog columns only — keep it that way (MA-6).
 export const getStudyCapableEnclaveOrgsAction = new Action('getStudyCapableEnclaveOrgsAction')
     .requireAbilityTo('view', 'Orgs')
     .handler(async ({ db }) => {
-        return await db
+        const orgs = await db
             .selectFrom('org')
             .select(['org.slug', 'org.name', 'org.type'])
             .where((eb) =>
@@ -161,8 +164,10 @@ export const getStudyCapableEnclaveOrgsAction = new Action('getStudyCapableEncla
                 ),
             )
             .where('org.type', '=', 'enclave')
-            .orderBy('org.name', 'asc')
             .execute()
+
+        // Sorted here rather than in SQL so the order does not depend on the database collation (OTTER-1107).
+        return orgs.sort((a, b) => orgNameCollator.compare(a.name, b.name) || a.slug.localeCompare(b.slug, 'en'))
     })
 
 type StarterCodeUrl = { fileName: string; url: string }

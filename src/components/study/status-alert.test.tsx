@@ -6,6 +6,8 @@ import {
     renderToServerHtml,
     renderWithProviders,
     screen,
+    userEvent,
+    vi,
 } from '@/tests/unit.helpers'
 import { STATUS_ALERT_SEPARATOR, StatusAlert, statusAlertTitle, type StatusAlertVariant } from './status-alert'
 
@@ -123,6 +125,27 @@ describe('StatusAlert', () => {
         const icon = screen.getByTestId('status-alert').querySelector('.mantine-Alert-icon')
         expect(icon).not.toBeNull()
         expect(getComputedStyle(icon as Element).color).toBe('#7e241e')
+    })
+
+    it('runs a lead-in inline in the body when there is no title, with no dismiss button', () => {
+        renderWithProviders(
+            <StatusAlert variant="informative">
+                <strong>Important:</strong> Read this first
+            </StatusAlert>,
+        )
+        expect(screen.getByTestId('status-alert')).toHaveTextContent(/^Important: Read this first$/)
+        expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    })
+
+    it('offers a dismiss button when given onClose', async () => {
+        const onClose = vi.fn()
+        renderWithProviders(
+            <StatusAlert variant="informative" onClose={onClose}>
+                Read this first
+            </StatusAlert>,
+        )
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss' }))
+        expect(onClose).toHaveBeenCalledOnce()
     })
 
     it('is a region named by its title, not a live region, unless announcing is requested', () => {

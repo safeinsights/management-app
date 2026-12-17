@@ -14,7 +14,7 @@ services:
         # vitest process when the file is present, matching Next.js; compose env wins
         # since dotenv doesn't override already-set vars.)
         environment:
-            - DATABASE_URL=postgres://si:si@db-unit-test:5432/si_test
+            - DATABASE_URL=postgres://si:si@db-unit-test:5432/si_test # nosemgrep: secret-connection-string-password
             - SIMULATE_CODE_BUILD=t
             - S3_ENDPOINT=http://seaweedfs-unit-test:8333
             # Explicitly clear so any value from .env can't leak in; getS3BrowserClient()

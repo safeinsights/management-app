@@ -1,4 +1,4 @@
-import { getStudyFilesPath } from '@/server/workspace-files'
+import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 import {
     coderWorkspaceAgentLogsPath,
     coderWorkspaceBuildByIdPath,
@@ -297,7 +297,7 @@ export async function createUserAndWorkspace(
 async function studyDirHasFiles(dir: string): Promise<boolean> {
     try {
         const entries = await fs.readdir(dir)
-        return entries.some((e) => !e.startsWith('.'))
+        return entries.some(isStudyCodeFileName)
     } catch (e) {
         if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return false
         throw e

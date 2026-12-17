@@ -43,8 +43,16 @@ describe('dashboardRawStateFromRow', () => {
         expect(state.researcherAgreementsAcked).toBe(true)
     })
     it('maps hasStep2CollabDoc into Step 2 progress', () => {
-        expect(projectStudyState(dashboardRawStateFromRow(row({ status: 'DRAFT' }))).hasStep2Progress).toBe(false)
-        const state = projectStudyState(dashboardRawStateFromRow(row({ status: 'DRAFT', hasStep2CollabDoc: true })))
+        const fresh = row({ status: 'DRAFT', jobStatusChanges: [] })
+        expect(projectStudyState(dashboardRawStateFromRow(fresh)).hasStep2Progress).toBe(false)
+        const state = projectStudyState(dashboardRawStateFromRow({ ...fresh, hasStep2CollabDoc: true }))
+        expect(state.hasStep2Progress).toBe(true)
+    })
+
+    it('maps a draft job from exploring example data into Step 2 progress', () => {
+        const state = projectStudyState(
+            dashboardRawStateFromRow(row({ status: 'DRAFT', jobStatusChanges: [{ status: 'INITIATED' }] })),
+        )
         expect(state.hasStep2Progress).toBe(true)
     })
     it('no job activity → empty jobs', () => {
@@ -128,14 +136,14 @@ describe('lastBadgeChangeAt', () => {
         expect(changedAt('reviewer', complete)).toEqual(at(5))
     })
 
-    it('counts an errored run, and then its released decision, for both audiences', () => {
+    it('counts an errored run for both audiences, and its released decision for the researcher only', () => {
         const errored = history('CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-PACKAGING', 'JOB-RUNNING', 'JOB-ERRORED')
         expect(changedAt('researcher', errored)).toEqual(at(5))
         expect(changedAt('reviewer', errored)).toEqual(at(5))
 
         const decided = [...errored, { status: 'FILES-REJECTED' as const, createdAt: at(6).toISOString() }]
         expect(changedAt('researcher', decided)).toEqual(at(6))
-        expect(changedAt('reviewer', decided)).toEqual(at(6))
+        expect(changedAt('reviewer', decided)).toEqual(at(5))
     })
 
     it('counts the lab opening released outputs for the researcher only', () => {
