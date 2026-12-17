@@ -23,8 +23,8 @@ import {
     readSyncHeartbeat,
 } from './workspaces'
 
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     DEPLOYED_ENV: true,
 }))
 

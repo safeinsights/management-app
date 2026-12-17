@@ -6,8 +6,8 @@ import { getMicrovmConfig, type MicrovmConfig } from './config'
 import { insertTestCodeEnv, insertTestStudyOnly } from '@/tests/unit.helpers'
 import { claimImageBuild, imageNotReadyMessage, requestImageBuild, requireRunnerImage, urlHash } from './images'
 
-vi.mock('@/server/aws', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/aws')>()),
+vi.mock(import('@/server/aws'), async (importOriginal) => ({
+    ...(await importOriginal()),
     triggerMicrovmImageBuild: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('./config', () => ({ getMicrovmConfig: vi.fn() }))
@@ -15,8 +15,8 @@ vi.mock('@/lib/logger', () => ({
     __esModule: true,
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     SIMULATE_CODE_BUILD: false,
 }))
 

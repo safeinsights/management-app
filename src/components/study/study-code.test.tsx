@@ -49,8 +49,8 @@ vi.mock('@/server/aws', async () => {
 })
 
 // A spy over the real action, so a test can make one named upload fail and let the rest through.
-vi.mock('@/server/actions/workspace-files.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/workspace-files.actions')>()
+vi.mock(import('@/server/actions/workspace-files.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, uploadWorkspaceFileAction: vi.fn(actual.uploadWorkspaceFileAction) }
 })
 

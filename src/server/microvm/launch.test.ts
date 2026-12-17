@@ -17,8 +17,8 @@ import { ensureMicrovm, NO_CODE_ENV_MESSAGE } from './workspaces'
 import launchConfigExample from './contract/launch-config.json'
 import pullResponseExample from './contract/pull-response.json'
 
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     DEPLOYED_ENV: true,
 }))
 vi.mock('@/server/starter-code', () => ({

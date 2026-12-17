@@ -7,8 +7,8 @@ import { GetMicrovmCommand, LambdaMicrovmsClient } from '@aws-sdk/client-lambda-
 import logger from '@/lib/logger'
 import { awaitIdePush, IDE_PUSH_WAIT_MS, waitForIdePush } from './await-ide-push'
 
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     DEPLOYED_ENV: true,
 }))
 vi.mock('@/lib/logger', () => ({

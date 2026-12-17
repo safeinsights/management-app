@@ -23,8 +23,8 @@ import type { StudyJobStatus } from '@/database/types'
 import { studyFileStore } from '@/server/workspace-files'
 
 // Echo the key back so a test can assert which S3 key gets signed.
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async (key: string) => `https://signed.example/${key}`),
@@ -46,8 +46,8 @@ describe('Workspace Actions', () => {
         vi.doMock('@/server/microvm/config', () => ({
             getMicrovmConfig: async () => ({ workspacesBucket: process.env.BUCKET_NAME }),
         }))
-        vi.doMock('@/server/microvm/workspaces', async (importOriginal) => ({
-            ...(await importOriginal<typeof import('@/server/microvm/workspaces')>()),
+        vi.doMock(import('@/server/microvm/workspaces'), async (importOriginal) => ({
+            ...(await importOriginal()),
             ensureMicrovm: vi.fn(async () => ({ microvmId: 'vm-test' })),
             getMicrovmLaunchStatus: vi.fn(async () => ({ url: 'https://ide.test/', failed: false, reason: 'RUNNING' })),
         }))

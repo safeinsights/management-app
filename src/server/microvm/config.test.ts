@@ -3,8 +3,8 @@ import { mockClient } from 'aws-sdk-client-mock'
 import { GetParameterCommand, ParameterNotFound, SSMClient } from '@aws-sdk/client-ssm'
 import { getMicrovmConfig } from './config'
 
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     DEPLOYED_ENV: true,
 }))
 

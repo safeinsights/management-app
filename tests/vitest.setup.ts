@@ -111,8 +111,8 @@ vi.mock('next/server', async (importOriginal) => ({
 }))
 
 // https://github.com/scottrippey/next-router-mock/issues/67#issuecomment-1564906960
-vi.mock('next/navigation', async (importOriginal) => {
-    const { unstable_rethrow } = await importOriginal<typeof import('next/navigation')>()
+vi.mock(import('next/navigation'), async (importOriginal) => {
+    const { unstable_rethrow } = await importOriginal()
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mockRouter = require('next-router-mock')
     const useRouter = mockRouter.useRouter
@@ -160,8 +160,8 @@ vi.mock('@clerk/nextjs/server')
 const inFlightSessionReads = vi.hoisted(() => new Set<Promise<unknown>>())
 
 // Mutations only; read functions stay real.
-vi.mock('@/server/clerk', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/clerk')>()
+vi.mock(import('@/server/clerk'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         updateClerkUserName: vi.fn(),
