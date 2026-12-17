@@ -102,12 +102,14 @@ export function parseDocumentName(name: string): ParsedDocumentName | null {
 // by the reviewing org (DO). proposal-* documents are owned by the submitting lab.
 // study-events-* admits the lab always, and the DO only for a study the enclave may view.
 // A fusion study has several Data Partners (participant_org_ids, empty otherwise): each hears the
-// study's events, and each owns the review-feedback document that names it.
+// study's events, and each owns the review-feedback document that names it and those of its own job.
 export type StudyForDocumentAuth = {
     org_id: string
     submitted_by_org_id: string
     status: StudyStatusValue
     participant_org_ids?: string[]
+    // Set when a job-keyed document belongs to a fusion source organization's job.
+    job_source_org_id?: string | null
 }
 
 export function requiredOrgIdsForDocument(parsed: ParsedDocumentName, study: StudyForDocumentAuth): string[] {
@@ -120,7 +122,8 @@ export function requiredOrgIdsForDocument(parsed: ParsedDocumentName, study: Stu
     if (parsed.kind === 'review-feedback' && parsed.orgId) {
         return participants.includes(parsed.orgId) ? [parsed.orgId] : []
     }
-    if (parsed.kind === 'review-feedback' || isJobKeyed(parsed)) return [study.org_id]
+    if (isJobKeyed(parsed)) return [study.job_source_org_id ?? study.org_id]
+    if (parsed.kind === 'review-feedback') return [study.org_id]
     return [study.submitted_by_org_id]
 }
 
@@ -319,13 +322,16 @@ export async function authenticate(
     const studyId = await studyIdForDocument(parsed, deps.db)
 
     const studyRow = await deps.db.query<StudyForDocumentAuth>(
-        `SELECT org_id, submitted_by_org_id, status,
+        `SELECT study.org_id, study.submitted_by_org_id, study.status,
                 COALESCE(
                     (SELECT array_agg(fso.org_id::text) FROM fusion_study_org fso WHERE fso.study_id = study.id),
                     '{}'
-                ) AS participant_org_ids
-           FROM study WHERE id = $1`,
-        [studyId],
+                ) AS participant_org_ids,
+                study_job.source_org_id AS job_source_org_id
+           FROM study
+           LEFT JOIN study_job ON study_job.id = $2
+          WHERE study.id = $1`,
+        [studyId, isJobKeyed(parsed) ? parsed.jobId : null],
     )
     const study = studyRow.rows[0]
     if (!study) throw new AuthFailureError('STUDY_NOT_FOUND', 'study not found')

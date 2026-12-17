@@ -1,8 +1,14 @@
 import { jsonArrayFrom, type DBExecutor } from '@/database'
 import type { RawStudyState } from '@/lib/study-screen'
+import type { JobSide } from '@/server/db/latest-job'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
 
-export async function rawStudyStateForStudy(studyId: string, executor: DBExecutor): Promise<RawStudyState | null> {
+// With `sourceOrgId`, the study as that source of a fusion study sees it: the same study, its own jobs.
+export async function rawStudyStateForStudy(
+    studyId: string,
+    executor: DBExecutor,
+    { sourceOrgId = null }: JobSide = {},
+): Promise<RawStudyState | null> {
     const row = await executor
         .selectFrom('study')
         .where('study.id', '=', studyId)
@@ -27,8 +33,7 @@ export async function rawStudyStateForStudy(studyId: string, executor: DBExecuto
                 eb
                     .selectFrom('studyJob')
                     .whereRef('studyJob.studyId', '=', 'study.id')
-                    // A fusion source organization's job is not the study's own (see latestJobQuery).
-                    .where('studyJob.sourceOrgId', 'is', null)
+                    .where('studyJob.sourceOrgId', 'is not distinct from', sourceOrgId)
                     // Ordered for stable output only; projectStudyState re-selects by round, then id.
                     .orderBy('studyJob.id', 'desc')
                     .select(['studyJob.id', 'studyJob.round', 'studyJob.currentStatus'])

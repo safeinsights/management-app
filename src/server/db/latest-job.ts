@@ -4,12 +4,19 @@ import type { DBExecutor } from '@/database'
 // Outside queries/ so mutations.ts can load it without the queries index, which pulls in Clerk's
 // Next.js server module that bin scripts and seeds cannot load. `submitted` skips a job still waiting
 // for its first submission, so a round that has only just opened does not mask the code under review.
-export function latestJobQuery(executor: DBExecutor, studyId: string, { submitted = false } = {}) {
+// A fusion study's source organizations have jobs of their own: without `sourceOrgId`, "the study's job" is
+// never one of them.
+export type JobSide = { sourceOrgId?: string | null }
+
+export function latestJobQuery(
+    executor: DBExecutor,
+    studyId: string,
+    { submitted = false, sourceOrgId = null }: JobSide & { submitted?: boolean } = {},
+) {
     const query = executor
         .selectFrom('studyJob')
         .where('studyJob.studyId', '=', studyId)
-        // A fusion study's source organizations have jobs of their own; "the study's job" is never one of them.
-        .where('studyJob.sourceOrgId', 'is', null)
+        .where('studyJob.sourceOrgId', 'is not distinct from', sourceOrgId)
         .orderBy('studyJob.round', 'desc')
         .orderBy('studyJob.id', 'desc')
         .limit(1)

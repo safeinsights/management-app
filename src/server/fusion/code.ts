@@ -5,6 +5,7 @@ import { openStudyJob } from '@/database/job-status-writer'
 import { ActionFailure } from '@/lib/errors'
 import { isRoundClosing } from '@/lib/job-status-rules'
 import { fusionParticipants } from '@/server/db/fusion'
+import { latestJobQuery } from '@/server/db/latest-job'
 import { getOrCreateCurrentRoundJob, type RoundJob } from '@/server/db/mutations'
 
 export const fusionSourceOrgs = async (db: DBExecutor, studyId: string) =>
@@ -17,15 +18,6 @@ export async function fusionSourceOrg(db: DBExecutor, studyId: string, orgSlug: 
     return org
 }
 
-export const latestSourceJobQuery = (db: DBExecutor, studyId: string, sourceOrgId: string) =>
-    db
-        .selectFrom('studyJob')
-        .where('studyJob.studyId', '=', studyId)
-        .where('studyJob.sourceOrgId', '=', sourceOrgId)
-        .orderBy('studyJob.round', 'desc')
-        .orderBy('studyJob.id', 'desc')
-        .limit(1)
-
 type SideJob = Pick<RoundJob, 'id' | 'created'>
 
 // One job per side per code round: the study's own job is the destination's, and each source gets a
@@ -35,7 +27,7 @@ export async function ensureFusionRoundJobs(db: Kysely<DB>, studyId: string) {
     const primary: SideJob = await getOrCreateCurrentRoundJob(db, studyId)
     const sources: Array<{ orgId: string; slug: string; name: string; job: SideJob }> = []
     for (const org of await fusionSourceOrgs(db, studyId)) {
-        const latest = await latestSourceJobQuery(db, studyId, org.orgId)
+        const latest = await latestJobQuery(db, studyId, { sourceOrgId: org.orgId })
             .select(['studyJob.id', 'studyJob.currentStatus'])
             .executeTakeFirst()
         const job =

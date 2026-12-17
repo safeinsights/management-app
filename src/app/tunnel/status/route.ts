@@ -1,6 +1,7 @@
 import logger from '@/lib/logger'
-import { legRunForConnection, recordStatusReport, settleFusionRuns } from '@/server/db/fusion'
+import { legRunForConnection } from '@/server/db/fusion'
 import { parseBody, tunnelEmpty, TunnelRefusedError, wrapTunnelRoute } from '@/server/fusion/api'
+import { recordStatusReport, settleFusionRuns } from '@/server/fusion/runs'
 import { StatusReportSchema } from '@/server/fusion/schemas'
 import { currentDb } from '@/server/request-context'
 

@@ -33,6 +33,7 @@ const envSchema = z.object({
     FUSION_SIGNING_PRIVATE_KEY_PEM: z.string().optional(),
     FUSION_RELAY_WS_URL: z.string().optional(),
     FUSION_RELAY_TOKEN_TTL_S: z.string().optional(),
+    FUSION_LAUNCH_WINDOW_S: z.string().optional(),
     CODER_API_ENDPOINT: z.string().optional(),
     CODER_TOKEN: z.string().optional(),
     CODER_TEMPLATE: z.string().optional(),

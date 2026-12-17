@@ -133,6 +133,13 @@ describe('requiredOrgIdsForDocument for a fusion study', () => {
         expect(requiredOrgIdsForDocument({ ...doc, orgId: ORG_ID }, { ...study, participant_org_ids: [] })).toEqual([])
     })
 
+    it("gives a source's code review document to that source alone", () => {
+        const doc = { kind: 'code-review-feedback' as const, jobId: JOB_ID }
+
+        expect(requiredOrgIdsForDocument(doc, { ...study, job_source_org_id: ORG_ID })).toEqual([ORG_ID])
+        expect(requiredOrgIdsForDocument(doc, { ...study, job_source_org_id: null })).toEqual(['do-org'])
+    })
+
     it('parses the organization out of a fusion review document name', () => {
         expect(parseDocumentName(`review-feedback-${STUDY_ID}-v3-org-${ORG_ID}`)).toEqual({
             kind: 'review-feedback',
@@ -302,7 +309,7 @@ describe('authenticate', () => {
     it('passes a DO member opening their DO review-feedback document', async () => {
         const db = dbFromScripts(async (text) => {
             if (text.includes('FROM "user"')) return { rows: [{ id: 'do-user' }], rowCount: 1 }
-            if (text.includes('FROM study WHERE'))
+            if (text.includes('FROM study'))
                 return {
                     rows: [{ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' }],
                     rowCount: 1,
@@ -333,7 +340,7 @@ describe('authenticate', () => {
         const verifyToken = vi.fn(async () => ({ sub: 'u' }))
         const db = dbFromScripts(async (text) => {
             if (text.includes('FROM "user"')) return { rows: [{ id: 'u' }], rowCount: 1 }
-            if (text.includes('FROM study WHERE'))
+            if (text.includes('FROM study'))
                 return {
                     rows: [{ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' }],
                     rowCount: 1,

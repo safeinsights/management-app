@@ -6,7 +6,7 @@ import { currentDb } from '@/server/request-context'
 import { FileType } from '@/database/types'
 import { JOB_FAILURE_REASONS } from '@/lib/job-error-details'
 import { OUTPUTS_REVIEWABLE_JOB_STATUSES } from '@/lib/outputs-review'
-import { jobOrgId, latestJobQuery } from '@/server/db/latest-job'
+import { jobOrgId, latestJobQuery, type JobSide } from '@/server/db/latest-job'
 
 export async function getStudyJobInfo(studyJobId: string) {
     return await currentDb()
@@ -45,7 +45,7 @@ export type LatestJobForStudy = ActionSuccessType<typeof latestJobForStudy>
 
 export { latestJobQuery }
 
-function latestJobForStudyQuery(studyId: string, options: { submitted?: boolean } = {}) {
+function latestJobForStudyQuery(studyId: string, options: JobSide & { submitted?: boolean } = {}) {
     return latestJobQuery(currentDb(), studyId, options)
         .selectAll('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
@@ -72,12 +72,15 @@ export const latestJobForStudy = async (studyId: string) => {
     return latestJobForStudyQuery(studyId).executeTakeFirstOrThrow(throwNotFound(`job for study ${studyId}`))
 }
 
-export async function latestJobForStudyOrNull(studyId: string): Promise<LatestJobForStudy | null> {
-    return (await latestJobForStudyQuery(studyId).executeTakeFirst()) ?? null
+export async function latestJobForStudyOrNull(studyId: string, side: JobSide = {}): Promise<LatestJobForStudy | null> {
+    return (await latestJobForStudyQuery(studyId, side).executeTakeFirst()) ?? null
 }
 
-export const latestSubmittedJobForStudy = async (studyId: string): Promise<LatestJobForStudy | null> => {
-    return (await latestJobForStudyQuery(studyId, { submitted: true }).executeTakeFirst()) ?? null
+export const latestSubmittedJobForStudy = async (
+    studyId: string,
+    side: JobSide = {},
+): Promise<LatestJobForStudy | null> => {
+    return (await latestJobForStudyQuery(studyId, { ...side, submitted: true }).executeTakeFirst()) ?? null
 }
 
 // The code round the job carries, stored by the status writer (OTTER-973).

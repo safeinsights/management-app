@@ -11,7 +11,10 @@ export async function ReviewerCodeReviewScreen({ study, orgSlug, nav }: ScreenCo
     if (!isSubmittedStudy(study)) {
         return <AlertNotFound title="Study was not found" message="No such study exists" />
     }
-    const entries = await getCodeReviewFeedbackAction({ studyId: study.id })
+    const entries = await getCodeReviewFeedbackAction({
+        studyId: study.id,
+        sourceOrgId: study.reviewedSourceOrgId,
+    })
     const safeEntries = isActionError(entries) ? [] : entries
     return <CodeReview orgSlug={orgSlug} study={study} entries={safeEntries} nav={nav} />
 }

@@ -7,7 +7,8 @@ import { withStudySubject } from './study-subject'
 import { getFusionSourceFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { isCodeFileType } from '@/lib/file-type-helpers'
-import { fusionSourceOrg, fusionSourceOrgs, latestSourceJobQuery } from '@/server/fusion/code'
+import { latestJobQuery } from '@/server/db/latest-job'
+import { fusionSourceOrg, fusionSourceOrgs } from '@/server/fusion/code'
 import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
@@ -45,7 +46,9 @@ export const listFusionSourceFilesAction = new Action('listFusionSourceFilesActi
     .handler(async ({ db, params: { studyId } }) => {
         const sources = []
         for (const org of await fusionSourceOrgs(db, studyId)) {
-            const job = await latestSourceJobQuery(db, studyId, org.orgId).select('studyJob.id').executeTakeFirst()
+            const job = await latestJobQuery(db, studyId, { sourceOrgId: org.orgId })
+                .select('studyJob.id')
+                .executeTakeFirst()
             const submitted = job
                 ? await db
                       .selectFrom('studyJobFile')

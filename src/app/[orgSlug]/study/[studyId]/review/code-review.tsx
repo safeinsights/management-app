@@ -41,7 +41,7 @@ function CodeReviewStatusBanner({ labName, version, submittedAt }: CodeReviewSta
 }
 
 export async function CodeReview({ orgSlug, study, entries, nav }: CodeReviewProps) {
-    const job = await latestJobForStudyOrNull(study.id)
+    const job = await latestJobForStudyOrNull(study.id, { sourceOrgId: study.reviewedSourceOrgId })
     if (!job) {
         return <AlertNotFound title="No submission found" message="This study has no submitted code to review." />
     }

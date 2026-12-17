@@ -1,6 +1,7 @@
 import logger from '@/lib/logger'
-import { latestKeyRow, legRunForParty, settleFusionRuns } from '@/server/db/fusion'
+import { latestKeyRow, legRunForParty } from '@/server/db/fusion'
 import { parseQuery, tunnelJson, TunnelRefusedError, wrapTunnelRoute } from '@/server/fusion/api'
+import { settleFusionRuns } from '@/server/fusion/runs'
 import { RelaySessionQuerySchema, type RelaySessionResponse } from '@/server/fusion/schemas'
 import { mintRelayToken, relayEndpoint } from '@/server/fusion/signing'
 import { currentDb } from '@/server/request-context'

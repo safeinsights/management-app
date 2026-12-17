@@ -2,7 +2,7 @@ import { sql, type Expression } from 'kysely'
 import type { DBExecutor } from '@/database'
 import type { FusionLegRunStatus, FusionOrgRole, Language } from '@/database/types'
 import { UUID_RE } from '@/lib/collaboration-documents'
-import type { PublishKeyRequest, StatusReport, TerminalCode } from '@/server/fusion/schemas'
+import type { PublishKeyRequest, StatusReport } from '@/server/fusion/schemas'
 import { withTransaction } from '@/server/request-context'
 
 // Every organization whose data a fusion study touches, the destination included. Empty for an
@@ -161,7 +161,7 @@ export const latestKeyRow = (db: DBExecutor, { legRunId, orgId }: { legRunId: st
 
 export type TunnelKeyRow = NonNullable<Awaited<ReturnType<typeof latestKeyRow>>>
 
-const lockRun = (db: DBExecutor, legRunId: string) =>
+export const lockRun = (db: DBExecutor, legRunId: string) =>
     db.selectFrom('fusionLegRun').select('status').where('id', '=', legRunId).forUpdate().executeTakeFirstOrThrow()
 
 type KeyBlob = Pick<PublishKeyRequest, 'connectionId' | 'publicKey' | 'popKey' | 'fingerprint' | 'keySignature'>
@@ -193,7 +193,7 @@ export const publishTunnelKey = (db: DBExecutor, run: PartyRun, blob: KeyBlob): 
 
 // A Setup App resends a report until its tunnel has been told it arrived, so the same one can come
 // twice and is stored once.
-async function insertStatusReport(db: DBExecutor, run: PartyRun, report: StatusReport) {
+export async function insertStatusReport(db: DBExecutor, run: PartyRun, report: StatusReport) {
     const stored = await db
         .selectFrom('fusionTunnelStatus')
         .select('id')
@@ -220,43 +220,6 @@ async function insertStatusReport(db: DBExecutor, run: PartyRun, report: StatusR
         .execute()
 }
 
-const FAILURE_CODES: Record<Exclude<TerminalCode, 'STUDY_COMPLETE'>, string> = {
-    SESSION_ERRORED: 'FUSION-SESSION-ERRORED',
-    LIMIT_EXCEEDED: 'FUSION-LIMIT-EXCEEDED',
-}
-
-// Either side can fail a run; only the destination can complete one, since it holds the results.
-// A settled run matches neither update, so a repeated or later report changes nothing.
-async function applyTerminalReport(db: DBExecutor, run: PartyRun, code: TerminalCode) {
-    if (code !== 'STUDY_COMPLETE') {
-        await db
-            .updateTable('fusionLegRun')
-            .set({ status: 'FAILED', failureCode: FAILURE_CODES[code], settledAt: new Date() })
-            .where('id', '=', run.id)
-            .where('status', 'in', LIVE_RUN_STATUSES)
-            .execute()
-        return
-    }
-    if (run.role !== 'destination') return
-    await db
-        .updateTable('fusionLegRun')
-        .set({ status: 'COMPLETE', settledAt: new Date() })
-        .where('id', '=', run.id)
-        .where('status', 'in', ['LAUNCHING', 'RUNNING'])
-        .execute()
-}
-
-export const recordStatusReport = (db: DBExecutor, run: PartyRun, report: StatusReport): Promise<void> =>
-    withTransaction(db, async (trx) => {
-        await lockRun(trx, run.id)
-        await insertStatusReport(trx, run, report)
-        if (!report.terminal) return
-        // A tunnel that has been replaced no longer speaks for the run.
-        const latest = await latestKeyRow(trx, { legRunId: run.id, orgId: run.orgId })
-        if (latest?.connectionId !== report.connectionId.toLowerCase()) return
-        await applyTerminalReport(trx, run, report.terminal.code)
-    })
-
 // What the leg has spent over all its attempts. The counters only grow, so the largest is the
 // newest, and a report that arrives late cannot hand a restarted tunnel its budget back.
 export async function consumedByLeg(db: DBExecutor, legId: string) {
@@ -281,16 +244,3 @@ export async function consumedByLeg(db: DBExecutor, legId: string) {
         queryPlaintextBytes: Number(row.queryPlaintextBytes),
     }
 }
-
-// Fails a run whose other side never launched. There is no scheduler for it: each request that
-// touches the leg settles it first.
-export const settleFusionRuns = (db: DBExecutor, legId: string) =>
-    UUID_RE.test(legId)
-        ? db
-              .updateTable('fusionLegRun')
-              .set({ status: 'FAILED', failureCode: 'FUSION-LAUNCH-WINDOW-EXPIRED', settledAt: new Date() })
-              .where('legId', '=', legId)
-              .where('status', '=', 'LAUNCHING')
-              .where('launchDeadlineAt', '<', new Date())
-              .execute()
-        : Promise.resolve([])

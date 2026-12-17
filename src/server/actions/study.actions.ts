@@ -69,8 +69,15 @@ export const getStudyAction = new Action('getStudyAction')
             .executeTakeFirstOrThrow(throwNotFound('Study'))
 
         // The Data Partner this viewer reviews a fusion study for; null for anyone else.
-        const reviewingOrgId = reviewingParticipant(study.fusionParticipants, session, orgSlug)?.orgId ?? null
-        return { ...study, reviewingOrgId }
+        const reviewing = reviewingParticipant(study.fusionParticipants, session, orgSlug)
+        // Whose code the review pages show: a source's own, else the study's. An SI admin is a member of
+        // neither, so the page decides.
+        const reviewed = reviewing ?? study.fusionParticipants.find((org) => org.slug === orgSlug)
+        return {
+            ...study,
+            reviewingOrgId: reviewing?.orgId ?? null,
+            reviewedSourceOrgId: reviewed?.role === 'source' ? reviewed.orgId : null,
+        }
     })
 
 export type SelectedStudy = ActionSuccessType<typeof getStudyAction>

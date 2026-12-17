@@ -15,12 +15,12 @@ export async function ReviewerCodeFeedbackScreen({ study, raw, orgSlug, nav }: S
 
     const state = projectStudyState(raw)
 
-    const job = await latestSubmittedJobForStudy(study.id)
+    const job = await latestSubmittedJobForStudy(study.id, { sourceOrgId: study.reviewedSourceOrgId })
     const [analysis, entries, reviewVersion] = await Promise.all([
         // The same full "Submitted code" section as active review, so the review and scan rows too
         // (OTTER-613).
         job ? jobAnalysisForJob(job) : null,
-        getCodeReviewFeedbackAction({ studyId: study.id }),
+        getCodeReviewFeedbackAction({ studyId: study.id, sourceOrgId: study.reviewedSourceOrgId }),
         job?.round ?? 1,
     ])
     const safeEntries = isActionError(entries) ? [] : entries

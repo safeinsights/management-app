@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server'
 import { wrapApiOrgAction } from '@/server/api-wrappers'
 import { roundIsClosed, storeStudyEncryptedLogFile, storeStudyEncryptedResultsFile } from '@/server/storage'
 import logger from '@/lib/logger'
+import { jobOrgId } from '@/server/db/latest-job'
+import { syncFusionRuns } from '@/server/fusion/runs'
 import { apiRequestingOrg, withTransaction, currentDb } from '@/server/request-context'
 
 export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
@@ -35,17 +37,27 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
     }
 
     // The join is a security check: the job must be owned by the requesting org.
-    const info = await currentDb()
+    const job = await currentDb()
         .selectFrom('studyJob')
-        .innerJoin('study', (join) => join.onRef('study.id', '=', 'studyJob.studyId').on('study.orgId', '=', org.id))
-        .innerJoin('org', 'org.id', 'study.orgId')
-        .select(['studyJob.id as studyJobId', 'studyId', 'org.slug as orgSlug', 'studyJob.id as studyJobId'])
+        .innerJoin('study', 'study.id', 'studyJob.studyId')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
+        .where('org.id', '=', org.id)
+        .select([
+            'studyJob.id as studyJobId',
+            'studyId',
+            'org.slug as orgSlug',
+            'study.isFusion',
+            'studyJob.sourceOrgId',
+        ])
         .where('studyJob.id', '=', jobId)
         .executeTakeFirst()
 
-    if (!info) {
+    if (!job) {
         return NextResponse.json({ status: 'fail', error: 'job not found' }, { status: 404 })
     }
+
+    // Only these: storage writes every field it is given as a tag on the object.
+    const info = { studyJobId: job.studyJobId, studyId: job.studyId, orgSlug: job.orgSlug }
 
     const deliveries: { stored: boolean; createdAt: Date }[] = []
 
@@ -103,6 +115,7 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         // setup-app always sends PUT /api/job/[jobId] before an error log, so an errored delivery is
         // usually a repeat, and transitionJob emailed the Data Partner for the first one.
         const result = await transitionJob(trx, info.studyJobId, outcome, { actor: 'enclave' })
+        if (job.isFusion) await syncFusionRuns(trx, info.studyId)
         return result.outcome === 'moved' && !erroredEarlier ? ('announced' as const) : ('announced-earlier' as const)
     }).catch((error: unknown) => {
         if (error instanceof JobTransitionRefusedError) return 'refused' as const
@@ -130,7 +143,8 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         return NextResponse.json({ status: 'success', detail }, { status: 200 })
     }
 
-    if (announcement === 'announced' && outcome === 'RUN-COMPLETE') {
+    // The outputs of a fusion study are the destination's, so a source that finishes has none to review.
+    if (announcement === 'announced' && outcome === 'RUN-COMPLETE' && !job.sourceOrgId) {
         await onRunCompleted({ studyId: info.studyId })
     }
 

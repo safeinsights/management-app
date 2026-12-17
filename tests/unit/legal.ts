@@ -102,7 +102,17 @@ export const seedAcknowledgedStudyAgreement = async (studyId: string) => {
         .selectFrom('orgUser')
         .select('userId')
         .distinct()
-        .where('orgId', 'in', [study.dataPartnerId, study.researchLabId])
+        .where((eb) =>
+            eb.or([
+                eb('orgId', 'in', [study.dataPartnerId, study.researchLabId]),
+                // Every Data Partner of a fusion study is a party to its agreement.
+                eb(
+                    'orgId',
+                    'in',
+                    eb.selectFrom('fusionStudyOrg').select('fusionStudyOrg.orgId').where('studyId', '=', studyId),
+                ),
+            ]),
+        )
         .execute()
 
     if (!parties.length) return
