@@ -24,10 +24,13 @@ export const rulesetPointerSchema = z.object({
 })
 export type RulesetPointer = z.infer<typeof rulesetPointerSchema>
 
-export const rulesetDraftFilesSchema = z
+// Files in the editor, which are not a ruleset yet: the list can be empty or have no rule file.
+export const rulesetFilesSchema = z
     .array(z.object({ path: rulesetFilePathSchema, content: z.string() }))
-    .min(1)
     .refine(distinctPaths, 'duplicate or conflicting paths')
+
+export const rulesetDraftFilesSchema = rulesetFilesSchema
+    .min(1)
     .refine((files) => hasRuleFile(files.map((file) => file.path)), 'no rule file')
 export type RulesetDraftFile = z.infer<typeof rulesetDraftFilesSchema>[number]
 
