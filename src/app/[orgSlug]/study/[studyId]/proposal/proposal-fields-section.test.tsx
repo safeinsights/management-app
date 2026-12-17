@@ -152,6 +152,8 @@ const emptyDatasetsAndBlur = () =>
         page.current!.form.validateField('datasets')
     })
 
+const datasetsInput = () => document.querySelector(`input#${DATASETS_FIELD_ID}`)
+
 beforeEach(() => {
     providerInstances.length = 0
     page.current = null
@@ -209,6 +211,27 @@ describe('ProposalFieldsSection datasets field (OTTER-762)', () => {
         ).toBeInTheDocument()
         expect(screen.queryByText(/You’ll find options based on the selected Data Partner/)).not.toBeInTheDocument()
     })
+
+    // FormField renders the help text and error outside the MultiSelect, so the input has to be
+    // pointed at them (OTTER-1080).
+    it('describes the input by its help text', async () => {
+        await renderSection()
+
+        expect(datasetsInput()).toHaveAttribute('aria-describedby', `${DATASETS_FIELD_ID}-description`)
+    })
+
+    it('describes the input by its validation error first, then its help text', async () => {
+        await renderSection()
+
+        emptyDatasetsAndBlur()
+
+        expect(document.getElementById(`${DATASETS_FIELD_ID}-error`)).toHaveTextContent(DRAFT_REQUIRED_ERRORS.datasets)
+        expect(datasetsInput()).toHaveAttribute('aria-invalid', 'true')
+        expect(datasetsInput()).toHaveAttribute(
+            'aria-describedby',
+            `${DATASETS_FIELD_ID}-error ${DATASETS_FIELD_ID}-description`,
+        )
+    })
 })
 
 describe('ProposalFieldsSection datasets field loading (OTTER-1066)', () => {
@@ -243,6 +266,10 @@ describe('ProposalFieldsSection datasets field loading (OTTER-1066)', () => {
 
         const field = within(screen.getByTestId(fieldTestId(DATASETS_FIELD_ID)))
         expect(await field.findByText(new RegExp(`^${DATASETS_LOAD_ERROR}`))).toBeInTheDocument()
+        expect(datasetsInput()).toHaveAttribute(
+            'aria-describedby',
+            `${DATASETS_FIELD_ID}-error ${DATASETS_FIELD_ID}-description`,
+        )
     })
 })
 
