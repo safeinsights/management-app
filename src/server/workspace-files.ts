@@ -53,8 +53,15 @@ const s3Store = (bucket: string): StudyFileStore => ({
         } while (ContinuationToken)
         // A HEAD for each file, because the listing carries no metadata: capped, as the /code page
         // polls this every 15 s.
-        return mapLimited(objects, HEAD_CONCURRENCY, async ({ Key, Size, LastModified }) => {
-            const head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: Key! }))
+        const files = await mapLimited(objects, HEAD_CONCURRENCY, async ({ Key, Size, LastModified }) => {
+            let head
+            try {
+                head = await getS3Client().send(new HeadObjectCommand({ Bucket: bucket, Key: Key! }))
+            } catch (e) {
+                // Readers do not take the study lock, so a sync or a delete can remove a listed file.
+                if (e instanceof NotFound || e instanceof NoSuchKey) return null
+                throw e
+            }
             const seconds = Number(head.Metadata?.[MTIME_METADATA])
             return {
                 name: Key!.slice(prefix.length),
@@ -62,6 +69,7 @@ const s3Store = (bucket: string): StudyFileStore => ({
                 mtime: Number.isFinite(seconds) ? new Date(seconds * 1000) : (LastModified ?? new Date()),
             }
         })
+        return files.filter((file) => file !== null)
     },
 
     async read(studyId, name) {

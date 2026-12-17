@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
-import { HeadObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3'
+import { HeadObjectCommand, ListObjectsV2Command, NotFound, S3Client } from '@aws-sdk/client-s3'
 import { isStudyCodeFileName, studyFileStore, studyFilesPrefix } from './workspace-files'
 
 const s3 = mockClient(S3Client)
@@ -24,6 +24,29 @@ it('lists every page of a study folder', async () => {
 
     expect(files.map((file) => file.name)).toEqual(['a.R', 'b.R'])
     expect(files[1].mtime).toEqual(new Date(1700000000 * 1000))
+})
+
+it('leaves out a file deleted between the listing and its HEAD', async () => {
+    const prefix = studyFilesPrefix('study-1')
+    s3.on(ListObjectsV2Command).resolves({
+        Contents: [
+            { Key: `${prefix}a.R`, Size: 1 },
+            { Key: `${prefix}gone.R`, Size: 2 },
+        ],
+    })
+    s3.on(HeadObjectCommand).resolves({ Metadata: {} })
+    s3.on(HeadObjectCommand, { Key: `${prefix}gone.R` }).rejects(new NotFound({ message: 'gone', $metadata: {} }))
+
+    const files = await (await studyFileStore()).list('study-1')
+
+    expect(files.map((file) => file.name)).toEqual(['a.R'])
+})
+
+it('still fails the listing on any other HEAD error', async () => {
+    s3.on(ListObjectsV2Command).resolves({ Contents: [{ Key: `${studyFilesPrefix('study-1')}a.R`, Size: 1 }] })
+    s3.on(HeadObjectCommand).rejects(new Error('AccessDenied'))
+
+    await expect((await studyFileStore()).list('study-1')).rejects.toThrow('AccessDenied')
 })
 
 describe('isStudyCodeFileName', () => {
