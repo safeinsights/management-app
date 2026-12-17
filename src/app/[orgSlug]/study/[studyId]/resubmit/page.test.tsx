@@ -1,10 +1,12 @@
 // OTTER-556: a late CODE-SCANNED webhook can land as statusChanges[0], so reading the topmost row
 // would wrongly turn away a resubmittable study. The page gates on canResearcherResubmitCode instead.
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { redirect } from 'next/navigation'
 import { db } from '@/database'
 import type { StudyJobStatus } from '@/database/types'
 import {
+    cleanupWorkspaceDirs,
+    createWorkspaceDir,
     insertTestJob,
     insertTestJobStatus,
     insertTestStudyJobData,
@@ -188,7 +190,11 @@ describe('/resubmit for a Data Partner member (OTTER-768)', () => {
 })
 
 describe('/resubmit for a fusion study', () => {
+    const workspaceRoots: string[] = []
+    afterEach(() => cleanupWorkspaceDirs(workspaceRoots))
+
     const setup = async (destinationStatus: StudyJobStatus) => {
+        workspaceRoots.push(await createWorkspaceDir('resubmit-page'))
         const fusion = await insertTestFusionStudy()
         for (const side of [fusion.source, fusion.destination]) await insertStatus(side.jobId, 'CODE-SUBMITTED')
         await insertStatus(fusion.source.jobId, 'CODE-CHANGES-REQUESTED')
