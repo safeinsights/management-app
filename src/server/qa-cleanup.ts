@@ -48,8 +48,10 @@ export function assertQaEmail(email: string | null, context: string) {
 }
 
 // A token that fails these checks is the caller's mistake, already answered with a 401. Key and
-// JWKS failures are ours and stay Sentry events.
+// JWKS failures are ours and stay Sentry events. Clerk rejects a token from another Clerk instance
+// as JWKKidMismatch, before it checks the signature: our JWKS has no key with that kid.
 const CALLER_TOKEN_FAULTS = new Set<string>([
+    Reason.JWKKidMismatch,
     Reason.TokenExpired,
     Reason.TokenInvalid,
     Reason.TokenInvalidAlgorithm,

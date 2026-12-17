@@ -1485,6 +1485,25 @@ describe('Request Study Actions', () => {
             expect(aws.storeS3File).not.toHaveBeenCalled()
         })
 
+        it('says a main file without an extension has none, not that ".makefile" files cannot run', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-no-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { Makefile: 'all:', 'main.R': 'print("main")' })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'Makefile',
+                fileNames: ['Makefile', 'main.R'],
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('has no file extension') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
         // QA's reproduction: reopening /code after submitting and clicking Submit again completed a
         // second submission and reported success (OTTER-693).
         it('refuses a second submission on a round already under review', async () => {
