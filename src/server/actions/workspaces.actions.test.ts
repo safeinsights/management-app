@@ -22,10 +22,11 @@ import * as path from 'node:path'
 import { pathForStarterCode } from '@/lib/paths'
 import { MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
 import type { StudyJobStatus } from '@/database/types'
+import type { WorkspaceId } from '@/server/coder/types'
 
 // Echo the key back so a test can assert which S3 key gets signed.
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async (key: string) => `https://signed.example/${key}`),
@@ -42,16 +43,16 @@ describe('Workspace Actions', () => {
     const mockCoder = () =>
         // Spread the real module: a bare factory drops exports the actions import (e.g. the
         // starter-code copy) and the mock then leaks into every later test in this file.
-        vi.doMock('@/server/coder', async (importOriginal) => ({
-            ...(await importOriginal<typeof import('@/server/coder')>()),
-            createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' } })),
+        vi.doMock(import('@/server/coder'), async (importOriginal) => ({
+            ...(await importOriginal()),
+            createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' as WorkspaceId } })),
         }))
 
     beforeEach(() => {
         vi.resetModules()
 
-        vi.doMock('@/server/config', async (importOriginal) => {
-            const mod = await importOriginal<typeof import('@/server/config')>()
+        vi.doMock(import('@/server/config'), async (importOriginal) => {
+            const mod = await importOriginal()
             return {
                 ...mod,
                 CODER_DISABLED: false,
@@ -698,9 +699,12 @@ describe('Workspace Actions', () => {
         // Same spread-the-real-module reason as the sibling describe above: a bare factory drops
         // exports the actions import and leaks into every later test in this file.
         const mockCoder = () =>
-            vi.doMock('@/server/coder', async (importOriginal) => ({
-                ...(await importOriginal<typeof import('@/server/coder')>()),
-                createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' } })),
+            vi.doMock(import('@/server/coder'), async (importOriginal) => ({
+                ...(await importOriginal()),
+                createUserAndWorkspace: vi.fn(async () => ({
+                    success: true,
+                    workspace: { id: 'ws-test' as WorkspaceId },
+                })),
                 getCoderWorkspaceUrl: vi.fn(async () => 'https://coder.example/ws-test'),
             }))
 

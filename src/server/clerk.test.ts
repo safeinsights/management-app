@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi, Mock } from 'vitest'
 import { currentUser } from '@clerk/nextjs/server'
 import { db, insertTestOrg, insertTestUser, faker, mockClerkSession } from '@/tests/unit.helpers'
+import type * as ClerkModule from './clerk'
 
 vi.mock('./config', () => ({
     PROD_ENV: false,
@@ -15,7 +16,7 @@ const currentUserMock = currentUser as unknown as Mock
 const { syncCurrentClerkUser } = await import('./clerk')
 
 // vitest.setup.ts stubs this for every other suite; reach past the stub for the real implementation.
-const { updateClerkUserMetadata } = await vi.importActual<typeof import('./clerk')>('./clerk')
+const { updateClerkUserMetadata } = await vi.importActual<typeof ClerkModule>('./clerk')
 
 describe('syncCurrentClerkUser', () => {
     const ORIGINAL_ENV = process.env

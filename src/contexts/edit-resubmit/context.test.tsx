@@ -24,8 +24,8 @@ import { saveProposalResubmissionNoteDraftAction } from '@/server/actions/propos
 
 // Real by default. A save that rejects after the provider unmounts is a transport failure no real
 // action produces, so that test fails the call itself.
-vi.mock('@/server/actions/proposal-resubmission.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/proposal-resubmission.actions')>()
+vi.mock(import('@/server/actions/proposal-resubmission.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         saveProposalResubmissionNoteDraftAction: vi.fn(actual.saveProposalResubmissionNoteDraftAction),
