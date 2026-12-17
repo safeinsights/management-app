@@ -89,15 +89,21 @@ describe('requireQaAuth', () => {
     })
 
     // A QA tool holding another environment's token got 108 Sentry events for its own 401s.
-    it('does not report a token signed by another Clerk instance to Sentry', async () => {
+    it.each([
+        [
+            'a token signed by another Clerk instance',
+            TokenVerificationErrorReason.JWKKidMismatch,
+            'Unable to find a signing key in JWKS that matches the kid=ins_other of the provided session token.',
+        ],
+        [
+            'a token with an invalid signature',
+            TokenVerificationErrorReason.TokenInvalidSignature,
+            'JWT signature is invalid.',
+        ],
+    ])('does not report %s to Sentry', async (_case, reason, message) => {
         const warnSpy = vi.spyOn(logger, 'warn')
-        ;(verifyToken as Mock).mockRejectedValue(
-            new TokenVerificationError({
-                reason: TokenVerificationErrorReason.TokenInvalidSignature,
-                message: 'JWT signature is invalid.',
-            }),
-        )
-        ;(await headers()).set('Authorization', 'Bearer other-instance-token')
+        ;(verifyToken as Mock).mockRejectedValue(new TokenVerificationError({ reason, message }))
+        ;(await headers()).set('Authorization', 'Bearer some-token')
 
         const result = await requireQaAuth()
 

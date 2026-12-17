@@ -12,9 +12,12 @@ import { bareExtension } from '@/lib/paths'
 import { transitionJob } from '@/server/job-transitions'
 import type { CommandLines } from '@/database/types'
 
-// errorToString shows it as "Main file <message>".
-const notRunnable = (ext: string, remedy: string) => ({
-    'main file': `cannot run: the code environment has no command line for ".${ext}" files. ${remedy}`,
+// errorToString shows it as "Main file <message>". bareExtension('Makefile') is "makefile", so a
+// name with no dot needs its own message, or the researcher reads about a ".makefile" file type.
+const notRunnable = (mainFileName: string, remedy: string) => ({
+    'main file': mainFileName.includes('.')
+        ? `cannot run: the code environment has no command line for ".${bareExtension(mainFileName)}" files. ${remedy}`
+        : `cannot run: it has no file extension. ${remedy}`,
 })
 
 // The workspace offers every file as the main file, a README.md too, and a submission the code env
@@ -24,13 +27,15 @@ export async function requireRunnableMainFile(db: DBExecutor, studyId: string, m
     const codeEnv = await fetchCodeEnvForStudyIdOrNull(studyId, db)
     if (!codeEnv) return
     const ext = bareExtension(mainFileName)
-    if (!codeEnv.commandLines[ext]) throw new ActionFailure(notRunnable(ext, 'Choose another main file'))
+    if (!codeEnv.commandLines[ext]) throw new ActionFailure(notRunnable(mainFileName, 'Choose another main file'))
 }
 
 function commandLineForMainFile(commandLines: CommandLines, mainFileName: string) {
     const ext = bareExtension(mainFileName)
     const cmdLine = commandLines[ext]
-    if (!cmdLine) throw new ActionFailure(notRunnable(ext, 'Request changes so the researcher can choose another'))
+    if (!cmdLine) {
+        throw new ActionFailure(notRunnable(mainFileName, 'Request changes so the researcher can choose another'))
+    }
     return cmdLine
 }
 
