@@ -144,8 +144,8 @@ it('keeps the environment and the files out of the run hook payload, in the laun
     expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2', SI_IDE: 'true' })
 })
 
-// The research packages (marsU, dataorg) expect no Trusted Output App in the IDE when this is set; in
-// Coder it was CODER=true. A code environment's own variables must not turn it off.
+// The research packages (marsU, dataorg, osenclave) expect no Trusted Output App in the IDE when this
+// is set. A code environment's own variables must not turn it off.
 it('marks the environment as the IDE, over a code environment variable of the same name', async () => {
     testCodeEnv.settings.environment.push({ name: 'SI_IDE', value: 'false' })
     try {
