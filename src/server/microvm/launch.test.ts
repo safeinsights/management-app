@@ -12,7 +12,8 @@ import {
 } from '@aws-sdk/client-s3'
 import { LambdaMicrovmsClient, RunMicrovmCommand } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { ensureMicrovm } from './workspaces'
+import { ActionFailure } from '@/lib/errors'
+import { ensureMicrovm, NO_CODE_ENV_MESSAGE } from './workspaces'
 import launchConfigExample from './contract/launch-config.json'
 import pullResponseExample from './contract/pull-response.json'
 
@@ -42,8 +43,11 @@ vi.mock('@/server/workspace-files', () => ({
             `https://s3/${studyId}/${name}?expires=${expiresIn}`,
     }),
 }))
+const codeEnvState = vi.hoisted(() => ({ missing: false }))
+const testCodeEnv = { settings: { environment: [{ name: 'DB_PASSWORD', value: 'hunter2' }] } }
 vi.mock('@/server/db/queries', () => ({
-    fetchCodeEnvForStudyId: async () => ({ settings: { environment: [{ name: 'DB_PASSWORD', value: 'hunter2' }] } }),
+    fetchCodeEnvForStudyId: async () => testCodeEnv,
+    fetchCodeEnvForStudyIdOrNull: async () => (codeEnvState.missing ? null : testCodeEnv),
     fetchStudyMainCodeFileName: async () => 'Main.R',
 }))
 // Plain functions, not vi.fn(): the suite resets mock implementations between tests.
@@ -57,6 +61,7 @@ const secrets = mockClient(SecretsManagerClient)
 const studyId = '01a11e77-c475-76d9-a1c2-765bf7fd232d'
 
 beforeEach(() => {
+    codeEnvState.missing = false
     vi.stubEnv('MICROVM_CONFIG_PARAMETER', '/safeinsights/microvm-ide-test')
     for (const client of [ssm, s3, microvms, secrets]) client.reset()
     ssm.on(GetParameterCommand).resolves({
@@ -80,6 +85,17 @@ beforeEach(() => {
 
 // The IDE is SafeInsights' own image for every study. A study's code runs on its runner, so the
 // state of the code environment's image must not stand between a researcher and the editor.
+// The IDE's /ide page shows an ActionFailure's text; any other error reads "Something went wrong".
+it('names the missing code environment, and launches nothing, when the study has none', async () => {
+    codeEnvState.missing = true
+
+    await expect(ensureMicrovm(studyId)).rejects.toThrow(ActionFailure)
+    await expect(ensureMicrovm(studyId)).rejects.toThrow(NO_CODE_ENV_MESSAGE)
+    expect(NO_CODE_ENV_MESSAGE).toMatch(/code environment/)
+    expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+    expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+})
+
 it('launches the IDE from the one SafeInsights image, whatever the state of the run environment', async () => {
     expect(await ensureMicrovm(studyId)).toEqual({ microvmId: 'microvm-new' })
 

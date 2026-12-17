@@ -18,7 +18,8 @@ import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-sec
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { getS3Client } from '@/server/aws'
 import { APP_BASE_URL, env } from '@/server/config'
-import { fetchCodeEnvForStudyId, fetchStudyMainCodeFileName } from '@/server/db/queries'
+import { fetchCodeEnvForStudyId, fetchCodeEnvForStudyIdOrNull, fetchStudyMainCodeFileName } from '@/server/db/queries'
+import { ActionFailure } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
 import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
 import { exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
@@ -256,6 +257,10 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
     return record.microvmId
 }
 
+export const NO_CODE_ENV_MESSAGE =
+    "The IDE cannot start: the data organization has no code environment for this study's language. " +
+    'Contact the data organization or SafeInsights support.'
+
 /**
  * Starts a MicroVM for the study unless one that still holds its files is running or suspended.
  * Returns a null id when another request is launching it; the launch status reports it as starting.
@@ -270,6 +275,9 @@ export async function ensureMicrovm(studyId: string): Promise<{ microvmId: strin
     if (stored && !isLaunched(stored.body) && Date.now() - stored.body.claimedAt < CLAIM_TTL_MS) {
         return { microvmId: null }
     }
+    // Before the claim, so a study that cannot launch leaves none behind. An ActionFailure, so the
+    // /ide page shows this text and not "Something went wrong".
+    if (!(await fetchCodeEnvForStudyIdOrNull(studyId, currentDb()))) throw new ActionFailure(NO_CODE_ENV_MESSAGE)
 
     const claim = await claimLaunch(config.workspacesBucket, studyId, stored)
     if (!claim) return { microvmId: null }
