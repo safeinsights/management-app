@@ -143,6 +143,10 @@ export function keyAttemptOutcome(results: RunOutputs[]): KeyAttemptOutcome {
     return 'wrong-key'
 }
 
+// Runs are newest first, so the first one the key opened is the most recent.
+const firstUnlockedRun = (runs: PriorCodeRun[], results: Record<string, RunOutputs>) =>
+    runs.findIndex((run) => results[run.id]?.status === 'unlocked')
+
 // Decrypts are not awaited by their caller, so one can land after the page is gone.
 function useIsMounted() {
     const isMounted = useRef(false)
@@ -267,6 +271,7 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
     const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
     const [historyKeyDraft, setHistoryKeyDraft] = useState('')
     const [historyKeyAccepted, setHistoryKeyAccepted] = useState(false)
+    const [historyKeyOpenedId, setHistoryKeyOpenedId] = useState<string | null>(null)
     const [announcement, announce] = useAnnouncement()
     // The row whose own key just opened it, so its table takes focus once. Any later toggle clears
     // it: a table remounted by reopening its row must not take it.
@@ -290,10 +295,13 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
         revealRow(titleRef.current, false, reduceMotion)
     }, [showAll, runs, reduceMotion])
 
-    // The accepted key's input unmounts under the user, so focus goes to the section it opened.
+    // The accepted key's input unmounts under the user, so focus goes to the most recent run it opened.
     useEffect(() => {
-        if (historyKeyAccepted) titleRef.current?.focus()
-    }, [historyKeyAccepted])
+        if (!historyKeyAccepted) return
+        const toggle = historyKeyOpenedId ? toggleRefs.current.get(historyKeyOpenedId) : undefined
+        if (toggle) toggle.focus()
+        else titleRef.current?.focus()
+    }, [historyKeyAccepted, historyKeyOpenedId])
 
     return {
         isOpen,
@@ -319,6 +327,11 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
             const outcome = keyAttemptOutcome(Object.values(results))
             if (outcome !== 'accepted') return outcome
             outputs.commit(results)
+            const openedIndex = firstUnlockedRun(runs, results)
+            const openedId = runs[openedIndex].id
+            setExpandedIds((current) => new Set(current).add(openedId))
+            if (openedIndex >= VISIBLE_RUNS) setShowAll(true)
+            setHistoryKeyOpenedId(openedId)
             setHistoryKeyAccepted(true)
             setHistoryKeyDraft('')
             announce(historyKeySummary(Object.values(results)))
