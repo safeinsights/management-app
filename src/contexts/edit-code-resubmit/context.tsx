@@ -10,6 +10,7 @@ import {
     CODE_SUBMIT_FAILURE_TITLE,
     CODE_SUBMIT_SUCCESS_TITLE,
     reportSubmissionFailure,
+    showIdeChangesMissing,
 } from '@/contexts/proposal/hooks/submission-toasts'
 import { queryKeys } from '@/lib/query-keys'
 import { Routes } from '@/lib/routes'
@@ -31,7 +32,7 @@ interface EditCodeResubmitContextValue {
     saveDraft: () => Promise<boolean>
     isSaving: boolean
     lastSavedAt: Date | null
-    resubmit: (args: { mainFileName: string; fileNames: string[] }) => void
+    resubmit: (args: { mainFileName: string }) => void
     isSubmitting: boolean
     presence: CodeSubmissionPresence
 }
@@ -142,19 +143,19 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     }, [flushSave])
 
     const submitMutation = useMutation({
-        mutationFn: (args: { mainFileName: string; fileNames: string[] }) =>
+        mutationFn: (args: { mainFileName: string }) =>
             resubmitStudyCodeAction({
                 studyId,
                 mainFileName: args.mainFileName,
-                fileNames: args.fileNames,
                 resubmissionNote: pendingValueRef.current,
                 originTabId: tabId,
             }),
         // The round keeps its job id, so cached previews of its replaced files have to go.
         invalidates: (_, data) => (data ? [queryKeys.job(data.studyJobId)] : []),
-        onSuccess: () => {
+        onSuccess: ({ ideChangesMayBeMissing }) => {
             lastSavedValueRef.current = pendingValueRef.current
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
+            if (ideChangesMayBeMissing) showIdeChangesMissing()
             router.push(Routes.studyView({ orgSlug, studyId }))
         },
         onError: (error: unknown) =>
@@ -167,7 +168,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
-        (args: { mainFileName: string; fileNames: string[] }) => {
+        (args: { mainFileName: string }) => {
             const validation = noteForm.validate()
             if (validation.hasErrors) return
             submitOnce(args)

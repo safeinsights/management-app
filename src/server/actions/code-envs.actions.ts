@@ -8,6 +8,7 @@ import { jsonArrayFrom } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { deleteFolderContents, createSignedUploadUrl, triggerScanForCodeEnv } from '@/server/aws'
 import { pathForStarterCode, pathForStarterCodePrefix } from '@/lib/paths'
+import { requestImageBuild } from '@/server/microvm/images'
 import { dockerImageRefSchema, identifierRegex } from '@/schema/code-env'
 import { fetchFileContents } from '@/server/storage'
 import { SIMULATE_CODE_BUILD } from '@/server/config'
@@ -189,6 +190,9 @@ export const createOrgCodeEnvAction = new Action('createOrgCodeEnvAction', { per
             )
         }
 
+        // The study runner, where its code runs in the IDE, starts from an image built from this url; see src/server/microvm/images.ts.
+        await requestImageBuild(db, newCodeEnv.url)
+
         return newCodeEnv
     })
 
@@ -294,6 +298,8 @@ export const updateOrgCodeEnvAction = new Action('updateOrgCodeEnvAction', { per
                 )
             }
         }
+        // On every save, not only a url change: a save is how an admin retries a failed image build.
+        await requestImageBuild(db, updatedCodeEnv.url)
 
         return updatedCodeEnv
     })
@@ -327,6 +333,16 @@ export const fetchOrgCodeEnvsAction = new Action('fetchOrgCodeEnvsAction')
                     .orderBy('codeScan.createdAt', 'desc')
                     .limit(1)
                     .as('latestScanResults'),
+                eb
+                    .selectFrom('microvmImage')
+                    .select('microvmImage.status')
+                    .whereRef('microvmImage.url', '=', 'orgCodeEnv.url')
+                    .as('imageStatus'),
+                eb
+                    .selectFrom('microvmImage')
+                    .select('microvmImage.error')
+                    .whereRef('microvmImage.url', '=', 'orgCodeEnv.url')
+                    .as('imageError'),
                 jsonArrayFrom(
                     eb
                         .selectFrom('orgDataSourceCodeEnv')

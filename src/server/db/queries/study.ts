@@ -26,6 +26,11 @@ export const outputsDecisionVersion = async (studyId: string, db: DBExecutor): P
     return Number(row?.count ?? 0) + 1
 }
 
+export const fetchStudyMainCodeFileName = async (studyId: string, db: DBExecutor): Promise<string | null> => {
+    const study = await db.selectFrom('study').select('mainCodeFileName').where('id', '=', studyId).executeTakeFirst()
+    return study?.mainCodeFileName ?? null
+}
+
 // max(version) rather than ordering by createdAt so simultaneous reviewer submissions cannot
 // tie-break wrong.
 export const currentReviewVersion = async (studyId: string): Promise<number> => {
@@ -162,25 +167,6 @@ export const getStudyAndOrgDisplayInfo = async (studyId: string) => {
     if (!res) throw new Error('Study & Org not found')
 
     return res
-}
-
-/**
- * OTTER-817: the Coder account a workspace is provisioned under is the researcher who claimed the
- * IDE, not whoever submitted the proposal. currentDb() is load-bearing: ensureWorkspaceAction claims
- * ideOwnerId inside its transaction and reads it back through here before the commit.
- *
- * Null covers both "no such study" and "unclaimed": by the time any Coder code runs, requireIdeOwner
- * has already passed, so either one is equally a bug.
- */
-export const getIdeOwnerForStudy = async (studyId: string) => {
-    const owner = await currentDb()
-        .selectFrom('study')
-        .innerJoin('user as ideOwner', 'ideOwner.id', 'study.ideOwnerId')
-        .select(['ideOwner.id as userId', 'ideOwner.email', 'ideOwner.fullName'])
-        .where('study.id', '=', studyId)
-        .executeTakeFirst()
-
-    return owner ?? null
 }
 
 const studyInfoQuery = (studyId: string) =>

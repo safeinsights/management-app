@@ -24,14 +24,22 @@ import {
 import { stubJobQueue } from '@/tests/job-queue.helpers'
 import { queryKeys } from '@/lib/query-keys'
 import { EditCodeResubmitProvider, useEditCodeResubmit } from './context'
-import { saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
-import { CODE_SUBMIT_FAILURE_TITLE, CODE_SUBMIT_SUCCESS_TITLE } from '@/contexts/proposal/hooks/submission-toasts'
+import { resubmitStudyCodeAction, saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
+import {
+    CODE_SUBMIT_FAILURE_TITLE,
+    CODE_SUBMIT_SUCCESS_TITLE,
+    IDE_CHANGES_MISSING_TITLE,
+} from '@/contexts/proposal/hooks/submission-toasts'
 
 // Real by default. A save that rejects after the provider unmounts is a transport failure no real
 // action produces, so that test fails the call itself.
 vi.mock(import('@/server/actions/study-code.actions'), async (importOriginal) => {
     const actual = await importOriginal()
-    return { ...actual, saveCodeResubmissionNoteDraftAction: vi.fn(actual.saveCodeResubmissionNoteDraftAction) }
+    return {
+        ...actual,
+        saveCodeResubmissionNoteDraftAction: vi.fn(actual.saveCodeResubmissionNoteDraftAction),
+        resubmitStudyCodeAction: vi.fn(actual.resubmitStudyCodeAction),
+    }
 })
 
 // A resubmit emails the reviewers once it commits. Spread the real module: mailer reads SI_EMAIL from it.
@@ -55,7 +63,7 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
 
     return (
         <>
-            <button type="button" onClick={() => resubmit({ mainFileName: 'main.r', fileNames: ['main.r'] })}>
+            <button type="button" onClick={() => resubmit({ mainFileName: 'main.r' })}>
                 Resubmit
             </button>
             <textarea
@@ -161,6 +169,28 @@ describe('EditCodeResubmitProvider', () => {
             submittedBy: { name: expect.stringMatching(/.+/) },
             originTabId: expect.any(String),
         })
+    })
+
+    it('warns that the IDE may hold edits when the resubmit went on without its latest push', async () => {
+        ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
+        vi.mocked(resubmitStudyCodeAction).mockResolvedValueOnce({
+            studyJobId: 'job-1',
+            ideChangesMayBeMissing: true,
+        })
+
+        renderWithProviders(
+            <EditCodeResubmitProvider studyId={STUDY_ID} orgName="Test Org" initialNote="fixed the loop">
+                <Harness onSaveResult={vi.fn()} />
+            </EditCodeResubmitProvider>,
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Resubmit' }))
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({ title: IDE_CHANGES_MISSING_TITLE }),
+            ),
+        )
+        expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({ title: CODE_SUBMIT_SUCCESS_TITLE }))
     })
 
     it('a double Resubmit sends the code once and stays locked until the page leaves', async () => {

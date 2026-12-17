@@ -1,7 +1,9 @@
 import { z } from 'zod'
+import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES, MAX_UPLOAD_FILE_TEXT } from '@/lib/types'
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024
-const MAX_FILE_SIZE_STR = '10MB'
+// Starter code is copied into every new study, so it has the study's own limits: a larger file
+// would never sync from the IDE, and a larger set would leave the study over its total at start.
+const fitsStudy = (files: File[]) => files.reduce((total, f) => total + f.size, 0) <= MAX_STUDY_FILES_BYTES
 
 export const envVarKeyRegex = /^[A-Za-z_][A-Za-z0-9_]*$/
 export const ENV_VAR_KEY_ERROR = 'Invalid variable name: must start with letter or underscore'
@@ -35,9 +37,6 @@ const dockerImageRefRegex = new RegExp(`^${domain}?${pathComponent}(?:/${pathCom
 
 const imageRefSchemeRegex = /^[a-z][a-z0-9+.-]*:\/\//i
 
-// Rows saved before the schema rejected a scheme still carry one, so the Coder parameter is normalised too.
-export const normalizeImageRef = (value: string) => value.trim().replace(imageRefSchemeRegex, '')
-
 export const dockerImageRefSchema = z
     .string()
     .trim()
@@ -48,7 +47,7 @@ export const dockerImageRefSchema = z
     })
     .regex(dockerImageRefRegex, 'Must be a valid Docker image reference (e.g., registry.example.com/org/image:tag)')
 
-const fileWithSizeRefine = (file: File) => file && file.size > 0 && file.size < MAX_FILE_SIZE
+const fileWithSizeRefine = (file: File) => file && file.size > 0 && file.size <= MAX_UPLOAD_FILE_BYTES
 
 const codeEnvFieldsSchema = z.object({
     name: z.string().trim().nonempty('Name is required'),
@@ -91,16 +90,16 @@ export const createOrgCodeEnvSchema = codeEnvFieldsSchema.extend({
         .array(z.instanceof(File))
         .min(1, 'At least one starter code file is required')
         .refine((files) => files.every(fileWithSizeRefine), {
-            error: `Each starter code file must be non-empty and less than ${MAX_FILE_SIZE_STR}`,
-        }),
+            error: `Each starter code file must be non-empty. ${MAX_UPLOAD_FILE_TEXT}`,
+        })
+        .refine(fitsStudy, { error: MAX_STUDY_FILES_TEXT }),
 })
 
 export const editOrgCodeEnvSchema = codeEnvFieldsSchema.extend({
     starterCodes: z
         .array(z.instanceof(File))
-        .refine((files) => files.every((f) => f.size < MAX_FILE_SIZE), {
-            error: `Each starter code file must be less than ${MAX_FILE_SIZE_STR}`,
-        })
+        .refine((files) => files.every((f) => f.size <= MAX_UPLOAD_FILE_BYTES), { error: MAX_UPLOAD_FILE_TEXT })
+        .refine(fitsStudy, { error: MAX_STUDY_FILES_TEXT })
         .optional(),
 })
 

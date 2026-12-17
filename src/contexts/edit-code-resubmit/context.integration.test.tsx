@@ -32,7 +32,7 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
 function ResubmitHarness() {
     const { resubmit } = useEditCodeResubmit()
     return (
-        <button type="button" onClick={() => resubmit({ mainFileName: 'main.R', fileNames: ['main.R'] })}>
+        <button type="button" onClick={() => resubmit({ mainFileName: 'main.R' })}>
             Resubmit
         </button>
     )

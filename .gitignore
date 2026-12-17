@@ -34,7 +34,6 @@ next-env.d.ts
 /.clerk/
 
 volume/
-tests/coder-files/
 # Per-role Clerk sessions saved by tests/auth.setup.ts (contain real tokens)
 tests/.auth/
 

@@ -1,9 +1,6 @@
 'use server'
 
-import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
-import * as path from 'node:path'
-import { createReadStream } from 'node:fs'
-import { Readable } from 'node:stream'
+import { listStudyFiles, readStudyFileStream } from '@/server/workspace-files'
 import { isPgUniqueViolation } from '@/lib/errors'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { Routes } from '@/lib/routes'
@@ -17,6 +14,7 @@ import { onStudyCodeSubmitted, onStudyProposalSubmitted, onStudyReviewRequested 
 import { revalidatePath } from 'next/cache'
 import { resubmissionNoteToLexicalJson, resubmissionNoteParam } from '@/schema/resubmission-note'
 import { requireStudyAgreement } from '@/server/study-agreement'
+import { waitForIdePush } from '@/server/microvm/await-ide-push'
 import { requireOpenedCodeRound, requireResubmittableCode, requireUnsubmittedCodeRound } from '@/server/study-code-gate'
 import {
     attachCodeToRoundJob,
@@ -46,15 +44,10 @@ const notifyCodeSubmitted = async (
 
 async function attachSubmittedCode(
     db: DBExecutor,
-    {
-        orgSlug,
-        studyId,
-        mainFileName,
-        fileNames,
-    }: { orgSlug: string; studyId: string; mainFileName: string; fileNames: string[] },
+    { orgSlug, studyId, mainFileName }: { orgSlug: string; studyId: string; mainFileName: string },
 ) {
-    // A tab opened before CLAUDE.md left the file list can still send it; it must never be submitted.
-    const codeFileNames = fileNames.map(sanitizeFileName).filter(isStudyCodeFileName)
+    // Read under the study lock, after the IDE push, so files the IDE just created or deleted count.
+    const codeFileNames = (await listStudyFiles(studyId)).map((file) => file.name)
     if (codeFileNames.length === 0) throw new ActionFailure('No files provided')
     const sanitizedMainFileName = sanitizeFileName(mainFileName)
     if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
@@ -68,13 +61,10 @@ async function attachSubmittedCode(
     )
     sweepDiscardedScanLogs(discardedScanLogPaths)
 
-    const coderFilesPath = await getStudyFilesPath(studyId)
     // Runs inside the Action transaction, so a later rollback can leave orphaned S3 objects.
     for (const fileName of codeFileNames) {
-        const fileStream = createReadStream(path.join(coderFilesPath, fileName))
-        const webStream = Readable.toWeb(fileStream) as ReadableStream
         const s3Path = pathForStudyJobCodeFile({ orgSlug, studyId, studyJobId }, fileName)
-        await storeS3File({ orgSlug, studyId }, webStream, s3Path)
+        await storeS3File({ orgSlug, studyId }, await readStudyFileStream(studyId, fileName), s3Path)
     }
 
     return studyJobId
@@ -85,22 +75,22 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         z.object({
             studyId: z.uuid(),
             mainFileName: z.string(),
-            fileNames: z.array(z.string()),
             originTabId: z.string().max(64).optional(),
         }),
     )
     .middleware(withStudySubject)
     .requireAbilityTo('create', 'StudyJob')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
+    .middleware(waitForIdePush(({ params }) => params.studyId))
     // The confirmation modal promises no changes after submitting, so the round's one submission is
     // enforced here rather than left to markCodeSubmitted, which swallowed a second one (OTTER-693).
     // A resubmission goes through resubmitStudyCodeAction, which requires a resubmission note.
     .middleware(requireUnsubmittedCodeRound(({ params }) => params.studyId))
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
-    .handler(async ({ orgSlug, params, session, db, status, afterCommit }) => {
-        const { studyId, mainFileName, fileNames, originTabId } = params
+    .handler(async ({ orgSlug, params, session, db, status, afterCommit, ideChangesMayBeMissing }) => {
+        const { studyId, mainFileName, originTabId } = params
         const userId = session.user.id
-        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName })
 
         await markCodeSubmitted(db, { studyJobId, userId })
         const round = await jobRound(studyJobId, db)
@@ -121,7 +111,7 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
 
         await triggerCodeScan(studyJobId, round)
 
-        return { studyJobId }
+        return { studyJobId, ideChangesMayBeMissing }
     })
 
 // Lab-shared draft note; last write wins, no CRDT merge (OTTER-558).
@@ -164,7 +154,6 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         z.object({
             studyId: z.uuid(),
             mainFileName: z.string(),
-            fileNames: z.array(z.string()),
             resubmissionNote: resubmissionNoteParam,
             originTabId: z.string().max(64).optional(),
         }),
@@ -172,13 +161,14 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     .middleware(withStudySubject)
     .requireAbilityTo('create', 'StudyJob')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
+    .middleware(waitForIdePush(({ params }) => params.studyId))
     // Also locks the study row, so a co-author's concurrent resubmit of the same round stops here
     // instead of replacing the first one's files in S3.
     .middleware(requireResubmittableCode(({ params }) => params.studyId))
-    .handler(async ({ orgSlug, params, session, db, afterCommit }) => {
-        const { studyId, mainFileName, fileNames, resubmissionNote, originTabId } = params
+    .handler(async ({ orgSlug, params, session, db, afterCommit, ideChangesMayBeMissing }) => {
+        const { studyId, mainFileName, resubmissionNote, originTabId } = params
         const userId = session.user.id
-        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName })
 
         await markCodeSubmitted(db, { studyJobId, userId })
 
@@ -219,5 +209,5 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
 
         await triggerCodeScan(studyJobId, round)
 
-        return { studyJobId }
+        return { studyJobId, ideChangesMayBeMissing }
     })
