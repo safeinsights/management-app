@@ -1,4 +1,5 @@
 import type React from 'react'
+import type { Route } from 'next'
 import { AccessDeniedAlert, AlertNotFound } from '@/components/errors'
 import { isActionError } from '@/lib/errors'
 import { toRecord } from '@/lib/permissions'
@@ -12,9 +13,13 @@ type ReviewerPageGuardResult =
     | { ok: true; study: Submitted<SelectedStudy>; orgSlug: string; studyId: string }
     | { ok: false; render: React.ReactNode }
 
-// Shared by /review and /review/proposal so a non-reviewer hitting either URL is handled
-// identically. redirect() throws, so the researcher case never returns.
-export async function reviewerPageGuard(orgSlug: string, studyId: string): Promise<ReviewerPageGuardResult> {
+// Shared by the review pages so a non-reviewer hitting any of them is handled identically. `route` is the
+// calling page's own. redirect() throws, so the researcher case never returns.
+export async function reviewerPageGuard(
+    orgSlug: string,
+    studyId: string,
+    route: (params: { orgSlug: string; studyId: string }) => Route,
+): Promise<ReviewerPageGuardResult> {
     const notFound = <AlertNotFound title="Study was not found" message="No such study exists" />
 
     const session = await sessionFromClerk()
@@ -31,6 +36,9 @@ export async function reviewerPageGuard(orgSlug: string, studyId: string): Promi
         }
         return { ok: false, render: <AccessDeniedAlert /> }
     }
+
+    // A visit clears the unread dot of the org in the URL, so this side's pages need its slug (OTTER-1078).
+    if (orgSlug !== study.orgSlug) redirect(route({ orgSlug: study.orgSlug, studyId }))
 
     if (!isSubmittedStudy(study)) return { ok: false, render: notFound }
 

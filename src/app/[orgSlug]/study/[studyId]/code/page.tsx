@@ -36,7 +36,7 @@ export default async function StudyCodeUploadRoute(props: { params: Promise<{ st
         redirect(Routes.studyView({ orgSlug, studyId }))
     }
 
-    const guard = await researcherPageGuard(result, studyId)
+    const guard = await researcherPageGuard(result, orgSlug, studyId, Routes.studyCode)
     if (!guard.ok) return guard.render
 
     if (!result.language) {

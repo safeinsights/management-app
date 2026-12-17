@@ -1,17 +1,19 @@
 import {
     createTestQueryClient,
     createTestQueryWrapper,
-    db,
     describe,
     expect,
     faker,
     insertTestOrg,
     insertTestStudyJobData,
+    insertTestStudyOnly,
     it,
     type Mock,
+    mockDualRoleSessionWithTestData,
     mockSessionWithTestData,
     render,
     renderWithProviders,
+    studyOpenedAt,
     waitFor,
 } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
@@ -32,16 +34,6 @@ vi.mock('@sentry/nextjs', async (importOriginal) => ({
 
 const onRoute = (params: { orgSlug: string; studyId?: string }) => (useParams as Mock).mockReturnValue(params)
 
-const openedAt = async (studyId: string, userId: string) =>
-    (
-        await db
-            .selectFrom('studyLastOpened')
-            .select('openedAt')
-            .where('studyId', '=', studyId)
-            .where('userId', '=', userId)
-            .executeTakeFirst()
-    )?.openedAt
-
 // The action's guards are covered in study.actions.test.ts. What only the leaf can show is that
 // entering and leaving the study both write the stamp.
 describe('MarkStudyOpened', () => {
@@ -51,13 +43,15 @@ describe('MarkStudyOpened', () => {
         onRoute({ orgSlug: org.slug, studyId: study.id })
 
         const { unmount } = renderWithProviders(<MarkStudyOpened />)
-        await waitFor(async () => expect(await openedAt(study.id, user.id)).toBeInstanceOf(Date))
-        const entered = (await openedAt(study.id, user.id))!
+        await waitFor(async () => expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeInstanceOf(Date))
+        const entered = (await studyOpenedAt(study.id, user.id, 'researcher'))!
 
         unmount()
 
         await waitFor(async () =>
-            expect((await openedAt(study.id, user.id))!.getTime()).toBeGreaterThan(entered.getTime()),
+            expect((await studyOpenedAt(study.id, user.id, 'researcher'))!.getTime()).toBeGreaterThan(
+                entered.getTime(),
+            ),
         )
     })
 
@@ -70,15 +64,44 @@ describe('MarkStudyOpened', () => {
         onRoute({ orgSlug: org.slug, studyId: first.id })
 
         const { rerender, unmount } = render(<MarkStudyOpened />, { wrapper: createTestQueryWrapper({ queryClient }) })
-        await waitFor(async () => expect(await openedAt(first.id, user.id)).toBeInstanceOf(Date))
-        const entered = (await openedAt(first.id, user.id))!
+        await waitFor(async () => expect(await studyOpenedAt(first.id, user.id, 'researcher')).toBeInstanceOf(Date))
+        const entered = (await studyOpenedAt(first.id, user.id, 'researcher'))!
 
         onRoute({ orgSlug: org.slug, studyId: second.id })
         rerender(<MarkStudyOpened />)
 
         await waitFor(async () => {
-            expect((await openedAt(first.id, user.id))!.getTime()).toBeGreaterThan(entered.getTime())
-            expect(await openedAt(second.id, user.id)).toBeInstanceOf(Date)
+            expect((await studyOpenedAt(first.id, user.id, 'researcher'))!.getTime()).toBeGreaterThan(entered.getTime())
+            expect(await studyOpenedAt(second.id, user.id, 'researcher')).toBeInstanceOf(Date)
+        })
+        unmount()
+        await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+    })
+
+    // OTTER-1078: the route's org is the side the visit is for, so moving to the study's other side
+    // leaves one side and enters the other.
+    it('stamps each side of the study under its own org when the route switches sides', async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyOnly({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            status: 'PENDING-REVIEW',
+        })
+        const queryClient = createTestQueryClient()
+        onRoute({ orgSlug: enclaveOrg.slug, studyId: study.id })
+
+        const { rerender, unmount } = render(<MarkStudyOpened />, { wrapper: createTestQueryWrapper({ queryClient }) })
+        await waitFor(async () => expect(await studyOpenedAt(study.id, user.id, 'reviewer')).toBeInstanceOf(Date))
+        const entered = (await studyOpenedAt(study.id, user.id, 'reviewer'))!
+        expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeNull()
+
+        onRoute({ orgSlug: labOrg.slug, studyId: study.id })
+        rerender(<MarkStudyOpened />)
+
+        await waitFor(async () => {
+            expect((await studyOpenedAt(study.id, user.id, 'reviewer'))!.getTime()).toBeGreaterThan(entered.getTime())
+            expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeInstanceOf(Date)
         })
         unmount()
         await waitFor(() => expect(queryClient.isMutating()).toBe(0))
@@ -94,7 +117,7 @@ describe('MarkStudyOpened', () => {
         unmount()
 
         expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
-        expect(await openedAt(study.id, user.id)).toBeUndefined()
+        expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeNull()
     })
 
     // Held until reconnect, the leave stamp would land late and mark as seen what changed meanwhile.
@@ -105,14 +128,16 @@ describe('MarkStudyOpened', () => {
         onRoute({ orgSlug: org.slug, studyId: study.id })
 
         const { unmount } = renderWithProviders(<MarkStudyOpened />, { queryClient })
-        await waitFor(async () => expect(await openedAt(study.id, user.id)).toBeInstanceOf(Date))
-        const entered = (await openedAt(study.id, user.id))!
+        await waitFor(async () => expect(await studyOpenedAt(study.id, user.id, 'researcher')).toBeInstanceOf(Date))
+        const entered = (await studyOpenedAt(study.id, user.id, 'researcher'))!
 
         window.dispatchEvent(new Event('offline'))
         unmount()
 
         await waitFor(async () =>
-            expect((await openedAt(study.id, user.id))!.getTime()).toBeGreaterThan(entered.getTime()),
+            expect((await studyOpenedAt(study.id, user.id, 'researcher'))!.getTime()).toBeGreaterThan(
+                entered.getTime(),
+            ),
         )
         expect(queryClient.getMutationCache().getAll()).not.toContainEqual(
             expect.objectContaining({ state: expect.objectContaining({ isPaused: true }) }),
