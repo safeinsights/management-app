@@ -8,6 +8,8 @@ export interface CoderFetchOptions {
     method?: RequestInit['method']
     body?: BodyInit | object
     errorMessage?: string
+    // Statuses the caller handles, such as a 404 that means "create it": still thrown, but not reported.
+    expectedStatuses?: number[]
 }
 
 export class CoderApiError extends Error {
@@ -22,7 +24,7 @@ export class CoderApiError extends Error {
 }
 
 export async function coderFetch<T>(path: string, options: CoderFetchOptions = {}): Promise<T> {
-    const { method = 'GET', body, errorMessage = 'Coder API request failed' } = options
+    const { method = 'GET', body, errorMessage = 'Coder API request failed', expectedStatuses = [] } = options
 
     const coderApiEndpoint = await getConfigValue('CODER_API_ENDPOINT')
     const coderToken = await getConfigValue('CODER_TOKEN')
@@ -55,7 +57,8 @@ export async function coderFetch<T>(path: string, options: CoderFetchOptions = {
 
     if (!response.ok) {
         const errorText = await response.text()
-        logger.error(`Coder API ${method} ${path} -> ${response.status}: ${errorText}`)
+        const log = expectedStatuses.includes(response.status) ? logger.info : logger.error
+        log(`Coder API ${method} ${path} -> ${response.status}: ${errorText}`)
         throw new CoderApiError(`${errorMessage}: ${response.status} ${errorText}`, response.status, errorText)
     }
 

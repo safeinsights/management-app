@@ -160,6 +160,12 @@ export function scrubSentryLog(log: Log): Log {
     }
 }
 
+// Sentry 11 turned attachStacktrace on by default, so a logger message arrived as a synthetic
+// exception titled "fn" and grouped by call site, which merged unrelated messages (OTTER-1084).
+export const sentryMessageOptions = {
+    attachStacktrace: false,
+}
+
 // Spread into every Sentry.init, so each runtime gets every hook.
 export const sentryScrubOptions = {
     // Sentry 11's default collects everything; this is the old `sendDefaultPii: false` (OTTER-706).
