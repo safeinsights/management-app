@@ -82,6 +82,13 @@ describe('CodeEvaluationSection', () => {
         }
     })
 
+    it('renders the guidance notice as a static note, not an alert that interrupts the page title', () => {
+        renderSection()
+
+        expect(screen.getByRole('note')).toBe(screen.getByTestId('code-evaluation-attention'))
+        expect(screen.queryByRole('alert')).toBeNull()
+    })
+
     it('links proposal to the review proposal page in a new tab', () => {
         renderSection()
         const link = screen.getByTestId('criteria-proposal-link')
