@@ -13,6 +13,9 @@ export const urlHash = (url: string) => createHash('sha256').update(url).digest(
 
 export const IN_PROGRESS_STATUSES: MicrovmImageStatus[] = ['IMAGE-PENDING', 'IMAGE-RUNNING']
 
+// The error of a build that never started, so nothing ran that an administrator could fix.
+const BUILD_NOT_STARTED = 'BUILD_NOT_STARTED'
+
 /**
  * Takes the right to build a url's image on a layer. True means the caller must start the build.
  *
@@ -69,7 +72,7 @@ export async function startImageBuild(
             .updateTable('microvmImage')
             .set({
                 status: 'IMAGE-FAILED',
-                error: 'BUILD_NOT_STARTED',
+                error: BUILD_NOT_STARTED,
                 attemptedLayerHash: null,
                 updatedAt: new Date(),
             })
@@ -113,7 +116,10 @@ export async function requestImageBuild(db: DBExecutor, url: string): Promise<vo
     await startImageBuild(db, url, config, { rebuild: true })
 }
 
-export function imageNotReadyMessage(status: MicrovmImageStatus | undefined): string {
+export function imageNotReadyMessage(status: MicrovmImageStatus | undefined, error?: string | null): string {
+    if (error === BUILD_NOT_STARTED) {
+        return 'The run environment is not ready. Its build could not start. Try again in a few minutes.'
+    }
     if (status === 'IMAGE-FAILED') {
         return 'The run environment is not ready. Its build failed. Contact your organization administrator.'
     }
@@ -129,17 +135,25 @@ export async function requireRunnerImage(
     db: DBExecutor,
 ): Promise<{ imageArn: string; imageVersion: string }> {
     const { url } = await fetchCodeEnvForStudyId(studyId, db)
-    const image = await db
-        .selectFrom('microvmImage')
-        .select(['status', 'imageArn', 'imageVersion'])
-        .where('url', '=', url)
-        .executeTakeFirst()
+    const readImage = () =>
+        db
+            .selectFrom('microvmImage')
+            .select(['status', 'error', 'imageArn', 'imageVersion'])
+            .where('url', '=', url)
+            .executeTakeFirst()
+    let image = await readImage()
     // A url with no row was never built: a new environment has none until the reconcile's next pass.
-    if (!image) {
+    // One whose build could not start is tried again, unless it has a usable version.
+    if (!image || (image.error === BUILD_NOT_STARTED && !image.imageVersion)) {
         const config = await getMicrovmConfig()
-        if (config) await startImageBuild(db, url, config)
+        if (config) {
+            await startImageBuild(db, url, config)
+            image = await readImage()
+        }
     }
     // The version, not the status: a rebuild in progress or failed leaves the last good version usable.
-    if (!image?.imageArn || !image.imageVersion) throw new ActionFailure(imageNotReadyMessage(image?.status))
+    if (!image?.imageArn || !image.imageVersion) {
+        throw new ActionFailure(imageNotReadyMessage(image?.status, image?.error))
+    }
     return { imageArn: image.imageArn, imageVersion: image.imageVersion }
 }

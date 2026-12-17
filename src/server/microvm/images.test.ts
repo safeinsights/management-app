@@ -231,10 +231,41 @@ describe('requireRunnerImage', () => {
         expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(1)
     })
 
-    it('starts no build of a url that has a row', async () => {
+    it('starts no build of a url whose build ran and failed', async () => {
         const { study, url } = await studyWithUrl()
         await db.insertInto('microvmImage').values({ url, status: 'IMAGE-FAILED', error: 'BUILD_ERROR' }).execute()
         await expect(requireRunnerImage(study.id, db)).rejects.toThrow(/administrator/)
+        expect(triggerMicrovmImageBuild).not.toHaveBeenCalled()
+    })
+
+    // For example when AWS throttles the start. No build runs, so the researcher must not be told
+    // that one does, nor to ask an administrator about a build that never ran.
+    it('says so when the first build could not start, and tries again on the next request', async () => {
+        const { study, url } = await studyWithUrl()
+        vi.mocked(triggerMicrovmImageBuild).mockRejectedValueOnce(new Error('ThrottlingException'))
+        const notStarted = imageNotReadyMessage('IMAGE-FAILED', 'BUILD_NOT_STARTED')
+        expect(notStarted).toMatch(/could not start/)
+        await expect(requireRunnerImage(study.id, db)).rejects.toThrow(notStarted)
+
+        await expect(requireRunnerImage(study.id, db)).rejects.toThrow(imageNotReadyMessage('IMAGE-PENDING'))
+        expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(2)
+        expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING' })
+    })
+
+    // A rebuild that could not start leaves the last good version, which the runner keeps using.
+    it('starts no build when a usable version exists', async () => {
+        const { study, url } = await studyWithUrl()
+        await db
+            .insertInto('microvmImage')
+            .values({
+                url,
+                status: 'IMAGE-FAILED',
+                error: 'BUILD_NOT_STARTED',
+                imageArn: 'arn:image',
+                imageVersion: '1.0',
+            })
+            .execute()
+        expect(await requireRunnerImage(study.id, db)).toEqual({ imageArn: 'arn:image', imageVersion: '1.0' })
         expect(triggerMicrovmImageBuild).not.toHaveBeenCalled()
     })
 
