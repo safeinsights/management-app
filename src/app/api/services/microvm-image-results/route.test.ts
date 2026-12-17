@@ -13,13 +13,14 @@ vi.mock('@/lib/logger', () => ({
     default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
 
+const attempt = randomUUID()
 const newUrl = () => `example.com/r-base:${randomUUID()}`
 const post = (body: object, token = TEST_SECRET) =>
     apiHandler.POST(
         new Request('http://localhost/api/services/microvm-image-results', {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}` },
-            body: JSON.stringify(body),
+            body: JSON.stringify({ buildAttemptId: attempt, ...body }),
         }),
     )
 const rowFor = (url: string) =>
@@ -53,9 +54,13 @@ test('refuses the reconcile token', async () => {
     }
 })
 
+test('refuses a callback that names no build attempt', async () => {
+    expect((await post({ url: newUrl(), status: 'IMAGE-RUNNING', buildAttemptId: undefined })).status).toBe(400)
+})
+
 test('IMAGE-RUNNING marks the claimed row as running', async () => {
     const url = newUrl()
-    await db.insertInto('microvmImage').values({ url, status: 'IMAGE-PENDING' }).execute()
+    await db.insertInto('microvmImage').values({ url, status: 'IMAGE-PENDING', buildAttemptId: attempt }).execute()
     expect((await post({ url, status: 'IMAGE-RUNNING' })).status).toBe(200)
     expect((await rowFor(url)).status).toBe('IMAGE-RUNNING')
 })
@@ -65,7 +70,7 @@ test('IMAGE-RUNNING marks the claimed row as running', async () => {
 test('writes the row for a url it does not know', async () => {
     const url = newUrl()
     expect((await post({ url, status: 'IMAGE-RUNNING' })).status).toBe(200)
-    expect((await rowFor(url)).status).toBe('IMAGE-RUNNING')
+    expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-RUNNING', buildAttemptId: attempt })
 })
 
 test('IMAGE-READY records the image, its version and the layer it was built on', async () => {
@@ -122,4 +127,21 @@ test('IMAGE-FAILED records the layer that was attempted', async () => {
     await post({ url, status: 'IMAGE-RUNNING' })
     await post({ url, status: 'IMAGE-FAILED', layerHash: 'layer-2', error: 'BUILD_ERROR' })
     expect((await rowFor(url)).attemptedLayerHash).toBe('layer-2')
+})
+
+// The reconcile timed out an older build and a save started a newer one before the old one reported.
+test('a callback from an older build leaves the row of a newer one alone', async () => {
+    const url = newUrl()
+    const newer = randomUUID()
+    await post({ ...ready(url, '2.0', 'layer-2'), buildAttemptId: newer })
+
+    expect((await post(ready(url, '1.0'))).status).toBe(200)
+    expect((await post({ url, status: 'IMAGE-FAILED', error: 'BUILD_ERROR' })).status).toBe(200)
+
+    expect(await rowFor(url)).toMatchObject({
+        status: 'IMAGE-READY',
+        imageVersion: '2.0',
+        layerHash: 'layer-2',
+        buildAttemptId: newer,
+    })
 })

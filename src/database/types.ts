@@ -163,6 +163,7 @@ export interface LegalDocumentVersion {
 
 export interface MicrovmImage {
     attemptedLayerHash: string | null
+    buildAttemptId: string | null
     createdAt: Generated<Timestamp>
     error: string | null
     id: Generated<string>

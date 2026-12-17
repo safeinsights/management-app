@@ -79,17 +79,25 @@ export async function triggerScanForCodeEnv(info: { codeEnvId: string; imageUrl:
     if (!result.build) throw new Error(`failed to start scan. requestID: ${result.$metadata.requestId}`)
 }
 
-export type MicrovmImageBuildInfo = { url: string; urlHash: string; layerHash: string; layerSourceUri: string }
+export type MicrovmImageBuildInfo = {
+    url: string
+    buildAttemptId: string
+    urlHash: string
+    layerHash: string
+    layerSourceUri: string
+}
 
-// The build returns these payloads with its result merged in, so `url` and `layerHash` travel to the
-// build and back: the webhook needs no state of its own to know which image and layer it is told of.
+// The build returns these payloads with its result merged in, so `url`, `buildAttemptId` and
+// `layerHash` travel to the build and back: the webhook needs no state of its own to know which
+// image, build and layer it is told of.
 export async function buildTriggerMicrovmImageCommandInput(info: MicrovmImageBuildInfo) {
+    const build = { url: info.url, buildAttemptId: info.buildAttemptId }
     return {
         projectName: env.MICROVM_IMAGE_PROJECT_NAME || `MgmntAppMicrovmImage-${ENVIRONMENT_ID}`,
         environmentVariablesOverride: await buildCodeBuildEnvVars('/api/services/microvm-image-results', {
-            ON_START_PAYLOAD: { url: info.url, status: 'IMAGE-RUNNING' },
-            ON_SUCCESS_PAYLOAD: { url: info.url, status: 'IMAGE-READY', layerHash: info.layerHash },
-            ON_FAILURE_PAYLOAD: { url: info.url, status: 'IMAGE-FAILED', layerHash: info.layerHash },
+            ON_START_PAYLOAD: { ...build, status: 'IMAGE-RUNNING' },
+            ON_SUCCESS_PAYLOAD: { ...build, status: 'IMAGE-READY', layerHash: info.layerHash },
+            ON_FAILURE_PAYLOAD: { ...build, status: 'IMAGE-FAILED', layerHash: info.layerHash },
             DOCKER_IMAGE_URL: info.url,
             URL_HASH: info.urlHash,
             LAYER_HASH: info.layerHash,

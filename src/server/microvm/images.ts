@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import type { DBExecutor } from '@/database'
 import type { MicrovmImageStatus } from '@/database/types'
 import logger from '@/lib/logger'
@@ -17,7 +17,8 @@ export const IN_PROGRESS_STATUSES: MicrovmImageStatus[] = ['IMAGE-PENDING', 'IMA
 const BUILD_NOT_STARTED = 'BUILD_NOT_STARTED'
 
 /**
- * Takes the right to build a url's image on a layer. True means the caller must start the build.
+ * Takes the right to build a url's image on a layer. An attempt id means the caller must start the
+ * build and pass the id to it; null means no build.
  *
  * The row is the lock: one build for each url at a time, however many code environments name it.
  * A url already attempted on this layer is left alone, built or failed, unless the caller asks to
@@ -29,24 +30,31 @@ export async function claimImageBuild(
     url: string,
     layerHash: string,
     opts: { rebuild?: boolean } = {},
-): Promise<boolean> {
+): Promise<string | null> {
+    const buildAttemptId = randomUUID()
     const inserted = await db
         .insertInto('microvmImage')
-        .values({ url, status: 'IMAGE-PENDING', attemptedLayerHash: layerHash })
+        .values({ url, status: 'IMAGE-PENDING', attemptedLayerHash: layerHash, buildAttemptId })
         .onConflict((oc) => oc.column('url').doNothing())
         .returning('id')
         .executeTakeFirst()
-    if (inserted) return true
+    if (inserted) return buildAttemptId
 
     const updated = await db
         .updateTable('microvmImage')
-        .set({ status: 'IMAGE-PENDING', attemptedLayerHash: layerHash, error: null, updatedAt: new Date() })
+        .set({
+            status: 'IMAGE-PENDING',
+            attemptedLayerHash: layerHash,
+            buildAttemptId,
+            error: null,
+            updatedAt: new Date(),
+        })
         .where('url', '=', url)
         .where('status', 'not in', IN_PROGRESS_STATUSES)
         .$if(!opts.rebuild, (qb) => qb.where('attemptedLayerHash', 'is distinct from', layerHash))
         .returning('id')
         .executeTakeFirst()
-    return !!updated
+    return updated ? buildAttemptId : null
 }
 
 /** Claims and starts a build. True when a build was started. */
@@ -56,10 +64,12 @@ export async function startImageBuild(
     config: MicrovmConfig,
     opts: { rebuild?: boolean } = {},
 ): Promise<boolean> {
-    if (!(await claimImageBuild(db, url, config.layerHash, opts))) return false
+    const buildAttemptId = await claimImageBuild(db, url, config.layerHash, opts)
+    if (!buildAttemptId) return false
     try {
         await triggerMicrovmImageBuild({
             url,
+            buildAttemptId,
             urlHash: urlHash(url),
             layerHash: config.layerHash,
             layerSourceUri: config.layerSourceUri,
@@ -77,6 +87,7 @@ export async function startImageBuild(
                 updatedAt: new Date(),
             })
             .where('url', '=', url)
+            .where('buildAttemptId', '=', buildAttemptId)
             .execute()
         return false
     }

@@ -38,18 +38,31 @@ describe('urlHash', () => {
 })
 
 describe('claimImageBuild', () => {
-    it('claims a url that has no row', async () => {
+    it('claims a url that has no row, under a new build attempt', async () => {
         const url = newUrl()
-        expect(await claimImageBuild(db, url, 'layer-1')).toBe(true)
-        expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', attemptedLayerHash: 'layer-1' })
+        const buildAttemptId = await claimImageBuild(db, url, 'layer-1')
+        expect(await rowFor(url)).toMatchObject({
+            status: 'IMAGE-PENDING',
+            attemptedLayerHash: 'layer-1',
+            buildAttemptId,
+        })
+    })
+
+    it('gives each claim of a url a new build attempt', async () => {
+        const url = newUrl()
+        const first = await claimImageBuild(db, url, 'layer-1')
+        await db.updateTable('microvmImage').set({ status: 'IMAGE-FAILED' }).where('url', '=', url).execute()
+        const second = await claimImageBuild(db, url, 'layer-1', { rebuild: true })
+        expect(second).not.toBe(first)
+        expect((await rowFor(url))?.buildAttemptId).toBe(second)
     })
 
     // Two code environments with one url, saved together, must give one build.
     it('refuses a second claim while a build is in progress', async () => {
         const url = newUrl()
         await claimImageBuild(db, url, 'layer-1')
-        expect(await claimImageBuild(db, url, 'layer-1')).toBe(false)
-        expect(await claimImageBuild(db, url, 'layer-2')).toBe(false)
+        expect(await claimImageBuild(db, url, 'layer-1')).toBeNull()
+        expect(await claimImageBuild(db, url, 'layer-2')).toBeNull()
     })
 
     it('refuses a url whose image is already built on this layer', async () => {
@@ -60,7 +73,7 @@ describe('claimImageBuild', () => {
             .set({ status: 'IMAGE-READY', imageVersion: '1.0' })
             .where('url', '=', url)
             .execute()
-        expect(await claimImageBuild(db, url, 'layer-1')).toBe(false)
+        expect(await claimImageBuild(db, url, 'layer-1')).toBeNull()
     })
 
     it('claims a built url when the layer has changed, and keeps the usable version', async () => {
@@ -71,7 +84,7 @@ describe('claimImageBuild', () => {
             .set({ status: 'IMAGE-READY', imageVersion: '1.0' })
             .where('url', '=', url)
             .execute()
-        expect(await claimImageBuild(db, url, 'layer-2')).toBe(true)
+        expect(await claimImageBuild(db, url, 'layer-2')).toEqual(expect.any(String))
         expect(await rowFor(url)).toMatchObject({
             status: 'IMAGE-PENDING',
             attemptedLayerHash: 'layer-2',
@@ -89,8 +102,8 @@ describe('claimImageBuild', () => {
             .set({ status: 'IMAGE-FAILED', error: 'BASE_IMAGE_UNAVAILABLE' })
             .where('url', '=', url)
             .execute()
-        expect(await claimImageBuild(db, url, 'layer-1')).toBe(false)
-        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(true)
+        expect(await claimImageBuild(db, url, 'layer-1')).toBeNull()
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toEqual(expect.any(String))
         expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', error: null })
     })
 
@@ -103,16 +116,16 @@ describe('claimImageBuild', () => {
             .set({ status: 'IMAGE-READY', imageVersion: '1.0' })
             .where('url', '=', url)
             .execute()
-        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(true)
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toEqual(expect.any(String))
         expect(await rowFor(url)).toMatchObject({ status: 'IMAGE-PENDING', imageVersion: '1.0' })
     })
 
     it('refuses a rebuild while a build is in progress', async () => {
         const url = newUrl()
         await claimImageBuild(db, url, 'layer-1')
-        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(false)
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBeNull()
         await db.updateTable('microvmImage').set({ status: 'IMAGE-RUNNING' }).where('url', '=', url).execute()
-        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBe(false)
+        expect(await claimImageBuild(db, url, 'layer-1', { rebuild: true })).toBeNull()
     })
 })
 
@@ -151,6 +164,7 @@ describe('requestImageBuild', () => {
         expect(triggerMicrovmImageBuild).toHaveBeenCalledTimes(1)
         expect(triggerMicrovmImageBuild).toHaveBeenCalledWith({
             url,
+            buildAttemptId: (await rowFor(url))?.buildAttemptId,
             urlHash: urlHash(url),
             layerHash: 'layer-1',
             layerSourceUri: 's3://assets/layer.zip',
