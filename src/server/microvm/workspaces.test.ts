@@ -14,7 +14,13 @@ import {
 } from '@aws-sdk/client-s3'
 import { GetMicrovmCommand, LambdaMicrovmsClient } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
+import {
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
+    MAX_UPLOAD_FILE_BYTES,
+} from '@/lib/types'
 import {
     applyMicrovmFileSync,
     currentIdeMicrovmId,
@@ -172,6 +178,30 @@ describe('applyMicrovmFileSync', () => {
 
             expect(result).toEqual({ applied: true })
             expect(heartbeatPuts()).toHaveLength(1)
+        })
+    })
+
+    describe('against the file count', () => {
+        const tenFiles = Object.fromEntries(
+            Array.from({ length: MAX_STUDY_FILE_COUNT }, (_, i) => [i === 0 ? 'old.R' : `f${i}.R`, 10]),
+        )
+        const newFile = { path: 'more.R', content: base64OfSize(10), mtime: 1 }
+
+        it('writes nothing when the batch would add an eleventh file', async () => {
+            storeFiles(tenFiles)
+
+            const result = await applyMicrovmFileSync({ studyId, files: [newFile], deleted: [] }, syncToken)
+
+            expect(result).toEqual({ applied: false, reason: 'too-large', error: MAX_STUDY_FILE_COUNT_TEXT })
+            expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
+        })
+
+        it('accepts a new file when the batch deletes another, and does not count CLAUDE.md', async () => {
+            storeFiles({ ...tenFiles, 'CLAUDE.md': 10 })
+
+            const result = await applyMicrovmFileSync({ ...sync, files: [newFile] }, syncToken)
+
+            expect(result).toEqual({ applied: true })
         })
     })
 

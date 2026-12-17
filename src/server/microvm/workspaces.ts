@@ -22,9 +22,16 @@ import { fetchCodeEnvForStudyId, fetchCodeEnvForStudyIdOrNull, fetchStudyMainCod
 import { ActionFailure } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
 import { initializeWorkspaceCodeFiles } from '@/server/starter-code'
-import { exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
+import { exceedsStudyFileCount, exceedsStudyTotal, studyFileStore } from '@/server/workspace-files'
 import logger from '@/lib/logger'
-import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES, MAX_UPLOAD_FILE_TEXT } from '@/lib/types'
+import {
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
+    MAX_UPLOAD_FILE_BYTES,
+    MAX_UPLOAD_FILE_TEXT,
+} from '@/lib/types'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
 
 // The platform maximum. A MicroVM idle this long is suspended, and one suspended this long is
@@ -463,8 +470,12 @@ export async function applyMicrovmFileSync(sync: MicrovmFileSync, token: string)
     if (tooBig) return { applied: false, reason: 'too-large', error: `${tooBig.path}: ${MAX_UPLOAD_FILE_TEXT}` }
     const store = await studyFileStore()
     const writes = files.map((file) => ({ name: file.path, size: file.data.length }))
-    if (exceedsStudyTotal(await store.list(sync.studyId), writes, deleted, MAX_STUDY_FILES_BYTES)) {
+    const current = await store.list(sync.studyId)
+    if (exceedsStudyTotal(current, writes, deleted, MAX_STUDY_FILES_BYTES)) {
         return { applied: false, reason: 'too-large', error: MAX_STUDY_FILES_TEXT }
+    }
+    if (exceedsStudyFileCount(current, writes, deleted, MAX_STUDY_FILE_COUNT)) {
+        return { applied: false, reason: 'too-large', error: MAX_STUDY_FILE_COUNT_TEXT }
     }
 
     for (const file of files) {

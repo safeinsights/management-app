@@ -82,7 +82,6 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
 
             <EditStudyCodeFooter
                 mainFileName={ide.mainFile}
-                fileNames={ide.files}
                 blockedReason={blockedReason}
                 onSubmitAttempt={() => setSubmitAttempted(true)}
                 filesEdited={ide.userEditedFiles}

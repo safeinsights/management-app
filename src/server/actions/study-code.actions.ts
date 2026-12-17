@@ -1,6 +1,6 @@
 'use server'
 
-import { isStudyCodeFileName, readStudyFileStream } from '@/server/workspace-files'
+import { listStudyFiles, readStudyFileStream } from '@/server/workspace-files'
 import { isPgUniqueViolation } from '@/lib/errors'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { Routes } from '@/lib/routes'
@@ -44,15 +44,10 @@ const notifyCodeSubmitted = async (
 
 async function attachSubmittedCode(
     db: DBExecutor,
-    {
-        orgSlug,
-        studyId,
-        mainFileName,
-        fileNames,
-    }: { orgSlug: string; studyId: string; mainFileName: string; fileNames: string[] },
+    { orgSlug, studyId, mainFileName }: { orgSlug: string; studyId: string; mainFileName: string },
 ) {
-    // A tab opened before CLAUDE.md left the file list can still send it; it must never be submitted.
-    const codeFileNames = fileNames.map(sanitizeFileName).filter(isStudyCodeFileName)
+    // Read under the study lock, after the IDE push, so files the IDE just created or deleted count.
+    const codeFileNames = (await listStudyFiles(studyId)).map((file) => file.name)
     if (codeFileNames.length === 0) throw new ActionFailure('No files provided')
     const sanitizedMainFileName = sanitizeFileName(mainFileName)
     if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
@@ -80,7 +75,6 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
         z.object({
             studyId: z.uuid(),
             mainFileName: z.string(),
-            fileNames: z.array(z.string()),
             originTabId: z.string().max(64).optional(),
         }),
     )
@@ -94,9 +88,9 @@ export const submitStudyCodeAction = new Action('submitStudyCodeAction', { perfo
     .middleware(requireUnsubmittedCodeRound(({ params }) => params.studyId))
     .middleware(requireOpenedCodeRound(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, status, afterCommit, ideChangesMayBeMissing }) => {
-        const { studyId, mainFileName, fileNames, originTabId } = params
+        const { studyId, mainFileName, originTabId } = params
         const userId = session.user.id
-        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName })
 
         await markCodeSubmitted(db, { studyJobId, userId })
         const round = await jobRound(studyJobId, db)
@@ -160,7 +154,6 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         z.object({
             studyId: z.uuid(),
             mainFileName: z.string(),
-            fileNames: z.array(z.string()),
             resubmissionNote: resubmissionNoteParam,
             originTabId: z.string().max(64).optional(),
         }),
@@ -173,9 +166,9 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     // instead of replacing the first one's files in S3.
     .middleware(requireResubmittableCode(({ params }) => params.studyId))
     .handler(async ({ orgSlug, params, session, db, afterCommit, ideChangesMayBeMissing }) => {
-        const { studyId, mainFileName, fileNames, resubmissionNote, originTabId } = params
+        const { studyId, mainFileName, resubmissionNote, originTabId } = params
         const userId = session.user.id
-        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName, fileNames })
+        const studyJobId = await attachSubmittedCode(db, { orgSlug, studyId, mainFileName })
 
         await markCodeSubmitted(db, { studyJobId, userId })
 

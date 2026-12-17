@@ -7,6 +7,7 @@ import {
 import { sql } from 'kysely'
 import type { DBExecutor } from '@/database'
 import logger from '@/lib/logger'
+import { withTransaction } from '@/server/request-context'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
 import { IN_PROGRESS_STATUSES, startImageBuild, urlHash } from './images'
 
@@ -94,13 +95,29 @@ export async function reconcileImages(db: DBExecutor) {
     for (const row of rows) {
         if (used.has(row.url) || IN_PROGRESS_STATUSES.includes(row.status)) continue
         try {
-            await deleteImage(config, row)
-            await db.deleteFrom('microvmImage').where('url', '=', row.url).execute()
-            result.deleted++
+            if (await deleteUnusedImage(db, config, row.url)) result.deleted++
         } catch (err) {
             logger.error('Failed to delete an unused MicroVM image', err, { url: row.url })
         }
     }
 
     return result
+}
+
+// The snapshot above can be stale: a code environment save may since have named the url and claimed
+// its row. The row lock makes such a claim wait until the delete is done.
+async function deleteUnusedImage(db: DBExecutor, config: MicrovmConfig, url: string): Promise<boolean> {
+    return withTransaction(db, async (trx) => {
+        const row = await trx
+            .selectFrom('microvmImage')
+            .select(['url', 'imageArn', 'layerHash'])
+            .where('url', '=', url)
+            .where('status', 'not in', IN_PROGRESS_STATUSES)
+            .forUpdate()
+            .executeTakeFirst()
+        if (!row || (await urlsInUse(trx)).includes(url)) return false
+        await deleteImage(config, row)
+        await trx.deleteFrom('microvmImage').where('url', '=', url).execute()
+        return true
+    })
 }

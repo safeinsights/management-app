@@ -3,13 +3,15 @@
 import type { DBExecutor } from '@/database'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { exceedsStudyTotal, isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
+import { exceedsStudyFileCount, exceedsStudyTotal, isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
 import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
     MAX_STUDY_FILES_BYTES,
     MAX_STUDY_FILES_TEXT,
     MAX_UPLOAD_FILE_BYTES,
@@ -51,8 +53,12 @@ export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction',
         const store = await studyFileStore()
         // The gate above holds the study row, so an IDE sync cannot change the total until this commits.
         const write = { name: fileName, size: file.size }
-        if (exceedsStudyTotal(await store.list(studyId), [write], [], MAX_STUDY_FILES_BYTES)) {
+        const current = await store.list(studyId)
+        if (exceedsStudyTotal(current, [write], [], MAX_STUDY_FILES_BYTES)) {
             throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILES_TEXT} Delete files to make room.`)
+        }
+        if (exceedsStudyFileCount(current, [write], [], MAX_STUDY_FILE_COUNT)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILE_COUNT_TEXT} Delete files to make room.`)
         }
 
         await ensureRoundJobForUpload(db, studyId)

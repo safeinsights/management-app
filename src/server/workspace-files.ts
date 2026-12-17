@@ -126,6 +126,16 @@ export function exceedsStudyTotal(current: SizedFile[], writes: SizedFile[], del
     return after > limit && after > before
 }
 
+/** Like exceedsStudyTotal, for the number of files. CLAUDE.md is the app's, so it does not count. */
+export function exceedsStudyFileCount(current: SizedFile[], writes: SizedFile[], deleted: string[], limit: number) {
+    const names = new Set(current.map((file) => file.name))
+    names.delete(AGENT_CONTEXT_FILE_NAME)
+    const before = names.size
+    for (const file of writes) if (file.name !== AGENT_CONTEXT_FILE_NAME) names.add(file.name)
+    for (const name of deleted) names.delete(name)
+    return names.size > limit && names.size > before
+}
+
 /** The files the researcher sees in the workspace: no dotfiles, no CLAUDE.md, nothing empty. */
 export async function listStudyFiles(studyId: string): Promise<StudyFile[]> {
     const files = await (await studyFileStore()).list(studyId)

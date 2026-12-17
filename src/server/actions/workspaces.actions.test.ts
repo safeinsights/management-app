@@ -18,7 +18,13 @@ import {
 } from '@/tests/unit.helpers'
 import { describe, expect, test, beforeEach, vi } from 'vitest'
 import { pathForStarterCode } from '@/lib/paths'
-import { MAX_STUDY_FILES_BYTES, MAX_STUDY_FILES_TEXT, MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
+import {
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
+    MAX_UPLOAD_FILE_BYTES,
+} from '@/lib/types'
 import type { StudyJobStatus } from '@/database/types'
 import { studyFileStore } from '@/server/workspace-files'
 
@@ -546,6 +552,20 @@ describe('Workspace Actions', () => {
             const replacement = new File(['y'.repeat(MAX_UPLOAD_FILE_BYTES)], 'a.csv', { type: 'text/csv' })
             actionResult(await uploadWorkspaceFileAction({ studyId: study.id, file: replacement }))
             expect((await readFile(study.id, 'a.csv'))?.startsWith('y')).toBe(true)
+        })
+
+        test('refuses an eleventh file, and still replaces one of the ten', async () => {
+            const { study } = await approvedStudy()
+            const names = Array.from({ length: MAX_STUDY_FILE_COUNT }, (_, i) => `f${i}.r`)
+            await writeFiles(study.id, Object.fromEntries(names.map((name) => [name, 'x'])))
+
+            const { uploadWorkspaceFileAction } = await import('./workspace-files.actions')
+            const eleventh = new File(['x'], 'more.r', { type: 'text/plain' })
+            const refused = await uploadWorkspaceFileAction({ studyId: study.id, file: eleventh })
+            expect(refused).toEqual({ error: expect.stringContaining(MAX_STUDY_FILE_COUNT_TEXT) })
+
+            const replacement = new File(['y'], 'f0.r', { type: 'text/plain' })
+            actionResult(await uploadWorkspaceFileAction({ studyId: study.id, file: replacement }))
         })
 
         // /code disables the button but /resubmit's table does not, so the rule has to live here or

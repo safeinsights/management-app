@@ -32,7 +32,7 @@ interface EditCodeResubmitContextValue {
     saveDraft: () => Promise<boolean>
     isSaving: boolean
     lastSavedAt: Date | null
-    resubmit: (args: { mainFileName: string; fileNames: string[] }) => void
+    resubmit: (args: { mainFileName: string }) => void
     isSubmitting: boolean
     presence: CodeSubmissionPresence
 }
@@ -143,11 +143,10 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     }, [flushSave])
 
     const submitMutation = useMutation({
-        mutationFn: (args: { mainFileName: string; fileNames: string[] }) =>
+        mutationFn: (args: { mainFileName: string }) =>
             resubmitStudyCodeAction({
                 studyId,
                 mainFileName: args.mainFileName,
-                fileNames: args.fileNames,
                 resubmissionNote: pendingValueRef.current,
                 originTabId: tabId,
             }),
@@ -169,7 +168,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
-        (args: { mainFileName: string; fileNames: string[] }) => {
+        (args: { mainFileName: string }) => {
             const validation = noteForm.validate()
             if (validation.hasErrors) return
             submitOnce(args)

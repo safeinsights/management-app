@@ -274,7 +274,6 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             submitStudyCodeAction({
                 studyId,
                 mainFileName: mainFile,
-                fileNames,
                 originTabId: tabId,
             }),
         invalidates: () => [

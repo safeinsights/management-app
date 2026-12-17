@@ -63,7 +63,7 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
 
     return (
         <>
-            <button type="button" onClick={() => resubmit({ mainFileName: 'main.r', fileNames: ['main.r'] })}>
+            <button type="button" onClick={() => resubmit({ mainFileName: 'main.r' })}>
                 Resubmit
             </button>
             <textarea

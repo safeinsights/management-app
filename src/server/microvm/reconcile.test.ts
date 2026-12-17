@@ -7,7 +7,8 @@ import { db } from '@/database'
 import { insertTestCodeEnv, insertTestStudyOnly } from '@/tests/unit.helpers'
 import { triggerMicrovmImageBuild } from '@/server/aws'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
-import { urlHash } from './images'
+import { currentDb } from '@/server/request-context'
+import { claimImageBuild, urlHash } from './images'
 import { MAX_CONCURRENT_BUILDS, reconcileImages, urlsInUse } from './reconcile'
 
 vi.mock(import('@/server/aws'), async (importOriginal) => ({
@@ -244,5 +245,25 @@ describe('reconcileImages', () => {
         const unused = newUrl()
         await db.insertInto('microvmImage').values({ url: unused, status: 'IMAGE-RUNNING' }).execute()
         expect((await reconcileImages(db)).deleted).toBe(0)
+    })
+
+    // A code environment save claims a row after the reconcile read them. The test runs every query
+    // on one connection, so the claim goes through the open transaction.
+    it('does not delete a url whose build a save claimed during the pass', async () => {
+        const [first, second] = [newUrl(), newUrl()]
+        await db
+            .insertInto('microvmImage')
+            .values([first, second].map((url) => ({ url, status: 'IMAGE-READY' as const, imageArn: `arn:${url}` })))
+            .execute()
+        let saved: string | undefined
+        microvms.on(DeleteMicrovmImageCommand).callsFake(async ({ imageIdentifier }) => {
+            if (saved) return {}
+            saved = imageIdentifier === `arn:${first}` ? second : first
+            await claimImageBuild(currentDb(), saved, config.layerHash, { rebuild: true })
+            return {}
+        })
+
+        expect((await reconcileImages(db)).deleted).toBe(1)
+        expect(await rowFor(saved!)).toMatchObject({ status: 'IMAGE-PENDING' })
     })
 })
