@@ -28,4 +28,9 @@ describe('proxy matcher', () => {
     ])('still runs for %s', (url) => {
         expect(runsProxy(url)).toBe(true)
     })
+
+    it('runs for an /api request only when it claims to be a server action', () => {
+        expect(runsProxy('/api/trpc')).toBe(false)
+        expect(unstable_doesMiddlewareMatch({ config, url: '/api/trpc', headers: { 'next-action': 'x' } })).toBe(true)
+    })
 })

@@ -11,6 +11,7 @@ import {
 } from '@/schema/legal-document'
 import type { DBExecutor } from '@/database'
 import type { UserSession } from '@/lib/types'
+import { toRecord } from '@/lib/permissions'
 import { bodyForVersion } from '@/server/legal-document'
 import { studyAgreementStatusFor } from '@/server/study-agreement'
 import { Action, ActionFailure } from './action'
@@ -140,8 +141,12 @@ export const fetchGlobalLegalDocumentsAction = new Action('fetchGlobalLegalDocum
 export const fetchStudyAgreementStatusAction = new Action('fetchStudyAgreementStatusAction')
     .params(studyAgreementStatusSchema)
     .middleware(scopeFromStudyId)
-    .requireAbilityTo('acknowledge', 'LegalDocument')
-    .handler(async ({ db, params: { studyId }, session }): Promise<StudyAgreementStatus> => {
-        // An unknown study reads as notAParty, so a probe learns nothing it could not guess.
+    .handler(async ({ db, params: { studyId }, session, isGlobal, audienceOrgIds }): Promise<StudyAgreementStatus> => {
+        if (!session) throw new ActionFailure({ user: 'is not logged in when calling fetchStudyAgreementStatusAction' })
+        // Every study page asks, so an outsider gets notAParty rather than a refusal that requireAbilityTo
+        // would log as a Sentry warning on each page view (MANAGEMENT-APP-1JWR). The answer is the same
+        // for an unknown study, so it still tells a probe nothing.
+        const subject = toRecord('LegalDocument', { studyId, isGlobal, audienceOrgIds })
+        if (!session.ability.can('acknowledge', subject)) return { state: 'notAParty' }
         return (await studyAgreementStatusFor(db, { studyId, userId: session.user.id })) ?? { state: 'notAParty' }
     })

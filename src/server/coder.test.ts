@@ -403,6 +403,8 @@ describe('createUserAndWorkspace', () => {
             (call) => call[1]?.method === 'POST' && call[0].includes('/members/'),
         )
         expect(createWorkspaceCall).toBeDefined()
+        // MANAGEMENT-APP-1JW6: the 404 that leads to creating the workspace is not an error.
+        expect(logger.error).not.toHaveBeenCalled()
         const requestBody = JSON.parse(createWorkspaceCall![1].body)
         expect(requestBody.rich_parameter_values).toEqual([
             { name: 'study_id', value: studyId },
@@ -476,6 +478,44 @@ describe('createUserAndWorkspace', () => {
         // Not an ActionFailure, so the action layer shows "Something went wrong" rather than Coder's text.
         expect(failure).not.toBeInstanceOf(ActionFailure)
         expect((failure as Error).message).toMatch(/^Failed to create user and workspace/)
+    })
+
+    // MANAGEMENT-APP-1KD9: a QA sample study with no code env crashed the launch with an unexpected error.
+    it('refuses to launch a study that has no code env, without reporting an error', async () => {
+        ;(global.fetch as unknown as Mock).mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: vi.fn().mockResolvedValue(mockUsersEmailQueryResponse),
+        })
+        getConfigValueMock.mockResolvedValue('https://api.coder.com')
+        const { studyId } = await insertClaimedStudy()
+
+        const failure = await createUserAndWorkspace(studyId).catch((err: unknown) => err)
+
+        expect(failure).toBeInstanceOf(ActionFailure)
+        expect((failure as ActionFailure).error).toMatch(/no code environment/)
+        expect(logger.error).not.toHaveBeenCalled()
+    })
+
+    // MANAGEMENT-APP-1JXK: Coder stops an idle workspace; the launch starts it again.
+    it('starts a stopped workspace and logs it at info', async () => {
+        const stopped = { id: 'workspace123', latest_build: { status: 'stopped' } }
+        ;(global.fetch as unknown as Mock).mockImplementation((url: string) => {
+            const respond = (body: unknown) =>
+                Promise.resolve({ ok: true, status: 200, json: vi.fn().mockResolvedValue(body) })
+            if (url.includes('/users?')) return respond(mockUsersEmailQueryResponse)
+            if (url.includes('/builds')) return respond({})
+            return respond(stopped)
+        })
+        getConfigValueMock.mockResolvedValue('https://api.coder.com')
+        const { studyId, orgId } = await insertClaimedStudy()
+        await insertStudyCodeEnv(orgId)
+
+        const result = await createUserAndWorkspace(studyId)
+
+        expect(result.workspace).toEqual(stopped)
+        expect(logger.warn).not.toHaveBeenCalled()
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('was stopped, starting it'))
     })
 
     it('should throw error when user creation fails', async () => {
@@ -616,6 +656,17 @@ describe('coderFetch instrumentation', () => {
         expect(loggerErrorMock).toHaveBeenCalledWith(
             expect.stringContaining('/api/v2/workspaces/abc -> 503: service unavailable'),
         )
+    })
+
+    it('logs a status the caller expects at info, and still throws', async () => {
+        const mockFetch = global.fetch as unknown as Mock
+        mockFetch.mockResolvedValue({ ok: false, status: 404, text: vi.fn().mockResolvedValue('Not found') })
+
+        await expect(coderFetch('/api/v2/workspaces/abc', { expectedStatuses: [404] })).rejects.toBeInstanceOf(
+            CoderApiError,
+        )
+        expect(loggerErrorMock).not.toHaveBeenCalled()
+        expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('/api/v2/workspaces/abc -> 404'))
     })
 
     it('logs and rethrows when the request times out', async () => {

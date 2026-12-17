@@ -194,15 +194,25 @@ async function getOrCreateCoderWorkspace(studyId: string): Promise<CoderWorkspac
     const user = await getOrCreateCoderUserFor(await resolveCoderIdentity(studyId))
     const workspaceName = generateWorkspaceName(studyId)
 
-    const codeEnv = await fetchCodeEnvForStudyId(studyId, currentDb())
+    // A study can lose its code env (an admin deleted it, or a QA sample study has none); the
+    // researcher can act on that, so it is a refusal, not a crash (MANAGEMENT-APP-1KD9).
+    const codeEnv = await fetchCodeEnvForStudyIdOrNull(studyId, currentDb())
+    if (!codeEnv) {
+        throw new ActionFailure(
+            'This study has no code environment, so the IDE cannot start. Ask the Data Partner to add one.',
+        )
+    }
 
     try {
         const workspaceData = await coderFetch<CoderWorkspace>(coderWorkspaceDataPath(user.username, workspaceName), {
             errorMessage: 'Failed to get workspace',
+            // No workspace yet, or Coder deleted it: the catch below creates one.
+            expectedStatuses: [400, 404],
         })
 
+        // Coder stops an idle workspace on its own; starting it again is the normal path.
         if (workspaceData.latest_build && workspaceData.latest_build.status === 'stopped') {
-            logger.warn(`Workspace was stopped`)
+            logger.info(`Workspace ${workspaceData.id} for study ${studyId} was stopped, starting it`)
             await startWorkspace(workspaceData.id)
         }
 
@@ -286,8 +296,9 @@ export async function createUserAndWorkspace(
             workspace: workspace,
         }
     } catch (error) {
-        logger.error('Error in createUserAndWorkspace:', error)
+        // A refusal the researcher can act on is expected; Action returns it without a report.
         if (error instanceof ActionFailure) throw error
+        logger.error('Error in createUserAndWorkspace:', error)
         throw new Error(
             `Failed to create user and workspace: ${error instanceof Error ? error.message : 'Unknown error'}`,
         )
