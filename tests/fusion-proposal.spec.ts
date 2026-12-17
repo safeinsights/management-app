@@ -3,6 +3,8 @@ import { Routes } from '@/lib/routes/definitions'
 import { expect, test, visitAsRole, withRole } from './e2e.helpers'
 import {
     seedApprovedFusionStudy,
+    fusionRunStatuses,
+    seedFailedFusionRun,
     seedFusionOrgs,
     seedSubmittedFusionCode,
     submittedMainFilesByOrg,
@@ -111,6 +113,25 @@ test('only the Data Partner that asked for code changes gets a resubmission', as
         await expect(page.getByTestId('code-review-section')).toBeVisible()
         await expect(page.getByText('The output is now aggregated.')).toBeVisible()
     })
+})
+
+test('a failed run is started again without another code review', async ({ browser, studyFeatures }) => {
+    const title = studyFeatures.uniqueTitle('fusion-run-again')
+    const orgs = await seedFusionOrgs()
+    const { studyId } = await seedApprovedFusionStudy(title, orgs)
+    await seedFailedFusionRun(studyId, orgs)
+
+    await withRole(browser, 'reviewer', async (page) => {
+        await visitAsRole(page, Routes.studyReview({ orgSlug: orgs.destination.slug, studyId }))
+        await expect(page.getByTestId('status-alert').filter({ hasText: 'Code errored' })).toBeVisible()
+        await page.getByRole('button', { name: 'Run again' }).click()
+        await page.getByRole('dialog').getByRole('button', { name: 'Run again' }).click()
+
+        await expect(page.getByTestId('run-fusion-again-section')).toHaveCount(0)
+        await expect(page.getByTestId('status-alert').filter({ hasText: 'Code errored' })).toHaveCount(0)
+    })
+
+    expect(await fusionRunStatuses(studyId)).toEqual(['FAILED', 'READY'])
 })
 
 test('the code of a fusion study is submitted for every Data Partner at once', async ({ browser, studyFeatures }) => {

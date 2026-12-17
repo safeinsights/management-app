@@ -21,10 +21,10 @@ const UNSETTLED_RUN_STATUSES: FusionLegRunStatus[] = ['PENDING', 'READY', 'LAUNC
 const DEFAULT_LAUNCH_WINDOW_S = 900
 
 // The same lock the job writer takes first, so nothing here can deadlock with a status report.
-const lockStudy = (trx: DBExecutor, studyId: string) =>
+export const lockStudy = (trx: DBExecutor, studyId: string) =>
     trx.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().execute()
 
-const unsettledRuns = (db: DBExecutor, studyId: string) =>
+export const unsettledRuns = (db: DBExecutor, studyId: string) =>
     db
         .selectFrom('fusionLegRun')
         .innerJoin('fusionLeg', 'fusionLeg.id', 'fusionLegRun.legId')
@@ -215,7 +215,7 @@ export const recordStatusReport = (db: DBExecutor, run: PartyRun, report: Status
     })
 
 // Each participant with its current job and what it was pinned to run with when the proposal was approved.
-async function currentSides(db: DBExecutor, studyId: string) {
+export async function currentSides(db: DBExecutor, studyId: string) {
     const participants = await db
         .selectFrom('fusionStudyOrg')
         .innerJoin('org', 'org.id', 'fusionStudyOrg.orgId')
@@ -239,7 +239,7 @@ async function currentSides(db: DBExecutor, studyId: string) {
     )
 }
 
-type Side = Awaited<ReturnType<typeof currentSides>>[number]
+export type Side = Awaited<ReturnType<typeof currentSides>>[number]
 type ApprovedSide = Side & { job: NonNullable<Side['job']> }
 
 const isApproved = (side: Side): side is ApprovedSide => side.job?.currentStatus === 'CODE-APPROVED'

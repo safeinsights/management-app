@@ -23,6 +23,23 @@ export function latestJobQuery(
     return submitted ? query.where('studyJob.currentStatus', '!=', 'INITIATED') : query
 }
 
+// A failed fusion run that was run again leaves its job undecided behind the newer one.
+export const isSupersededJob = async (executor: DBExecutor, studyJobId: string) =>
+    Boolean(
+        await executor
+            .selectFrom('studyJob')
+            .innerJoin('studyJob as newer', (join) =>
+                join
+                    .onRef('newer.studyId', '=', 'studyJob.studyId')
+                    .onRef('newer.sourceOrgId', 'is not distinct from', 'studyJob.sourceOrgId')
+                    .on(sql<boolean>`(newer.round, newer.id) > (study_job.round, study_job.id)`),
+            )
+            .select('newer.id')
+            .where('studyJob.id', '=', studyJobId)
+            .limit(1)
+            .executeTakeFirst(),
+    )
+
 // The enclave a job belongs to: the source organization for a fusion source job, the study's own
 // otherwise. For queries that join study_job and study under those names.
 export const jobOrgId = sql<string>`coalesce(study_job.source_org_id, study.org_id)`

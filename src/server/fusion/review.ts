@@ -102,7 +102,7 @@ export const fusionProposalDecisions = (db: DBExecutor, { studyId, round }: { st
         .execute()
 
 // An organization switched off since the proposal was written must not be carried into an approved study.
-export async function assertFusionStillEnabled(db: DBExecutor, studyId: string) {
+export async function assertFusionStillEnabled(db: DBExecutor, studyId: string, action = 'approved') {
     const study = await db
         .selectFrom('study')
         .select('submittedByOrgId')
@@ -112,7 +112,7 @@ export async function assertFusionStillEnabled(db: DBExecutor, studyId: string) 
     const enabled = await fusionEnabledOrgIds(db, parties)
     if (enabled.length !== parties.length) {
         throw new ActionFailure({
-            study: 'cannot be approved: fusion is no longer available for one of its organizations.',
+            study: `cannot be ${action}: fusion is no longer available for one of its organizations.`,
         })
     }
 }

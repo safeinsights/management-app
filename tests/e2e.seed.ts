@@ -2,6 +2,7 @@
 // study/job state without driving the browser. Everything targets the fixed identities
 // `db:migrate` creates, so the app authorises the same role the tests sign in as.
 
+import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 import { v7 as uuidv7 } from 'uuid'
 import { db, sql } from '@/database'
@@ -744,6 +745,43 @@ export async function seedSubmittedFusionCode(studyId: string, { source }: Seede
     await insertSubmittedJob(studyId, ['CODE-SUBMITTED', 'CODE-APPROVED'])
     await insertSubmittedJob(studyId, ['CODE-SUBMITTED'], { source })
 }
+
+// Both sides approved their code, and the run failed in the source's enclave.
+export async function seedFailedFusionRun(studyId: string, { destination, source }: SeededFusionOrgs) {
+    const ran = ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-READY', 'JOB-RUNNING', 'JOB-ERRORED'] as const
+    const destinationJob = await insertSubmittedJob(studyId, [...ran])
+    const sourceJob = await insertSubmittedJob(studyId, [...ran], { source })
+    const leg = await db
+        .selectFrom('fusionLeg')
+        .select('id')
+        .where('studyId', '=', studyId)
+        .where('destinationOrgId', '=', destination.id)
+        .executeTakeFirstOrThrow()
+    await db
+        .insertInto('fusionLegRun')
+        .values({
+            legId: leg.id,
+            attempt: 1,
+            status: 'FAILED',
+            failureCode: 'FUSION-PEER-ERRORED',
+            sourceJobId: sourceJob.id,
+            destinationJobId: destinationJob.id,
+            relaySessionId: `rs-${randomUUID()}`,
+            sessionNonce: randomUUID(),
+        })
+        .execute()
+}
+
+export const fusionRunStatuses = async (studyId: string) =>
+    (
+        await db
+            .selectFrom('fusionLegRun')
+            .innerJoin('fusionLeg', 'fusionLeg.id', 'fusionLegRun.legId')
+            .select('fusionLegRun.status')
+            .where('fusionLeg.studyId', '=', studyId)
+            .orderBy('fusionLegRun.attempt')
+            .execute()
+    ).map((run) => run.status)
 
 export async function submittedMainFilesByOrg(studyId: string) {
     const rows = await db

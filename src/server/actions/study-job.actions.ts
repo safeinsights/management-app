@@ -26,7 +26,14 @@ import {
 } from '@/server/db/queries'
 import { markStudyOpened, markStudyUpdated } from '@/server/db/mutations'
 import { isStudyReviewStale, studyReviewState } from '@/lib/study-review'
-import { onStudyResultsApproved, onStudyResultsRejected, onStudyReviewRequested } from '@/server/events'
+import {
+    onFusionRunAgain,
+    onStudyResultsApproved,
+    onStudyResultsRejected,
+    onStudyReviewRequested,
+} from '@/server/events'
+import { isSupersededJob } from '@/server/db/latest-job'
+import { runFusionAgain } from '@/server/fusion/run-again'
 import { insertSharedFileKeys } from '@/server/results-sharing'
 import { fetchFileContents } from '@/server/storage'
 import { Action, z } from './action'
@@ -120,6 +127,11 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
         // different jobs of one study could otherwise read the same round. Serialize on the study row.
         await db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().executeTakeFirstOrThrow()
 
+        // Under the lock that running again takes, so a page opened before it cannot decide the failed run.
+        if (await isSupersededJob(db, studyJobId)) {
+            throw new ActionFailure({ study: 'has been run again since this page loaded. Refresh to see the new run.' })
+        }
+
         const round = await outputsDecisionVersion(studyId, db)
 
         try {
@@ -183,6 +195,28 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
         })
 
         // Re-renders the decided review page in this response, so the client needs no refresh.
+        refresh()
+    })
+
+// The other outcome of a failed fusion run: the same code once more, with every Data Partner's approval kept.
+export const runFusionAgainAction = new Action('runFusionAgainAction', { performsMutations: true })
+    .params(
+        z.object({
+            // The failed run the reviewer is looking at, so a repeated click cannot start a second attempt.
+            studyJobId: z.string(),
+            originTabId: z.string().max(64).optional(),
+        }),
+    )
+    // The study's own job names the destination, so only its reviewers pass.
+    .middleware(withReviewerStudyJobSubject)
+    .requireAbilityTo('review', 'Study')
+    .middleware(requireStudyAgreement(({ studyId }) => studyId))
+    .handler(async ({ params: { studyJobId: failedJobId, originTabId }, studyId, session, db }) => {
+        const userId = session.user.id
+        const studyJobId = await runFusionAgain(db, studyId, failedJobId)
+        await markStudyUpdated(db, { studyId, userId })
+        await onFusionRunAgain({ studyId, userId, studyJobId }, db)
+        await notifyStudyChanged(db, { studyId, jobId: studyJobId, change: 'job-status', originTabId })
         refresh()
     })
 

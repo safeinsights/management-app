@@ -52,6 +52,8 @@ type OutputsReviewPanelProps = {
     /** Only the errored screen sets this: for a completed run, no artifacts means delivery
      * went wrong, so the key step must not be skipped (OTTER-524). */
     allowDecisionWithoutArtifacts?: boolean
+    /** The way out of a failed run other than a decision, where the study has one. */
+    runAgain?: ReactNode
 }
 
 // Both phases live in one component so the decrypted plaintext stays in memory and never
@@ -67,6 +69,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
     unlockedBanner,
     nav,
     allowDecisionWithoutArtifacts = false,
+    runAgain,
 }) => {
     const { decryptedFiles, isLocked: isUndecrypted, onDecrypted } = useDecryptPhase()
     const priorOutputs = usePriorRunOutputs(priorRuns)
@@ -117,6 +120,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                             studyId={studyId}
                             consequence="You cannot release these outputs"
                         />
+                        {runAgain}
                         <LatestRunCard
                             isVisible={requiresKey}
                             job={job}

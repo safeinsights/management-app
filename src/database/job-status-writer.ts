@@ -246,6 +246,61 @@ export async function openStudyJob(
     })
 }
 
+// Opens another job for code that was already approved, for a run that failed. The submission and the
+// approval are copied as they were recorded, so the new job shows who approved the code and when.
+export async function repeatApprovedJob(executor: Executor, jobId: string): Promise<{ id: string }> {
+    return inTransaction(executor, async (trx) => {
+        const { studyId } = await lockJobForTransition(trx, jobId)
+        const { round, sourceOrgId } = await trx
+            .selectFrom('studyJob')
+            .select(['round', 'sourceOrgId'])
+            .where('id', '=', jobId)
+            .executeTakeFirstOrThrow()
+        const newestRow = (status: JobStatus) =>
+            trx
+                .selectFrom('jobStatusChange')
+                .select(['id', 'status', 'userId'])
+                .where('studyJobId', '=', jobId)
+                .where('status', '=', status)
+                .orderBy('createdAt', 'desc')
+                .orderBy('id', 'desc')
+                .limit(1)
+                .executeTakeFirst()
+        // Only the round that was approved: the rounds before it stay counted on the job they happened on.
+        const initiated = await newestRow('INITIATED')
+        const submitted = await newestRow('CODE-SUBMITTED')
+        const scanned = await newestRow('CODE-SCANNED')
+        const approved = await newestRow('CODE-APPROVED')
+        if (!submitted || !approved) throw new Error(`job ${jobId} has no approved code to run again`)
+
+        return insertAsWriter(trx, async () => {
+            const job = await trx
+                .insertInto('studyJob')
+                .values({ studyId, round, sourceOrgId })
+                .returning('id')
+                .executeTakeFirstOrThrow()
+            for (const row of [initiated, submitted, scanned, approved]) {
+                if (!row) continue
+                await trx
+                    .insertInto('jobStatusChange')
+                    .values({
+                        studyJobId: job.id,
+                        status: row.status,
+                        userId: row.userId,
+                        createdAt: statusRowTime(row.id),
+                    })
+                    .execute()
+            }
+            await trx
+                .updateTable('studyJob')
+                .set({ currentStatus: 'CODE-APPROVED', statusChangedAt: statusRowTime(approved.id) })
+                .where('id', '=', job.id)
+                .execute()
+            return job
+        })
+    })
+}
+
 // One conditional update rather than read-then-write, so a classified reason is never overwritten.
 export async function reclassifyJobFailure(
     executor: Executor,

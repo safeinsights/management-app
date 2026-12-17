@@ -413,6 +413,12 @@ A source's files have guards of their own: `requireChangeableSourceFiles` and
 `requireUploadableSourceFiles`. The IDE holds every side's files, so `requireLaunchableIde` opens it
 while any side may change.
 
+When a run fails, every side's job ends `JOB-ERRORED` and the destination's reviewers get the errored
+outputs screen. Besides a decision it offers `Run again` (`server/fusion/run-again.ts`), which keeps
+every approval. Each side gets a new job of the same round (`repeatApprovedJob`), because the errored
+facts above are read as a set and would stay true on the old one. The new job copies the approved code
+and the original submission and approval rows; the failed job stays undecided in the code run history.
+
 `Back to my studies` always goes to the personal `/dashboard` (My studies), for both roles. The spec
 routes this exit to one fixed destination, never back to the entry point, so neither the page nor
 the route carries an entry marker (OTTER-805).
