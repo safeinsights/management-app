@@ -28,7 +28,7 @@ jobs:
             contents: read
             pull-requests: write
             id-token: write
-        uses: safeinsights/ci-workflows/.github/workflows/ai-code-review.yaml@8dcaee002b636e72ea642706bf66d0c2b58b56af # v6.0.0
+        uses: safeinsights/ci-workflows/.github/workflows/ai-code-review.yaml@ed821e1ca24718228a9c7761e189df2735d38369 # v6.1.0
         with:
             depth: standard
             judge: true
