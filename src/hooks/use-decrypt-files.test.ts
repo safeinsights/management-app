@@ -156,6 +156,34 @@ describe('useDecryptFiles', () => {
             byteLength: file.encryptedBody.byteLength,
             manifestEntryCount: 1,
             failedEntryIndex: 0,
+            keyUnwraps: true,
+        })
+    })
+
+    it('describes a tampered wrapped key apart from a damaged body', async () => {
+        const { fingerprint } = await recipient()
+        const other = await archiveForAnotherKey()
+        const { manifest: otherManifest } = await openArchive(other.archive)
+        const archive = await tamper(await currentArchive(), {
+            manifest: (m) => {
+                m.files[FILENAME].keys[fingerprint].crypt = otherManifest.files[FILENAME].keys[other.fingerprint].crypt
+            },
+        })
+
+        const failure = await decrypt(await asJobFile(archive)).catch((err: unknown) => err)
+
+        expect((failure as ArchiveIntegrityError).diagnostics).toMatchObject({ failedEntryIndex: 0, keyUnwraps: false })
+    })
+
+    it('names no failed entry when the archive fails before any entry is read', async () => {
+        const archive = await currentArchive({ jobId: OTHER_JOB_ID })
+
+        const failure = await decrypt(await asJobFile(archive)).catch((err: unknown) => err)
+
+        expect((failure as ArchiveIntegrityError).diagnostics).toMatchObject({
+            manifestJobId: OTHER_JOB_ID,
+            failedEntryIndex: null,
+            keyUnwraps: null,
         })
     })
 
