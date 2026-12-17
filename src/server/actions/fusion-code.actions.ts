@@ -8,8 +8,8 @@ import { getFusionSourceFilesPath, isStudyCodeFileName } from '@/server/workspac
 import { sanitizeFileName } from '@/lib/utils'
 import { isCodeFileType } from '@/lib/file-type-helpers'
 import { latestJobQuery } from '@/server/db/latest-job'
-import { fusionSourceOrg, fusionSourceOrgs } from '@/server/fusion/code'
-import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
+import { fusionSourceOrgs } from '@/server/fusion/code'
+import { requireChangeableSourceFiles, requireUploadableSourceFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
@@ -82,13 +82,12 @@ export const uploadFusionSourceFileAction = new Action('uploadFusionSourceFileAc
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .middleware(requireUploadableCodeFiles(({ params }) => params.studyId))
-    .handler(async ({ db, params: { studyId, orgSlug, file } }) => {
-        const org = await fusionSourceOrg(db, studyId, orgSlug)
+    .middleware(requireUploadableSourceFiles(({ params }) => params))
+    .handler(async ({ db, sourceOrg, params: { studyId, file } }) => {
         const fileName = sanitizeFileName(file.name)
         if (!isStudyCodeFileName(fileName)) throw new ActionFailure(`${fileName} is not a study code file`)
 
-        const dir = await getFusionSourceFilesPath(studyId, org.slug)
+        const dir = await getFusionSourceFilesPath(studyId, sourceOrg.slug)
         await fs.mkdir(dir, { recursive: true })
         await fs.writeFile(path.join(dir, fileName), Buffer.from(await file.arrayBuffer()))
         await db.updateTable('study').set({ labEditedAt: new Date() }).where('id', '=', studyId).execute()
@@ -100,14 +99,13 @@ export const deleteFusionSourceFileAction = new Action('deleteFusionSourceFileAc
     .params(z.object({ studyId: z.string(), orgSlug: z.string(), fileName: z.string() }))
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
-    .handler(async ({ db, params: { studyId, orgSlug, fileName } }) => {
-        const org = await fusionSourceOrg(db, studyId, orgSlug)
+    .middleware(requireChangeableSourceFiles(({ params }) => params))
+    .handler(async ({ db, sourceOrg, params: { studyId, fileName } }) => {
         const sanitized = sanitizeFileName(fileName)
         if (!isStudyCodeFileName(sanitized)) throw new ActionFailure(`${sanitized} is not a study code file`)
 
         try {
-            await fs.unlink(path.join(await getFusionSourceFilesPath(studyId, org.slug), sanitized))
+            await fs.unlink(path.join(await getFusionSourceFilesPath(studyId, sourceOrg.slug), sanitized))
         } catch (e) {
             // Already gone; deleting is idempotent.
             if (!isMissing(e)) throw e

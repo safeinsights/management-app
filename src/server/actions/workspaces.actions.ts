@@ -25,7 +25,7 @@ import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/us
 import { type DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
 import { isCodeFileType } from '@/lib/file-type-helpers'
-import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
+import { requireLaunchableIde, studyCodeStateFor } from '@/server/study-code-gate'
 
 // Mirrors listWorkspaceFilesAction's filtering, so "has files" matches what the table shows and
 // what submit-enable is computed from.
@@ -154,7 +154,7 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
     .requireAbilityTo('load', 'IDE')
     // A middleware, not an in-handler check: the claim below is irreversible, so a closed round has
     // to be refused before ideOwnerId is written.
-    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
+    .middleware(requireLaunchableIde(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId }, session }) => {
         if (!session) throw new Error('Unauthorized')
 

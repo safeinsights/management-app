@@ -4,6 +4,7 @@ import { expect, test, visitAsRole, withRole } from './e2e.helpers'
 import {
     seedApprovedFusionStudy,
     seedFusionOrgs,
+    seedSubmittedFusionCode,
     submittedMainFilesByOrg,
     type SeededFusionOrgs,
     type SeededOrgRef,
@@ -57,6 +58,58 @@ test('a fusion proposal is approved only once every Data Partner approves it', a
         await approveAsFirstDataPartner(page, orgs, title)
         // The last approval is the one that approves the study, which this flow ends on.
         await flows.reviewerApprovesProposal(page, orgsOf(orgs.lab, orgs.source), title)
+    })
+})
+
+const resubmitCode = async (page: Page) => {
+    await page.getByRole('button', { name: 'Resubmit code for review' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Resubmit code', exact: true }).click()
+}
+
+test('only the Data Partner that asked for code changes gets a resubmission', async ({ browser, studyFeatures }) => {
+    const title = studyFeatures.uniqueTitle('fusion-resubmit')
+    const orgs = await seedFusionOrgs()
+    const { studyId } = await seedApprovedFusionStudy(title, orgs)
+    await seedSubmittedFusionCode(studyId, orgs)
+
+    await withRole(browser, 'reviewer', async (page) => {
+        await visitAsRole(page, Routes.studyReview({ orgSlug: orgs.source.slug, studyId }))
+        await flows.reviewerRequestsCodeRevision(page, 'Please aggregate the output before you send it out.')
+    })
+
+    await withRole(browser, 'researcher', async (page) => {
+        const labStudy = { orgSlug: orgs.lab.slug, studyId }
+        await visitAsRole(page, Routes.studyView(labStudy))
+        await expect(page.getByTestId('status-alert')).toContainText(orgs.source.name)
+        await page.getByTestId('cta-edit-code').click()
+        await page.waitForURL(flows.onStudyPage(orgs.lab.slug, Routes.studyResubmit))
+
+        await expect(page.getByText('Please aggregate the output before you send it out.')).toBeVisible()
+        await expect(page.getByTestId('your-files-section')).toHaveCount(0)
+        const section = page.getByTestId('fusion-source-code-section')
+        const chooser = page.waitForEvent('filechooser')
+        await section.getByRole('button', { name: 'Upload files' }).click()
+        await (await chooser).setFiles(SOURCE_CODE)
+        await expect(
+            section.getByRole('radio', { name: `Use code.r as the main file for ${orgs.source.name}` }),
+        ).toBeChecked()
+        await flows.fillLexicalField(page, 'Resubmission note', 'The output is now aggregated.')
+        await expect(page.getByText('All changes saved')).toBeVisible()
+        await resubmitCode(page)
+        await page.waitForURL(Routes.studyView(labStudy))
+        // The destination approved long ago, so the study now waits on this Data Partner.
+        await expect(page.getByTestId('status-alert')).toContainText(orgs.source.name)
+    })
+
+    expect(await submittedMainFilesByOrg(studyId)).toEqual({
+        [orgs.destination.slug]: 'analysis.r',
+        [orgs.source.slug]: 'code.r',
+    })
+
+    await withRole(browser, 'reviewer', async (page) => {
+        await visitAsRole(page, Routes.studyReview({ orgSlug: orgs.source.slug, studyId }))
+        await expect(page.getByTestId('code-review-section')).toBeVisible()
+        await expect(page.getByText('The output is now aggregated.')).toBeVisible()
     })
 })
 

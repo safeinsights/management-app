@@ -38,7 +38,7 @@ const ownEditsAtSql = (audience: StudyRole) =>
 const PROPOSAL_AUDIT_SKEW = sql`interval '5 seconds'`
 
 function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: string) {
-    return fetchStudyQuery(db)
+    return fetchStudyQuery(db, { researcherFacing: audience === 'researcher' })
         .leftJoin('studyLastOpened', (join) =>
             join.onRef('studyLastOpened.studyId', '=', 'study.id').on('studyLastOpened.userId', '=', userId),
         )
@@ -127,7 +127,7 @@ function jobStageActors(eb: ExpressionBuilder<DB, 'study'>) {
         .innerJoin('studyJob', 'studyJob.id', 'jobStatusChange.studyJobId')
         .innerJoin('user as actor', 'actor.id', 'jobStatusChange.userId')
         .whereRef('studyJob.studyId', '=', 'study.id')
-        .where('studyJob.sourceOrgId', 'is', null)
+        .where(sql<boolean>`study_job.source_org_id is not distinct from latest_study_job.source_org_id`)
         .where('jobStatusChange.status', 'in', [
             ...CODE_SUBMISSION_JOB_STATUSES,
             ...CODE_DECISION_JOB_STATUSES,

@@ -55,8 +55,15 @@ export const disabledReasonOf = (sources: Array<{ name: string; files: unknown[]
     return null
 }
 
+type UseFusionSourceCodeOptions = {
+    studyId: string
+    isFusion: boolean
+    /** Only these sources, for a resubmission that not every Data Partner asked for. */
+    onlySlugs?: string[]
+}
+
 /** The code of a fusion study's source organizations, one folder of the workspace each. */
-export function useFusionSourceCode({ studyId, isFusion }: { studyId: string; isFusion: boolean }) {
+export function useFusionSourceCode({ studyId, isFusion, onlySlugs }: UseFusionSourceCodeOptions) {
     const [chosenMainFiles, setChosenMainFiles] = useState<Record<string, string>>({})
 
     const { data, isLoading } = useQuery({
@@ -69,11 +76,13 @@ export function useFusionSourceCode({ studyId, isFusion }: { studyId: string; is
 
     const sources = useMemo(
         () =>
-            (data?.sources ?? []).map((source) => ({
-                ...source,
-                mainFile: mainFileOf(source, chosenMainFiles[source.slug]),
-            })),
-        [data, chosenMainFiles],
+            (data?.sources ?? [])
+                .filter((source) => !onlySlugs || onlySlugs.includes(source.slug))
+                .map((source) => ({
+                    ...source,
+                    mainFile: mainFileOf(source, chosenMainFiles[source.slug]),
+                })),
+        [data, chosenMainFiles, onlySlugs],
     )
 
     const selectMainFile = useCallback(

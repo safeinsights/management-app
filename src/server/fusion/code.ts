@@ -5,7 +5,7 @@ import { openStudyJob } from '@/database/job-status-writer'
 import { ActionFailure } from '@/lib/errors'
 import { isRoundClosing } from '@/lib/job-status-rules'
 import { fusionParticipants } from '@/server/db/fusion'
-import { latestJobQuery } from '@/server/db/latest-job'
+import { isResearcherFacingJob, latestJobQuery, researcherFacingRank } from '@/server/db/latest-job'
 import { getOrCreateCurrentRoundJob, type RoundJob } from '@/server/db/mutations'
 
 export const fusionSourceOrgs = async (db: DBExecutor, studyId: string) =>
@@ -17,6 +17,34 @@ export async function fusionSourceOrg(db: DBExecutor, studyId: string, orgSlug: 
     if (!org) throw new ActionFailure({ organization: 'is not a source of this study' })
     return org
 }
+
+const sourceJobs = (db: DBExecutor, studyId: string) =>
+    db
+        .selectFrom('studyJob')
+        .innerJoin('org', 'org.id', 'studyJob.sourceOrgId')
+        .select(['org.id as orgId', 'org.slug', 'org.name', 'studyJob.id as jobId'])
+        .where('studyJob.studyId', '=', studyId)
+
+// The sources whose reviewers asked for changes. The same job carries the resubmission, so a job with
+// this status is always the source's current one.
+export const sourcesAwaitingChanges = (db: DBExecutor, studyId: string) =>
+    sourceJobs(db, studyId)
+        .where('studyJob.currentStatus', '=', 'CODE-CHANGES-REQUESTED')
+        .orderBy('org.name')
+        .orderBy('org.slug')
+        .execute()
+
+// The source a researcher's pages show in place of the study's own code, or null to show the study's own.
+export const researcherFacingSource = async (db: DBExecutor, studyId: string) =>
+    (await sourceJobs(db, studyId)
+        .where(isResearcherFacingJob)
+        .orderBy(researcherFacingRank, 'desc')
+        .orderBy('studyJob.round', 'desc')
+        .orderBy('studyJob.id', 'desc')
+        .limit(1)
+        .executeTakeFirst()) ?? null
+
+export type ResearcherFacingSource = Awaited<ReturnType<typeof researcherFacingSource>>
 
 type SideJob = Pick<RoundJob, 'id' | 'created'>
 

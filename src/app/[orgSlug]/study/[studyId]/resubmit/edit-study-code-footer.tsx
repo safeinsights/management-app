@@ -13,11 +13,10 @@ import type { NavAction } from '@/lib/study-screen'
 import { resubmitCodeModalCopy } from '@/app/[orgSlug]/study/[studyId]/proposal/copy'
 import { useProposalSubmitAttempt } from '@/app/[orgSlug]/study/[studyId]/proposal/use-proposal-submit-attempt'
 import { RESUBMISSION_NOTE_FIELD_ID, RESUBMIT_CODE_BUTTON_ID } from '@/schema/resubmission-note'
-import { useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
+import { useEditCodeResubmit, type ResubmittedCode } from '@/contexts/edit-code-resubmit'
 
 interface EditStudyCodeFooterProps {
-    mainFileName: string
-    fileNames: string[]
+    code: ResubmittedCode
     /** Why a resubmit would be refused, or null when it would go through. */
     blockedReason: string | null
     onSubmitAttempt: () => void
@@ -120,8 +119,7 @@ const LeaveNavButton: FC<LeaveNavButtonProps> = ({ action, withCaret = false, on
 }
 
 export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
-    mainFileName,
-    fileNames,
+    code,
     blockedReason,
     onSubmitAttempt,
     filesEdited,
@@ -152,7 +150,7 @@ export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
     }
 
     const handleConfirmResubmit = () => {
-        resubmit({ mainFileName, fileNames })
+        resubmit(code)
     }
 
     return (

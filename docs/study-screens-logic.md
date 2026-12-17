@@ -390,7 +390,7 @@ stays `APPROVED` through submission, so the answer comes from the job statuses, 
 Post-decision editing lives on `/resubmit`, gated by `canResearcherResubmitCode`, which requires a
 resubmission note. Both rules are enforced server-side as well as in the page:
 `requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and `requireChangeableCodeFiles`
-guards every delete, main-file and IDE-launch action (`server/study-code-gate.ts`). Its rule,
+guards every delete and main-file action, and IDE launch through `requireLaunchableIde` (`server/study-code-gate.ts`). Its rule,
 `canResearcherChangeCodeFiles`, is the union of the two plus a `DRAFT`, whose Explore example data
 tab launches the IDE before the proposal is submitted; a proposal under review, needing revision or
 declined cannot change files. Uploads have their own guard, `requireUploadableCodeFiles`
@@ -398,6 +398,20 @@ declined cannot change files. Uploads have their own guard, `requireUploadableCo
 The one exception: while a round reopened by Edit code is in draft (`isCodeResubmissionInDraft`:
 `nextCodeRoundInDraft` and `canResearcherResubmitCode`), `/code` redirects to `/resubmit`, where that
 round is resubmitted, instead of showing the decided round view-only (OTTER-1073).
+
+### Fusion studies: one job per Data Partner
+
+Each source of a fusion study has its own job and is decided on its own, so the state machine runs on
+one side at a time. The researcher's `/view`, `/view/code` and `/submitted` follow
+`researcherFacingSource` (`server/fusion/code.ts`): a source that asked for changes first; then, once
+the study's own code is approved, a source still reviewing; otherwise the study's own code. The
+researcher dashboard row applies the same rule (`isResearcherFacingJob`, `server/db/latest-job.ts`).
+
+`/resubmit` is open while any side may be resubmitted (`resubmittableCode`). It shows the files, the
+feedback and the one note for exactly those sides; the others keep their code and their approval.
+A source's files have guards of their own: `requireChangeableSourceFiles` and
+`requireUploadableSourceFiles`. The IDE holds every side's files, so `requireLaunchableIde` opens it
+while any side may change.
 
 `Back to my studies` always goes to the personal `/dashboard` (My studies), for both roles. The spec
 routes this exit to one fixed destination, never back to the entry point, so neither the page nor

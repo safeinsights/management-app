@@ -51,6 +51,9 @@ const SubmitCodeIntro: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) =
     </Text>
 )
 
+const fusionSourcesDescription = (destinationName: string) =>
+    `The files above run at ${destinationName}. Each additional Data Partner runs its own code, which is submitted for review together with them.`
+
 type SubmitCodeActionProps = {
     isVisible: boolean
     ide: StudyCodeIDE
@@ -189,7 +192,11 @@ export const StudyCode = ({
                     isEditable={isEditable}
                 />
 
-                <FusionSourceCodeSection fusion={fusion} destinationName={dataPartnerName} isEditable={isEditable} />
+                <FusionSourceCodeSection
+                    fusion={fusion}
+                    description={fusionSourcesDescription(dataPartnerName)}
+                    isEditable={isEditable}
+                />
 
                 <div ref={footerRef}>
                     <SubmitCodeFooter

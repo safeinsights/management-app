@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import {
     ActionIcon,
     Button,
@@ -120,10 +120,21 @@ const SourceTabs: FC<{ fusion: FusionSourceCode; isEditable: boolean }> = ({ fus
     )
 }
 
-type FusionSourceCodeSectionProps = { fusion: FusionSourceCode; destinationName: string; isEditable: boolean }
+type FusionSourceCodeSectionProps = {
+    fusion: FusionSourceCode
+    description: string
+    isEditable: boolean
+    /** Why a submit was blocked, on a page where no files card above can say so. */
+    error?: ReactNode
+}
 
 /** A fusion study runs code at every Data Partner; this holds the code for all but the first. */
-export const FusionSourceCodeSection: FC<FusionSourceCodeSectionProps> = ({ fusion, destinationName, isEditable }) => {
+export const FusionSourceCodeSection: FC<FusionSourceCodeSectionProps> = ({
+    fusion,
+    description,
+    isEditable,
+    error,
+}) => {
     if (!fusion.isFusion) return null
 
     return (
@@ -134,11 +145,11 @@ export const FusionSourceCodeSection: FC<FusionSourceCodeSectionProps> = ({ fusi
                         Code for additional Data Partners
                     </Title>
                     <Text size="sm" c={semanticColor('text.primary')}>
-                        The files above run at {destinationName}. Each additional Data Partner runs its own code, which
-                        is submitted for review together with them.
+                        {description}
                     </Text>
                 </Stack>
                 <SourceTabs fusion={fusion} isEditable={isEditable} />
+                {error}
             </Stack>
         </Paper>
     )

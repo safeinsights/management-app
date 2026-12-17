@@ -130,8 +130,7 @@ const renderFooter = (
             {opts.withNoteInput && <NoteInput />}
             {opts.extra}
             <EditStudyCodeFooter
-                mainFileName={opts.mainFileName ?? ''}
-                fileNames={opts.fileNames ?? []}
+                code={{ mainFileName: opts.mainFileName ?? '', fileNames: opts.fileNames ?? [] }}
                 blockedReason={opts.blockedReason ?? null}
                 onSubmitAttempt={opts.onSubmitAttempt ?? (() => {})}
                 filesEdited={opts.filesEdited ?? false}

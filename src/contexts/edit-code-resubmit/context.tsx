@@ -24,6 +24,12 @@ import { useCodeSubmissionPresence, type CodeSubmissionPresence } from '@/hooks/
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 
+/** The main file is absent when only sources of a fusion study are resubmitted. */
+export type ResubmittedCode = Pick<
+    Parameters<typeof resubmitStudyCodeAction>[0],
+    'mainFileName' | 'fileNames' | 'fusionSources'
+>
+
 interface EditCodeResubmitContextValue {
     studyId: string
     orgName: string
@@ -31,7 +37,7 @@ interface EditCodeResubmitContextValue {
     saveDraft: () => Promise<boolean>
     isSaving: boolean
     lastSavedAt: Date | null
-    resubmit: (args: { mainFileName: string; fileNames: string[] }) => void
+    resubmit: (code: ResubmittedCode) => void
     isSubmitting: boolean
     presence: CodeSubmissionPresence
 }
@@ -142,16 +148,16 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     }, [flushSave])
 
     const submitMutation = useMutation({
-        mutationFn: (args: { mainFileName: string; fileNames: string[] }) =>
+        mutationFn: (code: ResubmittedCode) =>
             resubmitStudyCodeAction({
+                ...code,
                 studyId,
-                mainFileName: args.mainFileName,
-                fileNames: args.fileNames,
                 resubmissionNote: pendingValueRef.current,
                 originTabId: tabId,
             }),
         // The round keeps its job id, so cached previews of its replaced files have to go.
-        invalidates: (_, data) => (data ? [queryKeys.job(data.studyJobId)] : []),
+        invalidates: (_, data) =>
+            data ? [...data.studyJobIds.map(queryKeys.job), queryKeys.fusionSourceFiles(studyId)] : [],
         onSuccess: () => {
             lastSavedValueRef.current = pendingValueRef.current
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
@@ -167,10 +173,10 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
-        (args: { mainFileName: string; fileNames: string[] }) => {
+        (code: ResubmittedCode) => {
             const validation = noteForm.validate()
             if (validation.hasErrors) return
-            submitOnce(args)
+            submitOnce(code)
         },
         [noteForm, submitOnce],
     )

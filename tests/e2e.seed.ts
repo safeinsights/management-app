@@ -288,13 +288,24 @@ async function insertSubmittedJob(
         withReview = true,
         reviewRound = 1,
         endingAt,
-    }: { withMainCode?: boolean; withReview?: boolean; reviewRound?: number; endingAt?: Date } = {},
+        source,
+    }: {
+        withMainCode?: boolean
+        withReview?: boolean
+        reviewRound?: number
+        endingAt?: Date
+        source?: SeededOrgRef
+    } = {},
 ) {
     const actors = { researcherId: await resolveUserId('researcher'), reviewerId: await resolveUserId('reviewer') }
     // Backdated so a status a later step appends at server-now sorts after the seeded ones.
     const last = endingAt?.getTime() ?? Date.now() - 1000
     const statusAt = (index: number) => new Date(last - (statuses.length - 1 - index) * 1000)
-    const job = await openStudyJob(db, studyId, { actor: 'qa', at: new Date(statusAt(0).getTime() - 1000) })
+    const job = await openStudyJob(db, studyId, {
+        actor: 'qa',
+        at: new Date(statusAt(0).getTime() - 1000),
+        sourceOrgId: source?.id,
+    })
 
     if (withMainCode) {
         // Where the app reads a code file from (src/server/storage.ts), with the object behind it, so
@@ -305,7 +316,10 @@ async function insertSubmittedJob(
             .select('org.slug')
             .where('study.id', '=', studyId)
             .executeTakeFirstOrThrow()
-        const codePath = pathForStudyJobCodeFile({ orgSlug: enclave.slug, studyId, studyJobId: job.id }, 'analysis.r')
+        const codePath = pathForStudyJobCodeFile(
+            { orgSlug: source?.slug ?? enclave.slug, studyId, studyJobId: job.id },
+            'analysis.r',
+        )
         await uploadObject(codePath, fs.readFileSync(CODE_FIXTURE), 'text/plain')
         await db
             .insertInto('studyJobFile')
@@ -723,6 +737,12 @@ export async function seedApprovedFusionStudy(
         sourceOrgIds: [source.id],
     })
     return { studyId: study.id }
+}
+
+// The destination has approved its code; the source still has its own to review.
+export async function seedSubmittedFusionCode(studyId: string, { source }: SeededFusionOrgs) {
+    await insertSubmittedJob(studyId, ['CODE-SUBMITTED', 'CODE-APPROVED'])
+    await insertSubmittedJob(studyId, ['CODE-SUBMITTED'], { source })
 }
 
 export async function submittedMainFilesByOrg(studyId: string) {

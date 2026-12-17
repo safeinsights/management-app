@@ -66,7 +66,7 @@ const Harness = ({ studyId, isFusion }: { studyId: string; isFusion: boolean }) 
     const fusion = useFusionSourceCode({ studyId, isFusion })
     return (
         <>
-            <FusionSourceCodeSection fusion={fusion} destinationName="Destination" isEditable />
+            <FusionSourceCodeSection fusion={fusion} description="Code for every other Data Partner" isEditable />
             <p data-testid="reason">{fusion.disabledReason}</p>
         </>
     )
