@@ -196,8 +196,8 @@ describe('applyMicrovmFileSync', () => {
             expect(s3.commandCalls(PutObjectCommand)).toHaveLength(0)
         })
 
-        it('accepts a new file when the batch deletes another, and does not count CLAUDE.md', async () => {
-            storeFiles({ ...tenFiles, 'CLAUDE.md': 10 })
+        it('accepts a new file when the batch deletes another, and does not count the files the app writes', async () => {
+            storeFiles({ ...tenFiles, 'CLAUDE.md': 10, '.claude-context-hash': 64 })
 
             const result = await applyMicrovmFileSync({ ...sync, files: [newFile] }, syncToken)
 

@@ -5,6 +5,7 @@ import {
     LambdaMicrovmsClient,
     ResourceNotFoundException,
     RunMicrovmCommand,
+    TerminateMicrovmCommand,
     type MicrovmState,
 } from '@aws-sdk/client-lambda-microvms'
 import {
@@ -64,6 +65,13 @@ const managedConnector = (name: string) =>
 
 let microvmsClient: LambdaMicrovmsClient | undefined
 const microvms = () => (microvmsClient ??= new LambdaMicrovmsClient())
+
+/** Best effort: the caller is already failing, and the VM's maximum duration ends it in the end. */
+export async function terminateUnrecorded(logCtx: string, microvmId: string): Promise<void> {
+    await microvms()
+        .send(new TerminateMicrovmCommand({ microvmIdentifier: microvmId }))
+        .catch((e) => logger.error(`${logCtx} could not terminate ${microvmId}, which has no record`, e))
+}
 
 async function requireConfig(): Promise<MicrovmConfig> {
     const config = await getMicrovmConfig()
@@ -257,13 +265,19 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
         }),
     )
     const record: MicrovmRecord = { microvmId: run.microvmId!, syncTokenHash: sha256(syncToken) }
-    await getS3Client().send(
-        new PutObjectCommand({
-            Bucket: config.workspacesBucket,
-            Key: recordKey(studyId),
-            Body: JSON.stringify(record),
-        }),
-    )
+    try {
+        await getS3Client().send(
+            new PutObjectCommand({
+                Bucket: config.workspacesBucket,
+                Key: recordKey(studyId),
+                Body: JSON.stringify(record),
+            }),
+        )
+    } catch (e) {
+        // Off the record, nothing would find this VM again, and the retry starts another one.
+        await terminateUnrecorded(logCtx, record.microvmId)
+        throw e
+    }
     logger.info(`${logCtx} started ${record.microvmId}`)
     return record.microvmId
 }

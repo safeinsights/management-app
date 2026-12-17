@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
 import {
+    DeleteObjectCommand,
     GetObjectCommand,
     NoSuchKey,
     PutObjectCommand,
@@ -29,11 +30,15 @@ const config = {
 }
 // The study's IDE VM, as its workspace record names it; null while there is none or it is claimed.
 let ideMicrovmId: string | null = 'ide-1'
+const unrecordedTerminated: string[] = []
 // Plain functions: the suite resets vi.fn() implementations between tests.
 vi.mock('./config', () => ({ getMicrovmConfig: async () => config }))
 vi.mock('./workspaces', () => ({
     studyEnvironment: async () => ({ DATA_PATH: 's3://bucket/sample' }),
     currentIdeMicrovmId: async () => ideMicrovmId,
+    terminateUnrecorded: async (_logCtx: string, microvmId: string) => {
+        unrecordedTerminated.push(microvmId)
+    },
 }))
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: async () => 'https://s3/launch-config' }))
 
@@ -61,6 +66,7 @@ const studyWithImage = async (image: { imageVersion: string | null; status?: 'IM
 
 beforeEach(() => {
     ideMicrovmId = 'ide-1'
+    unrecordedTerminated.length = 0
     s3.reset()
     microvms.reset()
     s3.on(GetObjectCommand).rejects(new NoSuchKey({ message: 'none', $metadata: {} }))
@@ -152,6 +158,19 @@ describe('ensureRunner', () => {
             imageVersion: '2.0',
             ideMicrovmId: 'ide-1',
         })
+    })
+
+    // Off the record, nothing would find the runner again, and the next request would start another.
+    it('ends the runner it started when it cannot record it', async () => {
+        const study = await studyWithImage({ imageVersion: '2.0' })
+        s3.on(PutObjectCommand, { Key: `studies/${study.id}/runner.json` }).callsFake(async (input) => {
+            if (String(input.Body).includes('runner-new')) throw new Error('S3 is down')
+            return { ETag: '"claim"' }
+        })
+        s3.on(DeleteObjectCommand).resolves({})
+
+        await expect(ensureRunner(study.id, db)).rejects.toThrow('S3 is down')
+        expect(unrecordedTerminated).toEqual(['runner-new'])
     })
 
     // Two requests that both find no runner must not start two: the second would split the study's

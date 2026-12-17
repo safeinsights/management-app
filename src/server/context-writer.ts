@@ -4,12 +4,12 @@ import { ContextName, getAgentContext } from '@/lib/agent-context'
 import { errorToString, isActionError } from '@/lib/errors'
 import { generateDataSourcesContextString } from '@/server/utils'
 import logger from '@/lib/logger'
-import { AGENT_CONTEXT_FILE_NAME as CONTEXT_FILE_NAME, studyFileStore } from '@/server/workspace-files'
+import {
+    AGENT_CONTEXT_FILE_NAME as CONTEXT_FILE_NAME,
+    AGENT_CONTEXT_HASH_FILE_NAME as SENTINEL_FILE_NAME,
+    studyFileStore,
+} from '@/server/workspace-files'
 import { currentDb } from '@/server/request-context'
-
-// Hash of the last generated content, so a user-edited CLAUDE.md is distinguishable.
-// A dotfile, so isStudyCodeFileName keeps it out of the file list and submissions.
-const SENTINEL_FILE_NAME = '.claude-context-hash'
 
 const sha256 = (content: string): string => createHash('sha256').update(content).digest('hex')
 

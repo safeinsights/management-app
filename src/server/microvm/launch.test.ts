@@ -10,7 +10,7 @@ import {
     S3Client,
     S3ServiceException,
 } from '@aws-sdk/client-s3'
-import { LambdaMicrovmsClient, RunMicrovmCommand } from '@aws-sdk/client-lambda-microvms'
+import { LambdaMicrovmsClient, RunMicrovmCommand, TerminateMicrovmCommand } from '@aws-sdk/client-lambda-microvms'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { ActionFailure } from '@/lib/errors'
 import { ensureMicrovm, NO_CODE_ENV_MESSAGE } from './workspaces'
@@ -206,6 +206,20 @@ describe('when two requests race to launch the IDE', () => {
 
         expect(await ensureMicrovm(studyId)).toEqual({ microvmId: null })
         expect(microvms.commandCalls(RunMicrovmCommand)).toHaveLength(0)
+    })
+
+    // Off the record, nothing would find the VM again, and the retry would start another.
+    it('ends the VM it started when it cannot record it', async () => {
+        s3.on(PutObjectCommand, { Key: `studies/${studyId}/microvm.json` }).callsFake(async (input) => {
+            if (String(input.Body).includes('microvm-new')) throw new Error('S3 is down')
+            return { ETag: '"claim"' }
+        })
+        s3.on(DeleteObjectCommand).resolves({})
+        microvms.on(TerminateMicrovmCommand).resolves({})
+
+        await expect(ensureMicrovm(studyId)).rejects.toThrow('S3 is down')
+        const [terminated] = microvms.commandCalls(TerminateMicrovmCommand)
+        expect(terminated.args[0].input).toEqual({ microvmIdentifier: 'microvm-new' })
     })
 
     it('releases its claim when the launch fails, so the next request can retry', async () => {

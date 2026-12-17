@@ -5,7 +5,8 @@ import { fetchCodeEnvForStudyId, fetchCodeEnvForStudyIdOrNull } from '@/server/d
 import { latestStudyJobCreatedAt } from '@/server/db/mutations'
 import { fetchFileContents } from '@/server/storage'
 import { writeAgentContext } from '@/server/context-writer'
-import { currentDb } from '@/server/request-context'
+import { currentDb, withTransaction } from '@/server/request-context'
+import { lockStudyRow } from '@/server/study-code-gate'
 import { isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
 
 /**
@@ -34,39 +35,45 @@ export const copyStarterCodeIntoWorkspace = async (studyId: string, executor: DB
     const baselineCreatedAt = await latestStudyJobCreatedAt(executor, studyId)
     const pastDate = baselineCreatedAt ? new Date(baselineCreatedAt.getTime() - 1000) : new Date(Date.now() - 60_000)
 
-    // Only copy when empty, so repeated launches do not clobber user edits. Returning null on the
-    // skip path is what stops a caller resetting the researcher's main-file choice.
-    if ((await store.list(studyId)).some((file) => isStudyCodeFileName(file.name))) {
-        logger.info(`${logCtx} workspace already has files, skipping starter-code copy`)
-        return null
-    }
+    // The study row lock that upload and IDE sync take, so neither can write between the check and
+    // the copy and then lose its file to the template.
+    return withTransaction(executor, async (trx) => {
+        await lockStudyRow(trx, studyId)
 
-    logger.info(
-        `${logCtx} initializing from codeEnv=${codeEnv.identifier} (id=${codeEnv.id}), ` +
-            `${starterFiles.length} starter file(s): [${starterFiles.join(', ')}]`,
-    )
-
-    for (const fileName of starterFiles) {
-        const filePath = pathForStarterCode({ orgSlug: codeEnv.slug, codeEnvId: codeEnv.id, fileName })
-        let fileData
-        try {
-            fileData = await fetchFileContents(filePath)
-        } catch (error) {
-            logger.error(`${logCtx} failed fetching starter file from s3://${filePath}:`, error)
-            throw error
+        // Only copy when empty, so repeated launches do not clobber user edits. Returning null on the
+        // skip path is what stops a caller resetting the researcher's main-file choice.
+        if ((await store.list(studyId)).some((file) => isStudyCodeFileName(file.name))) {
+            logger.info(`${logCtx} workspace already has files, skipping starter-code copy`)
+            return null
         }
 
-        try {
-            await store.write(studyId, fileName, Buffer.from(await fileData.arrayBuffer()), pastDate)
-        } catch (error) {
-            logger.error(`${logCtx} failed writing starter file ${fileName}:`, error)
-            throw error
-        }
-        logger.info(`${logCtx} wrote ${fileName}`)
-    }
+        logger.info(
+            `${logCtx} initializing from codeEnv=${codeEnv.identifier} (id=${codeEnv.id}), ` +
+                `${starterFiles.length} starter file(s): [${starterFiles.join(', ')}]`,
+        )
 
-    // OTTER-1106: every file keeps its uploaded name; the first one is the template.
-    return starterFiles[0]
+        for (const fileName of starterFiles) {
+            const filePath = pathForStarterCode({ orgSlug: codeEnv.slug, codeEnvId: codeEnv.id, fileName })
+            let fileData
+            try {
+                fileData = await fetchFileContents(filePath)
+            } catch (error) {
+                logger.error(`${logCtx} failed fetching starter file from s3://${filePath}:`, error)
+                throw error
+            }
+
+            try {
+                await store.write(studyId, fileName, Buffer.from(await fileData.arrayBuffer()), pastDate)
+            } catch (error) {
+                logger.error(`${logCtx} failed writing starter file ${fileName}:`, error)
+                throw error
+            }
+            logger.info(`${logCtx} wrote ${fileName}`)
+        }
+
+        // OTTER-1106: every file keeps its uploaded name; the first one is the template.
+        return starterFiles[0]
+    })
 }
 
 export const initializeWorkspaceCodeFiles = async (studyId: string): Promise<void> => {

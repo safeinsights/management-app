@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { mockClient } from 'aws-sdk-client-mock'
-import { HeadObjectCommand, ListObjectsV2Command, NotFound, S3Client } from '@aws-sdk/client-s3'
+import { HeadObjectCommand, ListObjectsV2Command, NotFound, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { isStudyCodeFileName, studyFileStore, studyFilesPrefix } from './workspace-files'
 
 const s3 = mockClient(S3Client)
@@ -40,6 +40,19 @@ it('leaves out a file deleted between the listing and its HEAD', async () => {
     const files = await (await studyFileStore()).list('study-1')
 
     expect(files.map((file) => file.name)).toEqual(['a.R'])
+})
+
+// The submit gate compares file times with millisecond job timestamps.
+it('keeps the milliseconds of a file time', async () => {
+    const mtime = new Date('2026-12-17T12:00:00.800Z')
+    s3.on(PutObjectCommand).resolves({})
+
+    await (await studyFileStore()).write('study-1', 'main.R', 'x', mtime)
+
+    const stored = s3.commandCalls(PutObjectCommand)[0].args[0].input.Metadata!.mtime
+    s3.on(ListObjectsV2Command).resolves({ Contents: [{ Key: `${studyFilesPrefix('study-1')}main.R`, Size: 1 }] })
+    s3.on(HeadObjectCommand).resolves({ Metadata: { mtime: stored } })
+    expect((await (await studyFileStore()).list('study-1'))[0].mtime).toEqual(mtime)
 })
 
 it('still fails the listing on any other HEAD error', async () => {

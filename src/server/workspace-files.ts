@@ -15,6 +15,9 @@ import { getMicrovmConfig } from '@/server/microvm/config'
 
 // Written for the IDE's AI assistant by context-writer.ts; never part of the study's code.
 export const AGENT_CONTEXT_FILE_NAME = 'CLAUDE.md'
+// The hash of the CLAUDE.md the app last wrote, so a researcher's edit to it can be told apart.
+export const AGENT_CONTEXT_HASH_FILE_NAME = '.claude-context-hash'
+const APP_WRITTEN_FILE_NAMES = new Set([AGENT_CONTEXT_FILE_NAME, AGENT_CONTEXT_HASH_FILE_NAME])
 
 export const isStudyCodeFileName = (name: string) => !name.startsWith('.') && name !== AGENT_CONTEXT_FILE_NAME
 
@@ -90,7 +93,8 @@ const s3Store = (bucket: string): StudyFileStore => ({
                 Bucket: bucket,
                 Key: studyFilesPrefix(studyId) + name,
                 Body: data,
-                Metadata: { [MTIME_METADATA]: String(Math.floor(mtime.getTime() / 1000)) },
+                // Fractional seconds: the submit gate compares against millisecond job timestamps.
+                Metadata: { [MTIME_METADATA]: String(mtime.getTime() / 1000) },
             }),
         )
     },
@@ -134,12 +138,12 @@ export function exceedsStudyTotal(current: SizedFile[], writes: SizedFile[], del
     return after > limit && after > before
 }
 
-/** Like exceedsStudyTotal, for the number of files. CLAUDE.md is the app's, so it does not count. */
+/** Like exceedsStudyTotal, for the number of files. The files the app writes do not count. */
 export function exceedsStudyFileCount(current: SizedFile[], writes: SizedFile[], deleted: string[], limit: number) {
-    const names = new Set(current.map((file) => file.name))
-    names.delete(AGENT_CONTEXT_FILE_NAME)
+    const counted = (name: string) => !APP_WRITTEN_FILE_NAMES.has(name)
+    const names = new Set(current.map((file) => file.name).filter(counted))
     const before = names.size
-    for (const file of writes) if (file.name !== AGENT_CONTEXT_FILE_NAME) names.add(file.name)
+    for (const file of writes) if (counted(file.name)) names.add(file.name)
     for (const name of deleted) names.delete(name)
     return names.size > limit && names.size > before
 }

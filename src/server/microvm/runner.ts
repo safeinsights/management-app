@@ -26,7 +26,7 @@ import { env } from '@/server/config'
 import { fetchCodeEnvForStudyId } from '@/server/db/queries'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
 import { requireRunnerImage } from './images'
-import { currentIdeMicrovmId, studyEnvironment } from './workspaces'
+import { currentIdeMicrovmId, studyEnvironment, terminateUnrecorded } from './workspaces'
 
 // The runner is the study's code environment image with the run agent; see iac's microvm/runner.
 // The IDE's terminal is a session on it, and the two keep the study folder equal.
@@ -155,13 +155,19 @@ async function startRunner(
         }),
     )
     const record: RunnerRecord = { microvmId: run.microvmId!, imageVersion: image.imageVersion, ideMicrovmId }
-    await getS3Client().send(
-        new PutObjectCommand({
-            Bucket: config.workspacesBucket,
-            Key: recordKey(studyId),
-            Body: JSON.stringify(record),
-        }),
-    )
+    try {
+        await getS3Client().send(
+            new PutObjectCommand({
+                Bucket: config.workspacesBucket,
+                Key: recordKey(studyId),
+                Body: JSON.stringify(record),
+            }),
+        )
+    } catch (e) {
+        // Off the record, nothing would find this runner again, and the retry starts another one.
+        await terminateUnrecorded(`[microvm-runner study=${studyId}]`, record.microvmId)
+        throw e
+    }
     logger.info(`[microvm-runner study=${studyId}] started ${record.microvmId} on image version ${record.imageVersion}`)
     return record
 }
