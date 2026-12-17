@@ -5,13 +5,13 @@ import { triggerBuildImageForJob } from '@/server/aws'
 import { latestJobForStudy } from '@/server/db/queries'
 import { approveJobCode } from './job-code-approval'
 
-vi.mock('@/server/config', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/config')>()),
+vi.mock(import('@/server/config'), async (importOriginal) => ({
+    ...(await importOriginal()),
     SIMULATE_CODE_BUILD: false,
 }))
 
-vi.mock('@/server/aws', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/aws')>()),
+vi.mock(import('@/server/aws'), async (importOriginal) => ({
+    ...(await importOriginal()),
     triggerBuildImageForJob: vi.fn(async () => {}),
 }))
 
