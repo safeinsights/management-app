@@ -1,4 +1,3 @@
-import { CompiledQuery } from 'kysely'
 import {
     db,
     describe,
@@ -10,14 +9,7 @@ import {
 } from '../../tests/unit.helpers'
 // Relative: this folder's own tsconfig has no @/ alias.
 import { editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
-
-// The editor service talks to Postgres through a bare pg-style query; run it on the test database.
-const pgQuery = {
-    async query<T>(text: string, values?: unknown[]) {
-        const result = await db.executeQuery<T>(CompiledQuery.raw(text, values))
-        return { rows: result.rows, rowCount: Number(result.numAffectedRows ?? 0) }
-    },
-}
+import { pgQuery } from './test-helpers.ts'
 
 const openedAt = async (studyId: string, userId: string) =>
     (

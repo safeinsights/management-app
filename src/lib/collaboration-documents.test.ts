@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
     parseStudyEvent,
     studyEventsDocName,
+    codeResubmissionNoteDocNameForVersion,
     codeReviewFeedbackDocName,
     outputsReviewFeedbackDocName,
     parseDocumentName,
@@ -71,6 +72,22 @@ describe('collaboration document naming', () => {
         expect(parseDocumentName(`proposal-${STUDY_ID}-resubmission-note-v`)).toBeNull()
         expect(parseDocumentName(`proposal-${STUDY_ID}-resubmission-note-v-1`)).toBeNull()
         expect(parseDocumentName(`proposal-not-a-uuid-resubmission-note-v2`)).toBeNull()
+    })
+
+    it('round-trips versioned code resubmission-note docs', () => {
+        for (const version of [1, 2, 42]) {
+            const name = codeResubmissionNoteDocNameForVersion(STUDY_ID, version)
+            expect(name).toBe(`code-resubmission-note-${STUDY_ID}-v${version}`)
+            expect(parseDocumentName(name)).toEqual({ kind: 'code-resubmission-note', studyId: STUDY_ID, version })
+        }
+    })
+
+    it('rejects malformed code resubmission-note names', () => {
+        expect(parseDocumentName(`code-resubmission-note-${STUDY_ID}`)).toBeNull()
+        expect(parseDocumentName(`code-resubmission-note-${STUDY_ID}-v0`)).toBeNull()
+        expect(parseDocumentName(`code-resubmission-note-${STUDY_ID}-v01`)).toBeNull()
+        expect(parseDocumentName(`code-resubmission-note-${STUDY_ID}-v`)).toBeNull()
+        expect(parseDocumentName(`code-resubmission-note-not-a-uuid-v1`)).toBeNull()
     })
 
     it('round-trips code-review-feedback docs', () => {

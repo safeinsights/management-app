@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { TextInput } from '@mantine/core'
 import { notifications } from '@mantine/notifications'
 import { memoryRouter } from 'next-router-mock'
+import type { HocuspocusProvider } from '@hocuspocus/provider'
 import {
     db,
     describe,
@@ -9,6 +10,7 @@ import {
     insertTestStudyJobData,
     it,
     mockSessionWithTestData,
+    noteProviderStub,
     renderWithProviders,
     screen,
     syncProposalFieldsDoc,
@@ -20,18 +22,31 @@ import {
 import { EditResubmitProvider, useEditResubmit, type EditResubmitDraftData } from '@/contexts/edit-resubmit'
 import { SUBMIT_FAILURE_TITLE, SUBMIT_FAILURE_UNSAVED_MESSAGE } from '@/contexts/proposal/hooks/submission-toasts'
 import { lexicalJson } from '@/lib/lexical'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
+import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { REQUIRED_NOTE_ERROR } from '@/schema/resubmission-note'
 import { EditResubmitFooter } from './footer'
 
 const ORG_NAME = 'Rice University'
+const STUDY_ID = '11111111-1111-4111-8111-111111111111'
 
 function NoteSection() {
     const { noteForm } = useEditResubmit()
-    return <ResubmissionNoteSection noteForm={noteForm} orgName={ORG_NAME} />
+    // Only the note runs single-user, for an editable surface; the page stays collaborative.
+    return (
+        <YjsWebsocketProvider singleUserEditing>
+            <CollaborativeResubmissionNoteSection
+                studyId={STUDY_ID}
+                docName={`proposal-${STUDY_ID}-resubmission-note-v2`}
+                noteForm={noteForm}
+                orgName={ORG_NAME}
+                initialNote=""
+                websocketProvider={null}
+                autosaveStatus={{ isSaving: false, lastSavedAt: null }}
+            />
+        </YjsWebsocketProvider>
+    )
 }
-
-const STUDY_ID = '11111111-1111-4111-8111-111111111111'
 
 const wordsString = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(' ')
 
@@ -47,6 +62,15 @@ const VALID_PROPOSAL_DRAFT: EditResubmitDraftData = {
 
 const VALID_NOTE = wordsString(60)
 
+const SYNCED_NOTE_PROVIDER = noteProviderStub({ isSynced: true })
+
+// NoteSection runs single-user and so never reports a provider of its own.
+const NoteProviderProbe = ({ provider }: { provider: HocuspocusProvider }) => {
+    const { publishNoteProvider } = useEditResubmit()
+    useEffect(() => publishNoteProvider(provider), [publishNoteProvider, provider])
+    return null
+}
+
 // Primes the note form in an effect: updating form state during render triggers React's
 // cross-component setState warning.
 const NoteProbe = ({ note }: { note: string }) => {
@@ -61,11 +85,13 @@ const renderFooter = ({
     draft = VALID_PROPOSAL_DRAFT,
     note = VALID_NOTE,
     studyId = STUDY_ID,
-}: { draft?: EditResubmitDraftData; note?: string; studyId?: string } = {}) => {
+    noteProvider = SYNCED_NOTE_PROVIDER,
+}: { draft?: EditResubmitDraftData; note?: string; studyId?: string; noteProvider?: HocuspocusProvider } = {}) => {
     const view = renderWithProviders(
         <EditResubmitProvider studyId={studyId} draftData={draft}>
             <NoteProbe note={note} />
             <NoteSection />
+            <NoteProviderProbe provider={noteProvider} />
             <EditResubmitFooter researcherName="Researcher" researcherId="researcher-1" orgName={ORG_NAME} />
         </EditResubmitProvider>,
     )
@@ -80,6 +106,12 @@ describe('EditResubmitFooter — Resubmit proposal button (OTTER-762)', () => {
     it('is enabled on first paint even when the resubmission note is empty', () => {
         renderFooter({ note: '' })
         expect(resubmitButton()).toBeEnabled()
+    })
+
+    // The fields have synced; only the note has not.
+    it('is disabled until the resubmission note has synced', () => {
+        renderFooter({ noteProvider: noteProviderStub({ isSynced: false }) })
+        expect(resubmitButton()).toBeDisabled()
     })
 
     it('stays enabled when a required proposal field is empty', () => {
@@ -171,6 +203,21 @@ describe('EditResubmitFooter — confirmation modal (OTTER-762)', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
         await user.click(resubmitButton())
         expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    })
+
+    it('closes the modal without submitting when the note loses its connection while it is open', async () => {
+        const user = userEvent.setup()
+        ;(notifications.show as Mock).mockClear()
+        const noteProvider = noteProviderStub({ isSynced: true })
+        renderFooter({ noteProvider })
+
+        await user.click(resubmitButton())
+        const dialog = await screen.findByRole('dialog')
+        Object.assign(noteProvider, { isSynced: false })
+        await user.click(within(dialog).getByRole('button', { name: 'Resubmit proposal' }))
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+        expect(notifications.show).not.toHaveBeenCalled()
     })
 
     // STUDY_ID has no row, so this submission fails — the only path that hands the form back

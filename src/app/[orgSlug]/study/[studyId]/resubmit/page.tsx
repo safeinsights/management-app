@@ -5,7 +5,7 @@ import { notFound, redirect } from 'next/navigation'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { EDIT_CODE_STEP } from '@/components/study/proposal-step-header'
 import { canResearcherResubmitCode, codeResubmissionNav, projectStudyState } from '@/lib/study-screen'
-import { fetchCodeEnvForStudyIdOrNull } from '@/server/db/queries'
+import { fetchCodeEnvForStudyIdOrNull, upcomingCodeResubmissionNoteVersion } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { getCodeReviewFeedbackAction } from '@/server/actions/review-feedback.actions'
 import { getStudyAction } from '@/server/actions/study.actions'
@@ -40,6 +40,7 @@ export default async function ResubmitStudyCodePage(props: { params: Promise<{ s
     const feedbackEntries = feedbackResult
 
     const studyHasCodeEnv = (await fetchCodeEnvForStudyIdOrNull(studyId, currentDb())) != null
+    const noteVersion = await upcomingCodeResubmissionNoteVersion(studyId)
 
     return (
         <Box bg={semanticColor('surface.page')}>
@@ -54,6 +55,7 @@ export default async function ResubmitStudyCodePage(props: { params: Promise<{ s
                         orgName={study.orgName}
                         feedbackEntries={feedbackEntries}
                         studyHasCodeEnv={studyHasCodeEnv}
+                        noteVersion={noteVersion}
                         previousStep={nav.back}
                         viewOutputs={nav.secondary}
                     />

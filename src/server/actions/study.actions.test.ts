@@ -606,6 +606,20 @@ describe('dashboard rows (OTTER-617)', () => {
             expect(reviewerRows.find((row) => row.id === studyId)!.ownEditsAt).toEqual(feedbackDocAt)
         })
 
+        // OTTER-1147: the collaborative code note no longer writes lab_edited_at while researchers type.
+        it('counts a saved code resubmission note as a researcher edit', async () => {
+            const { lab, studyId, submittedAt } = await submittedStudy()
+            const noteDocAt = secondsAfter(submittedAt, 20)
+            await db
+                .updateTable('study')
+                .set({ labEditedAt: secondsAfter(submittedAt, 10) })
+                .where('id', '=', studyId)
+                .execute()
+            await yjsDoc(studyId, `code-resubmission-note-${studyId}-v1`, noteDocAt)
+
+            expect((await labRow(lab.slug, studyId)).ownEditsAt).toEqual(noteDocAt)
+        })
+
         it('does not move backwards when a resubmit deletes the draft documents', async () => {
             const { lab, studyId, creator } = await submittedStudy()
             await setTestStudyStatus(studyId, 'CHANGE-REQUESTED')

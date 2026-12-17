@@ -14,6 +14,8 @@ import {
     testEmail,
 } from '@/tests/unit.helpers'
 import { db } from '@/database'
+import type { Insertable } from 'kysely'
+import type { StudyReviewComment } from '@/database/types'
 import { faker } from '@faker-js/faker'
 import {
     outputsDecisionVersion,
@@ -33,6 +35,7 @@ import {
     getIdeOwnerForStudy,
     jobRound,
     siUser,
+    upcomingCodeResubmissionNoteVersion,
 } from '.'
 import { pemToArrayBuffer, fingerprintKeyData } from 'si-encryption/util'
 import { ResultsWriter } from 'si-encryption/job-results/writer'
@@ -469,21 +472,30 @@ describe('getDataSourcesForOrg', () => {
     })
 })
 
+const givenReviewComment = async (
+    study: { id: string; researcherId: string },
+    studyJobId: string,
+    comment: Pick<Insertable<StudyReviewComment>, 'reviewKind' | 'entryType' | 'decision' | 'round'>,
+) =>
+    await db
+        .insertInto('studyReviewComment')
+        .values({
+            studyId: study.id,
+            studyJobId,
+            authorId: study.researcherId,
+            body: { root: { type: 'root', children: [] } },
+            ...comment,
+        })
+        .execute()
+
 describe('outputsDecisionVersion', () => {
-    const givenOutputsDecision = async (studyId: string, studyJobId: string, authorId: string, round: number) =>
-        await db
-            .insertInto('studyReviewComment')
-            .values({
-                studyId,
-                studyJobId,
-                authorId,
-                reviewKind: 'RESULTS',
-                entryType: 'DECISION',
-                decision: 'NEEDS-CLARIFICATION',
-                body: { root: { type: 'root', children: [] } },
-                round,
-            })
-            .execute()
+    const givenOutputsDecision = (study: { id: string; researcherId: string }, studyJobId: string) =>
+        givenReviewComment(study, studyJobId, {
+            reviewKind: 'RESULTS',
+            entryType: 'DECISION',
+            decision: 'NEEDS-CLARIFICATION',
+            round: 1,
+        })
 
     // The reported bug: the code round had climbed to 2, so the first outputs decision read v2.0.
     it('is v1 for a first outputs decision however far the code rounds have climbed', async () => {
@@ -496,7 +508,7 @@ describe('outputsDecisionVersion', () => {
 
     it('climbs to v2 once one outputs decision exists', async () => {
         const { study, job } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
-        await givenOutputsDecision(study.id, job.id, study.researcherId, 1)
+        await givenOutputsDecision(study, job.id)
 
         expect(await outputsDecisionVersion(study.id, db)).toBe(2)
     })
@@ -512,24 +524,44 @@ describe('outputsDecisionVersion', () => {
 
     it('ignores code-review decisions and other studies', async () => {
         const { study, job, org } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
-        await db
-            .insertInto('studyReviewComment')
-            .values({
-                studyId: study.id,
-                studyJobId: job.id,
-                authorId: study.researcherId,
-                reviewKind: 'CODE',
-                entryType: 'DECISION',
-                decision: 'APPROVE',
-                body: { root: { type: 'root', children: [] } },
-                round: 1,
-            })
-            .execute()
+        await givenReviewComment(study, job.id, {
+            reviewKind: 'CODE',
+            entryType: 'DECISION',
+            decision: 'APPROVE',
+            round: 1,
+        })
 
         const other = await insertTestStudyJobData({ org, jobStatus: 'CODE-SUBMITTED' })
-        await givenOutputsDecision(other.study.id, other.job.id, other.study.researcherId, 1)
+        await givenOutputsDecision(other.study, other.job.id)
 
         expect(await outputsDecisionVersion(study.id, db)).toBe(1)
+    })
+})
+
+describe('upcomingCodeResubmissionNoteVersion', () => {
+    it('is v1 for a study with no code resubmission notes', async () => {
+        const { study } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(1)
+    })
+
+    it('counts each code resubmission note once', async () => {
+        const { study, job } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        await givenReviewComment(study, job.id, { reviewKind: 'CODE', entryType: 'RESUBMISSION-NOTE', round: 2 })
+        await givenReviewComment(study, job.id, { reviewKind: 'CODE', entryType: 'RESUBMISSION-NOTE', round: 3 })
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(3)
+    })
+
+    it('ignores other entry types, other review kinds and other studies', async () => {
+        const { study, job, org } = await insertTestStudyJobData({ jobStatus: 'CODE-SUBMITTED' })
+        await givenReviewComment(study, job.id, { reviewKind: 'CODE', entryType: 'NOTE', round: 1 })
+        await givenReviewComment(study, job.id, { reviewKind: 'RESULTS', entryType: 'RESUBMISSION-NOTE', round: 1 })
+        const other = await insertTestStudyJobData({ org, jobStatus: 'CODE-SUBMITTED' })
+        await givenReviewComment(other.study, other.job.id, {
+            reviewKind: 'CODE',
+            entryType: 'RESUBMISSION-NOTE',
+            round: 2,
+        })
+        expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(1)
     })
 })
 

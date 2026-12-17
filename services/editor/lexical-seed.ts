@@ -9,11 +9,13 @@
 // `LexicalCollaborationPlugin` but headless (no DOM) and synchronous from the
 // server's perspective.
 
+import { createHash } from 'node:crypto'
+
 import { createHeadlessEditor } from '@lexical/headless'
 import { LinkNode } from '@lexical/link'
 import { ListItemNode, ListNode } from '@lexical/list'
 import { createBinding, syncLexicalUpdateToYjs, type Provider } from '@lexical/yjs'
-import { HISTORY_MERGE_TAG, type Klass, type LexicalNode } from 'lexical'
+import { HISTORY_MERGE_TAG, type Klass, type LexicalEditor, type LexicalNode } from 'lexical'
 import * as Y from 'yjs'
 
 import type { ProposalTextSlug } from './auth.ts'
@@ -31,6 +33,12 @@ export const SLUG_TO_STUDY_COLUMN: Record<ProposalTextSlug, string> = {
     impact: 'impact',
     'additional-notes': 'additional_notes',
 }
+
+// Note kind → its draft column, which seeds the shared note the first time it opens.
+export const NOTE_DRAFT_COLUMN = {
+    'proposal-resubmission-note': 'proposal_resubmission_note_draft',
+    'code-resubmission-note': 'code_resubmission_note_draft',
+} as const
 
 // The note draft column holds plain text (pre-OTTER-658 rows) or Lexical JSON;
 // normalize either into seedable Lexical JSON. Mirrors src/lib/lexical.ts's
@@ -76,6 +84,12 @@ function createStubProvider(): Provider {
     }
 }
 
+// A seed is not stored until the first edit, so a restarted service seeds again and a reconnecting page
+// merges both. Yjs keeps one copy if an equal id means equal operations (OTTER-1123), so the id changes
+// with everything that changes the operations: the content and the Lexical version.
+export const seedClientId = (content: string, lexicalVersion: string) =>
+    createHash('sha256').update(lexicalVersion).update(content).digest().readUInt32BE(0)
+
 // Seeds the supplied Y.Doc from a stored Lexical JSON string. No-op (returns
 // false) when the JSON is empty/falsy. Returns true on a successful seed.
 //
@@ -120,10 +134,15 @@ export function seedYDocFromLexical(yDoc: Y.Doc, lexicalJson: string | null | un
         },
     )
 
+    const ownClientId = yDoc.clientID
+    // lexical exports the LexicalEditor class as a type only, so the instance is the way to its version.
+    const { version } = editor.constructor as typeof LexicalEditor
+    yDoc.clientID = seedClientId(trimmed, String(version))
     try {
         const parsed = editor.parseEditorState(trimmed)
         editor.setEditorState(parsed, { tag: HISTORY_MERGE_TAG })
     } finally {
+        yDoc.clientID = ownClientId
         removeListener()
     }
 

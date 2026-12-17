@@ -1,11 +1,13 @@
 // Unmocked against the test DB: the sibling context.test.tsx mocks the action, so it never
 // exercises the real eligibility gate the OTTER-558 bug slipped through.
+import { useEffect } from 'react'
 import { describe, expect, it } from 'vitest'
 import {
     db,
     fireEvent,
     insertTestStudyJobData,
     mockSessionWithTestData,
+    noteProviderStub,
     renderWithProviders,
     screen,
     waitFor,
@@ -29,8 +31,14 @@ function Harness({ onSaveResult }: { onSaveResult: (result: boolean) => void }) 
     )
 }
 
+// Collaborative mode refuses a resubmit before the note syncs.
+const SYNCED_NOTE_PROVIDER = noteProviderStub({ isSynced: true })
+
 function ResubmitHarness() {
-    const { resubmit } = useEditCodeResubmit()
+    const { resubmit, publishNoteProvider } = useEditCodeResubmit()
+    useEffect(() => {
+        publishNoteProvider(SYNCED_NOTE_PROVIDER)
+    }, [publishNoteProvider])
     return (
         <button type="button" onClick={() => resubmit({ mainFileName: 'main.R', fileNames: ['main.R'] })}>
             Resubmit
