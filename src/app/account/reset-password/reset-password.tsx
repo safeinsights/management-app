@@ -1,18 +1,18 @@
 'use client'
 
 import { SubmitConfirmationModal } from '@/components/modals/submit-confirmation-modal'
-import { useSignIn } from '@clerk/nextjs/legacy'
-import type { SignInResource } from '@clerk/nextjs/types'
+import { useAuth } from '@clerk/nextjs'
 import { Loader } from '@mantine/core'
 import { useRouter } from 'next/navigation'
 import { FC, useState } from 'react'
 import { PendingReset } from './pending-reset'
 import { ResetForm } from './reset-form'
+import type { ResetAttempt } from './use-pending-reset'
 import { Routes } from '@/lib/routes'
 
 export function ResetPassword() {
-    const { isLoaded } = useSignIn()
-    const [pendingReset, setPendingReset] = useState<SignInResource | null>(null)
+    const { isLoaded } = useAuth()
+    const [pendingReset, setPendingReset] = useState<ResetAttempt | null>(null)
     const [showVerification, setShowVerification] = useState(false)
     const router = useRouter()
 
@@ -20,8 +20,8 @@ export function ResetPassword() {
         return <Loader />
     }
 
-    const onComplete = (info: SignInResource) => {
-        setPendingReset(info)
+    const onComplete = (attempt: ResetAttempt) => {
+        setPendingReset(attempt)
         setShowVerification(true)
     }
 
@@ -40,7 +40,7 @@ export function ResetPassword() {
     }
 
     if (pendingReset) {
-        return <PendingReset pendingReset={pendingReset} onResetUpdate={setPendingReset} />
+        return <PendingReset attempt={pendingReset} />
     }
 
     return <ResetForm onCompleteAction={onComplete} />

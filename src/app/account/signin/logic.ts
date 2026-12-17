@@ -1,18 +1,8 @@
-import { type SignInResource } from '@clerk/nextjs/types'
+// True while the shared signals sign-in waits for its second factor.
+export type MFAState = boolean
 
-export type MFAState = false | { usingSMS: boolean; signIn: SignInResource }
-
-export const isUsingPhoneMFA = (signIn: SignInResource) => {
-    return Boolean(
-        signIn.supportedSecondFactors?.find((sf) => sf.strategy == 'phone_code') &&
-        !signIn.supportedSecondFactors?.find((sf) => sf.strategy == 'totp'),
-    )
-}
-
-export const signInToMFAState = async (attempt: SignInResource): Promise<MFAState> => {
-    const usingSMS = isUsingPhoneMFA(attempt)
-    if (usingSMS) {
-        await attempt.prepareSecondFactor({ strategy: 'phone_code' })
-    }
-    return { signIn: attempt, usingSMS }
+// Signals methods return their error instead of throwing; rethrowing keeps the existing catch paths.
+export const throwOnClerkError = async (call: Promise<{ error: unknown }>) => {
+    const { error } = await call
+    if (error) throw error
 }
