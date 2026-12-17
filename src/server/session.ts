@@ -93,8 +93,10 @@ const CLERK_AUTH_STATUS_HEADER = 'x-clerk-auth-status'
 export async function clientUserInfoForRequest(): Promise<UserInfo | null> {
     const requestHeaders = await headers()
     if (!requestHeaders.get(CLERK_AUTH_STATUS_HEADER)) {
+        // Info, not warn: a signed-in browser's request for a missing /api route or asset lands here,
+        // and the layout cannot see the path to tell that apart from a page the proxy missed.
         if (/(?:^|;\s*)__session=/.test(requestHeaders.get('cookie') ?? '')) {
-            logger.warn('Clerk session cookie present without the middleware auth status header')
+            logger.info('Clerk session cookie present without the middleware auth status header')
         }
         return null
     }

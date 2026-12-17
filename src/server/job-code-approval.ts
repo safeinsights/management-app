@@ -1,9 +1,43 @@
 import { type DBExecutor } from '@/database'
-import { fetchCodeEnvForStudyId, getStudyJobFileOfType, type LatestJobForStudy } from '@/server/db/queries'
+import {
+    fetchCodeEnvForStudyId,
+    fetchCodeEnvForStudyIdOrNull,
+    getStudyJobFileOfType,
+    type LatestJobForStudy,
+} from '@/server/db/queries'
 import { triggerBuildImageForJob } from '@/server/aws'
 import { SIMULATE_CODE_BUILD } from '@/server/config'
+import { ActionFailure } from '@/lib/errors'
 import { bareExtension } from '@/lib/paths'
 import { transitionJob } from '@/server/job-transitions'
+import type { CommandLines } from '@/database/types'
+
+// errorToString shows it as "Main file <message>". bareExtension('Makefile') is "makefile", so a
+// name with no dot needs its own message, or the researcher reads about a ".makefile" file type.
+const notRunnable = (mainFileName: string, remedy: string) => ({
+    'main file': mainFileName.includes('.')
+        ? `cannot run: the code environment has no command line for ".${bareExtension(mainFileName)}" files. ${remedy}`
+        : `cannot run: it has no file extension. ${remedy}`,
+})
+
+// The workspace offers every file as the main file, a README.md too, and a submission the code env
+// cannot run used to fail only when the reviewer approved it (MANAGEMENT-APP-FPS).
+export async function requireRunnableMainFile(db: DBExecutor, studyId: string, mainFileName: string) {
+    // A study with no code env cannot run at all; approval reports that, not the submission.
+    const codeEnv = await fetchCodeEnvForStudyIdOrNull(studyId, db)
+    if (!codeEnv) return
+    const ext = bareExtension(mainFileName)
+    if (!codeEnv.commandLines[ext]) throw new ActionFailure(notRunnable(mainFileName, 'Choose another main file'))
+}
+
+function commandLineForMainFile(commandLines: CommandLines, mainFileName: string) {
+    const ext = bareExtension(mainFileName)
+    const cmdLine = commandLines[ext]
+    if (!cmdLine) {
+        throw new ActionFailure(notRunnable(mainFileName, 'Request changes so the researcher can choose another'))
+    }
+    return cmdLine
+}
 
 export async function approveJobCode({
     db,
@@ -30,11 +64,7 @@ export async function approveJobCode({
         const image = await fetchCodeEnvForStudyId(studyId, db)
 
         const mainCode = await getStudyJobFileOfType(job.id, 'MAIN-CODE')
-        const ext = bareExtension(mainCode.name)
-        const cmdLine = image.commandLines[ext]
-        if (!cmdLine) {
-            throw new Error(`No command line configured for extension ".${ext}" in code environment`)
-        }
+        const cmdLine = commandLineForMainFile(image.commandLines, mainCode.name)
 
         await triggerBuildImageForJob({
             studyJobId: job.id,

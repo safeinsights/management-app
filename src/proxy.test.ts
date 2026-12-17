@@ -305,6 +305,24 @@ describe('proxy session marshaling failures', () => {
         expect(location).toContain(`${BOUNCE_PARAM}=${BOUNCE_VALUE}`)
     })
 
+    // Expired sessions and scanners probing paths like /openapi.yaml were the project's top Sentry noise.
+    it.each(['/openapi.yaml', '/openstax/study/01a253a0-eefb-7450-a1b5-77579f488c12/review'])(
+        'does not report a signed-out request for %s to Sentry',
+        async (path) => {
+            const { default: logger } = await import('@/lib/logger')
+            const warnSpy = vi.spyOn(logger, 'warn')
+            const errorSpy = vi.spyOn(logger, 'error')
+            const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
+
+            const { proxy } = await import('./proxy')
+            const res = await (proxy as unknown as ProxyHandler)(auth, new NextRequest(`https://app.test${path}`))
+
+            expect(res.headers.get('location')).toContain('/account/signin')
+            expect(warnSpy).not.toHaveBeenCalled()
+            expect(errorSpy).not.toHaveBeenCalled()
+        },
+    )
+
     // The signup form links invitees here before they have an account.
     it.each(['/terms-of-service', '/privacy-notice'])('lets a signed-out visitor read %s', async (path) => {
         const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })

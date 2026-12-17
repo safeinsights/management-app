@@ -132,11 +132,15 @@ describe('clientUserInfoForRequest', () => {
         expect(auth).not.toHaveBeenCalled()
     })
 
-    it('warns when a session cookie exists without the middleware header', async () => {
+    // A signed-in browser asking for a missing /api route or asset renders the 404 page through the
+    // root layout, and the proxy skips those paths (MANAGEMENT-APP-1JWQ).
+    it('does not report a session cookie without the middleware header to Sentry', async () => {
         ;(await headers()).set('cookie', '__session=opaque')
         const warning = vi.spyOn(logger, 'warn')
+        const info = vi.spyOn(logger, 'info')
         expect(await clientUserInfoForRequest()).toBeNull()
-        expect(warning).toHaveBeenCalledWith('Clerk session cookie present without the middleware auth status header')
+        expect(warning).not.toHaveBeenCalled()
+        expect(info).toHaveBeenCalledWith('Clerk session cookie present without the middleware auth status header')
     })
 
     // The root layout renders every page, sign-in included, so a throw here would leave the user on
