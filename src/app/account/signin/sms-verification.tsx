@@ -1,5 +1,5 @@
 import { semanticColor } from '@/theme/tokens'
-import { InputError } from '@/components/errors'
+import { InputError, reportError } from '@/components/errors'
 import OtpInput from '@/components/otp-input'
 import { SignInResource } from '@clerk/nextjs/types'
 import { Anchor, Box, Button, Group, Text, Title } from '@mantine/core'
@@ -26,8 +26,8 @@ export const SmsVerification = ({ signIn, phoneNumber, form, isVerifyingCode }: 
                 setCanResendCode(false)
                 setTimeout(() => setCanResendCode(true), 30000)
             }
-        } catch {
-            reportError('Error resending code')
+        } catch (error) {
+            reportError(error, 'Error resending code')
         }
     }
 

@@ -15,6 +15,7 @@ vi.mock(import('./config'), async (importOriginal) => {
 
 import { syncUserToDatabase, syncUserToDatabaseWithConflictResolution } from './user-sync'
 import { withTransaction } from '@/server/request-context'
+import logger from '@/lib/logger'
 
 describe('syncUserToDatabase', () => {
     it('should create new user when clerkId does not exist', async () => {
@@ -102,11 +103,14 @@ describe('syncUserToDatabase', () => {
             lastName: 'User',
             email: originalEmail,
         }
+        const warn = vi.spyOn(logger, 'warn')
 
         const result = await db.transaction().execute(async (trx) => {
             return syncUserToDatabase(attrs, trx)
         })
 
+        // MANAGEMENT-APP-1JX6: the designed non-production path is not a Sentry warning.
+        expect(warn).not.toHaveBeenCalled()
         expect(result.id).toBe(existingUser.id)
         expect(result.emailConflictResolved).toBeDefined()
         expect(result.emailConflictResolved?.previousUserId).toBe(existingUser.id)

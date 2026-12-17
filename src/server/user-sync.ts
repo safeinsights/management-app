@@ -82,7 +82,9 @@ export async function syncUserToDatabase(attrs: UserSyncAttrs, executor: DBExecu
             )
         }
 
-        logger.warn(
+        // Outside production this is the designed path: seeded users (test-clerk-*) are claimed by
+        // the real Clerk accounts that sign in with their emails (MANAGEMENT-APP-1JX6).
+        logger.info(
             `Email conflict during user sync: email ${attrs.email} belongs to user ${existingByEmail.id} ` +
                 `(clerkId: ${existingByEmail.clerkId}), but new clerkId ${attrs.clerkId} is claiming it. ` +
                 `Reassigning old account to new clerkId.`,

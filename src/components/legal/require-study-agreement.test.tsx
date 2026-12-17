@@ -133,23 +133,25 @@ describe('useStudyAgreementStatus error reporting', () => {
     const renderStatus = (studyId: string) =>
         renderHook(() => useStudyAgreementStatus(studyId), { wrapper: createTestQueryWrapper() })
 
-    it('does not report a member of an unrelated lab who is refused', async () => {
+    // MANAGEMENT-APP-1JWR: the refusal used to log a Sentry warning on every study page view.
+    it('reads notAParty for a member of an unrelated lab, without a warning or a report', async () => {
         const { study } = await arrangeStudyForCurrentUser()
         await mockSessionWithTestData({ orgSlug: faker.string.alpha(10), orgType: 'lab' })
 
         const { result } = renderStatus(study.id)
 
-        await waitFor(() => expect(result.current.isUnreadable).toBe(true))
-        expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('cannot acknowledge LegalDocument'))
+        await waitFor(() => expect(result.current.status).toEqual({ state: 'notAParty' }))
+        expect(result.current.isUnreadable).toBe(false)
+        expect(logger.warn).not.toHaveBeenCalled()
         expect(captureException).not.toHaveBeenCalled()
     })
 
-    it('does not report a study id that does not exist', async () => {
+    it('reads notAParty for a study id that does not exist, without a report', async () => {
         await mockSessionWithTestData({ orgType: 'lab' })
 
         const { result } = renderStatus(faker.string.uuid())
 
-        await waitFor(() => expect(result.current.isUnreadable).toBe(true))
+        await waitFor(() => expect(result.current.status).toEqual({ state: 'notAParty' }))
         expect(captureException).not.toHaveBeenCalled()
     })
 

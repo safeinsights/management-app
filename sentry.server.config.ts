@@ -3,7 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from '@sentry/nextjs'
-import { sentryScrubOptions } from '@/lib/sentry'
+import { sentryMessageOptions, sentryScrubOptions } from '@/lib/sentry'
 import { sentryDeployOptionsFromEnv } from '@/lib/sentry-deploy'
 
 Sentry.init({
@@ -13,6 +13,7 @@ Sentry.init({
     // logs, and server log export stays off until InfoSec approves it (OTTER-707).
 
     ...sentryScrubOptions,
+    ...sentryMessageOptions,
 
     // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
     tracesSampleRate: 1,

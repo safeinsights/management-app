@@ -4,13 +4,14 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from '@sentry/nextjs'
-import { sentryScrubOptions } from '@/lib/sentry'
+import { sentryMessageOptions, sentryScrubOptions } from '@/lib/sentry'
 import { sentryDeployOptionsFromEnv } from '@/lib/sentry-deploy'
 
 Sentry.init({
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
 
     ...sentryScrubOptions,
+    ...sentryMessageOptions,
 
     // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
     tracesSampleRate: 1,
