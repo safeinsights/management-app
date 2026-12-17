@@ -12,6 +12,7 @@ import noSelectAllWithoutArgs from './tests/no-select-all.mjs'
 import noBareRouteStrings from './tests/no-bare-route-strings.mjs'
 import noInvalidButtonVariant from './tests/no-invalid-button-variant.mjs'
 import noRawStyleValues from './tests/no-raw-style-values.mjs'
+import noInlineDeployedTimeouts from './tests/no-inline-deployed-timeouts.mjs'
 import noJobStatusWrites from './tests/no-job-status-writes.mjs'
 import noQueryKeyLiterals from './tests/no-query-key-literals.mjs'
 import noDirectInvalidation from './tests/no-direct-invalidation.mjs'
@@ -204,6 +205,37 @@ const eslintConfig = [
         files: ['src/server/db/queries/**'],
         rules: { 'import/no-restricted-paths': ['error', { zones: [serverBoundaryZone, awsIndexZone] }] },
     },
+    // The deployed tier runs against a real environment: no database seeds, no fake-auth helpers,
+    // and every wait is a named constant (tests/deployed/config.ts).
+    {
+        files: ['tests/deployed/**/*.ts', 'playwright.deployed.config.ts'],
+        rules: {
+            'custom/noInlineDeployedTimeouts': 'error',
+            'import/no-restricted-paths': [
+                'error',
+                {
+                    zones: [
+                        serverBoundaryZone,
+                        awsIndexZone,
+                        queriesIndexZone,
+                        flowsZone,
+                        {
+                            target: './tests/deployed',
+                            from: [
+                                './src/server',
+                                './src/database',
+                                './src/database.ts',
+                                './tests/e2e.seed.ts',
+                                './tests/e2e.helpers.ts',
+                            ],
+                            message:
+                                'tests/deployed runs against a real environment: no seeds and no fake-auth helpers.',
+                        },
+                    ],
+                },
+            ],
+        },
+    },
     // Custom rules and project-specific configuration
     {
         plugins: {
@@ -213,6 +245,7 @@ const eslintConfig = [
                     noBareRouteStrings,
                     noInvalidButtonVariant,
                     noRawStyleValues,
+                    noInlineDeployedTimeouts,
                     noJobStatusWrites,
                     noQueryKeyLiterals,
                     noDirectInvalidation,
