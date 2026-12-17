@@ -29,14 +29,14 @@ import { CODE_SUBMIT_FAILURE_TITLE, CODE_SUBMIT_SUCCESS_TITLE } from '@/contexts
 
 // Real by default. A save that rejects after the provider unmounts is a transport failure no real
 // action produces, so that test fails the call itself.
-vi.mock('@/server/actions/study-code.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/study-code.actions')>()
+vi.mock(import('@/server/actions/study-code.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, saveCodeResubmissionNoteDraftAction: vi.fn(actual.saveCodeResubmissionNoteDraftAction) }
 })
 
 // A resubmit emails the reviewers once it commits. Spread the real module: mailer reads SI_EMAIL from it.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 

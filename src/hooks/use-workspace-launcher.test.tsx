@@ -21,8 +21,8 @@ import { useWorkspaceLauncher } from './use-workspace-launcher'
 import type { WorkspaceLaunchStatus } from '@/server/coder/types'
 
 // Real by default. A stale deployment fails the call itself, which no real action produces.
-vi.mock('@/server/actions/workspaces.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/workspaces.actions')>()
+vi.mock(import('@/server/actions/workspaces.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         ensureWorkspaceAction: vi.fn(actual.ensureWorkspaceAction),
@@ -31,8 +31,8 @@ vi.mock('@/server/actions/workspaces.actions', async (importOriginal) => {
 })
 
 // Spied rather than stubbed, so the launcher still gets a real event id for the modal's Ref.
-vi.mock('@sentry/nextjs', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@sentry/nextjs')>()
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         captureException: vi.fn(actual.captureException),

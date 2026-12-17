@@ -7,8 +7,8 @@ import {
 } from '@/server/actions/legal-document.actions'
 import { OrgParticipationAgreement } from './org-participation-agreement'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         // Implementations, not mockResolvedValue: mockReset restores these but wipes a value set

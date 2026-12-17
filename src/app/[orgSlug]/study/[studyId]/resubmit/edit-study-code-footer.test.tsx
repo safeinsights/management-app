@@ -57,8 +57,8 @@ const DraftControls = ({ edited, original }: { edited: string; original: string 
 }
 
 // A resubmit emails the reviewers once it commits. Spread the real module: mailer reads SI_EMAIL from it.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 

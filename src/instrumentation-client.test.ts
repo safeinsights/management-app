@@ -2,8 +2,8 @@ import { describe, expect, it, type Mock } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
 import { init } from '@sentry/nextjs'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     init: vi.fn(),
     // Browser-only, so missing from the server build of the SDK that vitest resolves.
     captureRouterTransitionStart: vi.fn(),

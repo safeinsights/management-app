@@ -22,8 +22,8 @@ import {
 import { RequireStudyAgreement, useStudyAgreementStatus } from './require-study-agreement'
 import { StudyAgreementPreparingNotice } from './study-agreement-preparing-notice'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     captureException: vi.fn(),
     // Called by Action when it has a session, and on a failure (OTTER-842).
     setUser: vi.fn(),

@@ -21,8 +21,8 @@ import type { OrgType } from '@/database/types'
 import { Routes } from '@/lib/routes'
 import { UserStudyAgreements } from './user-study-agreements'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         // Implementations, not mockResolvedValue: mockReset wipes the latter.

@@ -58,8 +58,8 @@ import { dashboardRawStateFromRow } from '@/lib/study-screen/dashboard-raw-state
 import { NOTHING_UNREAD } from '@/lib/nav/side-nav'
 
 // Spread the real module: mailer reads SI_EMAIL from it, and a bare `deliver` mock makes that throw.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 

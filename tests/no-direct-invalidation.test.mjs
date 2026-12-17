@@ -22,10 +22,15 @@ ruleTester.run('noDirectInvalidation', noDirectInvalidation, {
         'queryClient.refetchQueries({ queryKey })',
         'queryClient.setQueryData(key, value)',
         'invalidateQueries()',
+        'invalidateAfterReadsLater()',
+        "import { invalidateQueries } from '@/common'",
     ],
     invalid: [
         { code: 'queryClient.invalidateQueries({ queryKey: queryKeys.orgs() })', errors },
         { code: 'await useQueryClient().invalidateQueries()', errors },
         { code: 'client?.invalidateQueries({ queryKey })', errors },
+        { code: 'invalidateAfterReads(queryClient, queryKeys.orgs())', errors },
+        { code: 'common.invalidateAfterReads(client, key)', errors },
+        { code: "import { invalidateAfterReads as refreshKeys } from '@/common'", errors },
     ],
 })

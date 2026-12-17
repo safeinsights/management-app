@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import PG from 'pg'
 import type { JwtPayload } from 'jsonwebtoken'
 import { headers } from 'next/headers'
+import type * as Navigation from 'next/navigation'
 import logger from '@/lib/logger'
 import {
     db,
@@ -159,7 +160,7 @@ describe('clientUserInfoForRequest', () => {
     })
 
     it('lets a Next.js control-flow error through', async () => {
-        const { redirect } = await vi.importActual<typeof import('next/navigation')>('next/navigation')
+        const { redirect } = await vi.importActual<typeof Navigation>('next/navigation')
         const { auth } = mockClerkSession({ clerkUserId: 'c1', userId: 'u1', orgSlug: 'any-org' })!
         auth.mockImplementation(() => redirect(Routes.accountSignin))
         ;(await headers()).set('x-clerk-auth-status', 'signed-in')

@@ -18,8 +18,8 @@ import { deleteFolderContents } from '@/server/aws'
 import { UNEXPECTED_ERROR_MESSAGE } from '@/lib/errors'
 
 const configState = { PROD_ENV: false }
-vi.mock('@/server/config', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/config')>()
+vi.mock(import('@/server/config'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         get PROD_ENV() {
@@ -28,8 +28,8 @@ vi.mock('@/server/config', async (importOriginal) => {
     }
 })
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, deleteFolderContents: vi.fn(async () => {}) }
 })
 
