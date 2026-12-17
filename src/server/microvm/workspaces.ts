@@ -170,10 +170,14 @@ async function codeEnvEnvironment(studyId: string): Promise<Record<string, strin
     return Object.fromEntries((codeEnv.settings?.environment ?? []).map(({ name, value }) => [name, value]))
 }
 
-/** Every variable a study's code gets: the code environment's own, and the sample-data credentials. */
+/**
+ * Every variable a study's code gets in the IDE and on its runner: the code environment's own, the
+ * sample-data credentials, and SI_IDE. The research packages (marsU, dataorg) read SI_IDE=true to
+ * expect no Trusted Output App, as they read CODER=true in Coder.
+ */
 export async function studyEnvironment(config: MicrovmConfig, studyId: string): Promise<Record<string, string>> {
     const [own, sampleData] = await Promise.all([codeEnvEnvironment(studyId), sampleDataEnvironment(config)])
-    return { ...own, ...sampleData }
+    return { ...own, ...sampleData, SI_IDE: 'true' }
 }
 
 export type StudyPayloadFile = { path: string; mtime: number; size: number; url: string }

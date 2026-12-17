@@ -141,7 +141,20 @@ it('keeps the environment and the files out of the run hook payload, in the laun
 
     const payload = microvms.commandCalls(RunMicrovmCommand)[0].args[0].input.runHookPayload!
     expect(JSON.parse(payload)).toEqual({ c: 'https://s3/config' })
-    expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2' })
+    expect(launchConfig().env).toEqual({ DB_PASSWORD: 'hunter2', SI_IDE: 'true' })
+})
+
+// The research packages (marsU, dataorg) expect no Trusted Output App in the IDE when this is set; in
+// Coder it was CODER=true. A code environment's own variables must not turn it off.
+it('marks the environment as the IDE, over a code environment variable of the same name', async () => {
+    testCodeEnv.settings.environment.push({ name: 'SI_IDE', value: 'false' })
+    try {
+        await ensureMicrovm(studyId)
+    } finally {
+        testCodeEnv.settings.environment.pop()
+    }
+
+    expect(launchConfig().env.SI_IDE).toBe('true')
 })
 
 // Each study has its own browser origin, so a new IDE tab has no saved layout: the IDE opens this file.
