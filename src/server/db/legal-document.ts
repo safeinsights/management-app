@@ -134,6 +134,15 @@ export const studyAgreementState = (db: DBExecutor, { studyId, userId }: { study
                             inner.or([
                                 inner('orgUser.orgId', '=', eb.ref('study.orgId')),
                                 inner('orgUser.orgId', '=', eb.ref('study.submittedByOrgId')),
+                                // Every Data Partner of a fusion study is a party to its agreement.
+                                inner(
+                                    'orgUser.orgId',
+                                    'in',
+                                    eb
+                                        .selectFrom('fusionStudyOrg')
+                                        .select('fusionStudyOrg.orgId')
+                                        .whereRef('fusionStudyOrg.studyId', '=', 'study.id'),
+                                ),
                             ]),
                         ),
                 )

@@ -6,7 +6,13 @@ import { useDisclosure } from '@mantine/hooks'
 import { UseFormReturnType } from '@mantine/form'
 import { focusFirstInvalid } from '@/lib/focus-first-invalid'
 import { isTitleOverLimit, STUDY_TITLE_OVER_LIMIT_ERROR, type StudyProposalFormValues } from '@/schema/study-request'
-import { FIELD_ID_TO_FORM_PATH, LANGUAGE_FIELD_ID, ORG_SELECT_ID, TITLE_INPUT_ID } from './fields/field-ids'
+import {
+    FIELD_ID_TO_FORM_PATH,
+    FUSION_SOURCES_ID,
+    LANGUAGE_FIELD_ID,
+    ORG_SELECT_ID,
+    TITLE_INPUT_ID,
+} from './fields/field-ids'
 
 export interface SetupFormLocks {
     isTitleLocked: boolean
@@ -65,6 +71,8 @@ export function useSetupForm({
         const ids: string[] = []
         if (!isTitleLocked) ids.push(TITLE_INPUT_ID)
         if (!isOrgLocked) ids.push(ORG_SELECT_ID)
+        // Rendered only while the fusion box is checked, and locked together with the Data Partner.
+        if (!isOrgLocked && form.getValues().isFusion) ids.push(FUSION_SOURCES_ID)
         if (!isLanguageLocked && form.getValues().orgSlug) ids.push(LANGUAGE_FIELD_ID)
         return ids
     }, [form, isTitleLocked, isOrgLocked, isLanguageLocked])

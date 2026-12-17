@@ -59,7 +59,15 @@ export const reviewFeedbackDocNameForVersion = (studyId: string, version: number
 export const proposalResubmissionNoteDocNameForVersion = (studyId: string, version: number) =>
     `${PROPOSAL_PREFIX}${studyId}-resubmission-note-v${version}`
 
-const VERSION_SUFFIX_RE = /^-v([1-9]\d*)$/
+// Each Data Partner of a fusion study drafts its own feedback, so one cannot read or overwrite another's.
+export const fusionReviewFeedbackDocName = (studyId: string, version: number, orgId: string) =>
+    `${reviewFeedbackDocNameForVersion(studyId, version)}${REVIEW_FEEDBACK_ORG_INFIX}${orgId}`
+
+export const REVIEW_FEEDBACK_ORG_INFIX = '-org-'
+
+// The organization part is present only on a fusion study's document.
+export const REVIEW_FEEDBACK_SUFFIX_RE =
+    /^-v([1-9]\d*)(?:-org-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i
 
 export const RESUBMISSION_NOTE_SUFFIX_RE = /^resubmission-note-v([1-9]\d*)$/
 
@@ -80,7 +88,7 @@ export type ParsedDocumentName =
     | { kind: 'proposal-fields'; studyId: string }
     | { kind: 'proposal-text'; studyId: string; fieldKey: ProposalTextFieldKey }
     | { kind: 'proposal-resubmission-note'; studyId: string; version: number }
-    | { kind: 'review-feedback'; studyId: string; version: number }
+    | { kind: 'review-feedback'; studyId: string; version: number; orgId?: string }
     | { kind: 'code-review-feedback'; jobId: string }
     | { kind: 'outputs-review-feedback'; jobId: string }
     | { kind: 'study-events'; studyId: string }
@@ -110,9 +118,9 @@ export const parseDocumentName = (name: string): ParsedDocumentName | null => {
         const studyId = remainder.slice(0, 36)
         if (!UUID_RE.test(studyId)) return null
         const suffix = remainder.slice(36)
-        const m = VERSION_SUFFIX_RE.exec(suffix)
+        const m = REVIEW_FEEDBACK_SUFFIX_RE.exec(suffix)
         if (!m) return null
-        return { kind: 'review-feedback', studyId, version: Number(m[1]) }
+        return { kind: 'review-feedback', studyId, version: Number(m[1]), ...(m[2] ? { orgId: m[2] } : {}) }
     }
 
     if (!name.startsWith(PROPOSAL_PREFIX)) return null

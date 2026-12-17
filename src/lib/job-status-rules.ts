@@ -61,12 +61,13 @@ export const CODE_ROUND_CLOSING_JOB_STATUSES = [
     'FILES-REJECTED',
 ] as const satisfies readonly JobStatus[]
 
-export const JOB_ACTORS = ['researcher', 'reviewer', 'enclave', 'service', 'system', 'qa'] as const
+// 'fusion' is this app writing to one side's job because of what happened on another side of a fusion study.
+export const JOB_ACTORS = ['researcher', 'reviewer', 'enclave', 'service', 'system', 'fusion', 'qa'] as const
 
 export type JobActor = (typeof JOB_ACTORS)[number]
 
 // The senders that re-deliver a status they already reported, so a repeat from them is not an error.
-const REPEATING_ACTORS: readonly JobActor[] = ['enclave', 'service', 'system']
+const REPEATING_ACTORS: readonly JobActor[] = ['enclave', 'service', 'system', 'fusion']
 
 // Deployed separately from this app, so a table row that is wrong for them must not strand a job (OTTER-973).
 const MACHINE_ACTORS: readonly JobActor[] = ['enclave', 'service']
@@ -128,19 +129,24 @@ export const JOB_TRANSITIONS: readonly TransitionRow[] = [
     { to: ['JOB-READY'], from: ['JOB-PACKAGING'], effect: 'move', actors: ['service'] },
     { to: ['JOB-PROVISIONING'], from: ['JOB-READY'], effect: 'move', actors: ['enclave'] },
     { to: ['JOB-RUNNING'], from: ['JOB-READY', 'JOB-PROVISIONING'], effect: 'move', actors: ['enclave'] },
-    { to: ['JOB-ERRORED'], from: ['CODE-APPROVED', ...STAGES], effect: 'move', actors: ['service', 'enclave'] },
+    {
+        to: ['JOB-ERRORED'],
+        from: ['CODE-APPROVED', ...STAGES],
+        effect: 'move',
+        actors: ['service', 'enclave', 'fusion'],
+    },
     ...stageRows(),
     {
         to: ['RUN-COMPLETE'],
         from: ['JOB-READY', 'JOB-PROVISIONING', 'JOB-RUNNING', 'JOB-ERRORED'],
         effect: 'move',
-        actors: ['enclave'],
+        actors: ['enclave', 'fusion'],
     },
     {
         to: ['FILES-APPROVED', 'FILES-REJECTED'],
         from: ['RUN-COMPLETE', 'JOB-ERRORED'],
         effect: 'move',
-        actors: ['reviewer'],
+        actors: ['reviewer', 'fusion'],
     },
     { to: ['RESULTS-VIEWED'], from: ['FILES-APPROVED', 'FILES-REJECTED'], effect: 'log', actors: ['researcher'] },
 ]

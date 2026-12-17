@@ -8,6 +8,7 @@ import type { MinimalJobInfo } from '@/lib/types'
 import { s3BucketName, storeS3File, withS3Prefix } from '@/server/aws'
 import { encryptAndStoreLog } from '@/server/encrypt-and-store-log'
 import { JobTransitionRefusedError, transitionJob } from '@/server/job-transitions'
+import { jobOrgId } from '@/server/db/latest-job'
 import { currentDb, withTransaction } from '@/server/request-context'
 import { RulesetStoreNotConfigured, semgrepRulesetConfig } from '@/server/semgrep-rulesets/config'
 import { invokeScan } from '@/server/semgrep-rulesets/runner'
@@ -34,14 +35,14 @@ async function findScanJob(jobId: string) {
     return await currentDb()
         .selectFrom('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
-        .innerJoin('org', 'org.id', 'study.orgId')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
         .where('studyJob.id', '=', jobId)
         .select([
             'studyJob.id as jobId',
             'studyJob.round',
             'study.researcherId',
             'study.id as studyId',
-            'study.orgId',
+            'org.id as orgId',
             'org.slug as orgSlug',
         ])
         .executeTakeFirstOrThrow(throwNotFound('job'))

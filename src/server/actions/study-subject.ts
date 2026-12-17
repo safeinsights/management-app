@@ -1,5 +1,6 @@
 import { throwNotFound } from '@/lib/errors'
 import { getInfoForStudyId, getInfoForStudyJobId, getStudyJobInfo } from '@/server/db/queries'
+import { participatingOrgIdsOf } from '@/server/db/fusion'
 import { currentDb } from '@/server/request-context'
 
 type JobIdParams = { jobId: string } | { studyJobId: string }
@@ -12,9 +13,15 @@ export const withStudyAccessSubject = async ({ params: { studyId } }: { params: 
     const study = await currentDb()
         .selectFrom('study')
         .select(['orgId', 'submittedByOrgId', 'status'])
+        .select((eb) => participatingOrgIdsOf(eb.ref('study.id')).as('participatingOrgIds'))
         .where('id', '=', studyId)
         .executeTakeFirstOrThrow(throwNotFound('study'))
-    return { orgId: study.orgId, submittedByOrgId: study.submittedByOrgId, status: study.status }
+    return {
+        orgId: study.orgId,
+        submittedByOrgId: study.submittedByOrgId,
+        status: study.status,
+        participatingOrgIds: study.participatingOrgIds,
+    }
 }
 
 // Ids only: every top-level key is a CASL condition input.

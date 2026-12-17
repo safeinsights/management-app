@@ -1,5 +1,6 @@
 import { notifications } from '@mantine/notifications'
 import {
+    db,
     describe,
     expect,
     faker,
@@ -14,6 +15,7 @@ import {
     waitFor,
     within,
 } from '@/tests/unit.helpers'
+import { isFusionEnabledOrg } from '@/server/db/fusion-flags'
 import { OrgsAdminTable } from './table'
 
 describe('OrgsAdminTable', () => {
@@ -53,6 +55,22 @@ describe('OrgsAdminTable', () => {
             )
         })
         expect(screen.getByText(org.name)).toBeInTheDocument()
+    })
+
+    it('turns fusion on for one organization from its row', async () => {
+        const org = await insertTestOrg({ slug: faker.string.alpha(10), name: `Org ${faker.string.alpha(8)}` })
+        await mockSessionWithTestData({ isSiAdmin: true })
+
+        renderWithProviders(<OrgsAdminTable />)
+        const fusionSwitch = await screen.findByRole('switch', { name: `Fusion enabled for ${org.name}` })
+        expect(fusionSwitch).not.toBeChecked()
+
+        await userEvent.click(fusionSwitch)
+
+        await waitFor(() =>
+            expect(screen.getByRole('switch', { name: `Fusion enabled for ${org.name}` })).toBeChecked(),
+        )
+        expect(await isFusionEnabledOrg(db, org.id)).toBe(true)
     })
 
     it('names the close button of the add and edit organization modals', async () => {

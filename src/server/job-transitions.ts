@@ -39,8 +39,9 @@ export async function transitionJob(
             if (result.observed) {
                 logger.warn(`job ${jobId}: ${actor} wrote ${result.from} -> ${to}, which the transition table refuses`)
             }
-            // Queued on commit, so a rollback sends nothing.
-            if (result.outcome === 'moved' && to === 'JOB-ERRORED' && actor !== 'qa') {
+            // Queued on commit, so a rollback sends nothing. A fusion write is the echo of a failure
+            // on another side, which the fusion run reports once for the whole study.
+            if (result.outcome === 'moved' && to === 'JOB-ERRORED' && actor !== 'qa' && actor !== 'fusion') {
                 await onJobErrored({ studyId: result.studyId })
             }
             // On the transaction, so open pages hear of the new row only once it commits. A repeat

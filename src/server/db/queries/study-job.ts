@@ -6,13 +6,13 @@ import { currentDb } from '@/server/request-context'
 import { FileType } from '@/database/types'
 import { JOB_FAILURE_REASONS } from '@/lib/job-error-details'
 import { OUTPUTS_REVIEWABLE_JOB_STATUSES } from '@/lib/outputs-review'
-import { latestJobQuery } from '@/server/db/latest-job'
+import { jobOrgId, latestJobQuery, type JobSide } from '@/server/db/latest-job'
 
 export async function getStudyJobInfo(studyJobId: string) {
     return await currentDb()
         .selectFrom('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
-        .innerJoin('org', 'study.orgId', 'org.id')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
         .select((eb) => [
             'studyJob.id as studyJobId',
             'studyJob.studyId',
@@ -45,7 +45,7 @@ export type LatestJobForStudy = ActionSuccessType<typeof latestJobForStudy>
 
 export { latestJobQuery }
 
-function latestJobForStudyQuery(studyId: string, options: { submitted?: boolean } = {}) {
+function latestJobForStudyQuery(studyId: string, options: JobSide & { submitted?: boolean } = {}) {
     return latestJobQuery(currentDb(), studyId, options)
         .selectAll('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
@@ -72,12 +72,15 @@ export const latestJobForStudy = async (studyId: string) => {
     return latestJobForStudyQuery(studyId).executeTakeFirstOrThrow(throwNotFound(`job for study ${studyId}`))
 }
 
-export async function latestJobForStudyOrNull(studyId: string): Promise<LatestJobForStudy | null> {
-    return (await latestJobForStudyQuery(studyId).executeTakeFirst()) ?? null
+export async function latestJobForStudyOrNull(studyId: string, side: JobSide = {}): Promise<LatestJobForStudy | null> {
+    return (await latestJobForStudyQuery(studyId, side).executeTakeFirst()) ?? null
 }
 
-export const latestSubmittedJobForStudy = async (studyId: string): Promise<LatestJobForStudy | null> => {
-    return (await latestJobForStudyQuery(studyId, { submitted: true }).executeTakeFirst()) ?? null
+export const latestSubmittedJobForStudy = async (
+    studyId: string,
+    side: JobSide = {},
+): Promise<LatestJobForStudy | null> => {
+    return (await latestJobForStudyQuery(studyId, { ...side, submitted: true }).executeTakeFirst()) ?? null
 }
 
 // The code round the job carries, stored by the status writer (OTTER-973).
@@ -138,6 +141,7 @@ export async function priorCodeRunsForStudy(studyId: string, latestJobId: string
             ).as('feedback'),
         ])
         .where('studyJob.studyId', '=', studyId)
+        .where('studyJob.sourceOrgId', 'is', null)
         .where('studyJob.id', '!=', latestJobId)
         .where('jobStatusChange.status', 'in', OUTPUTS_REVIEWABLE_JOB_STATUSES)
         .groupBy('studyJob.id')
@@ -172,7 +176,7 @@ const studyJobInfoQuery = (studyJobId: string) =>
     currentDb()
         .selectFrom('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
-        .innerJoin('org', 'org.id', 'study.orgId')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
         .select([
             'org.id as orgId',
             'org.slug as orgSlug',
@@ -240,7 +244,7 @@ export async function getOrgIdForJobId(jobId: string) {
         .selectFrom('studyJob')
         .innerJoin('study', 'study.id', 'studyJob.studyId')
         .where('studyJob.id', '=', jobId)
-        .select(['study.orgId'])
+        .select(jobOrgId.as('orgId'))
         .executeTakeFirst()
 
     return job?.orgId

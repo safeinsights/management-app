@@ -70,6 +70,14 @@ export function defineAbilityFor(session: UserSession) {
     permit('view', 'Study', { orgId: { $in: usersReviewerOrgIds }, status: { $in: SUBMITTED_STUDY_STATUSES } })
     permit('view', 'StudyJob', { orgId: { $in: usersReviewerOrgIds }, status: { $in: SUBMITTED_STUDY_STATUSES } })
 
+    // A fusion study is reviewed by every Data Partner in it, not only the one it is filed under.
+    // An ordinary study has no participants, so these two rules never match it.
+    permit('view', 'Study', {
+        participatingOrgIds: { $in: usersReviewerOrgIds },
+        status: { $in: SUBMITTED_STUDY_STATUSES },
+    })
+    permit('review', 'Study', { participatingOrgIds: { $in: usersReviewerOrgIds } })
+
     permit('view', 'Study', { submittedByOrgId: { $in: usersResearcherOrgIds } })
     permit('view', 'StudyJob', { submittedByOrgId: { $in: usersResearcherOrgIds } })
 

@@ -2,6 +2,7 @@ import { type Expression, sql } from 'kysely'
 import { type DBExecutor, jsonArrayFrom } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
+import { isResearcherFacingJob, researcherFacingRank } from '@/server/db/latest-job'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
 import { StudyJobStatus } from '@/database/types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
@@ -211,7 +212,8 @@ export async function getInfoForStudyId(studyId: string, throwIfNotFound = true)
 
 // Soft-delete applies to DRAFTs only and is scoped to dashboard listings; direct reads by id stay
 // lifecycle-agnostic, so stale editor tabs and bookmarked URLs remain a known gap.
-export function fetchStudyQuery(db: DBExecutor) {
+// `researcherFacing` follows the source of a fusion study that holds it up, as the researcher's pages do.
+export function fetchStudyQuery(db: DBExecutor, { researcherFacing = false } = {}) {
     return db
         .selectFrom('study')
         .where('study.deletedAt', 'is', null)
@@ -221,9 +223,12 @@ export function fetchStudyQuery(db: DBExecutor) {
                     .selectFrom('studyJob')
                     .select(['studyJob.studyId', 'studyJob.id as jobId', 'studyJob.createdAt as studyJobCreatedAt'])
                     .select(['studyJob.round as jobRound', 'studyJob.currentStatus as jobCurrentStatus'])
+                    .select('studyJob.sourceOrgId')
+                    .where(researcherFacing ? isResearcherFacingJob : sql<boolean>`study_job.source_org_id is null`)
                     .distinctOn('studyId')
                     .orderBy('studyId')
-                    // The same rule as latestJobQuery: highest round, then newest id.
+                    .orderBy(researcherFacingRank, 'desc')
+                    // The same rule as latestJobQuery: the study's own jobs, highest round, then newest id.
                     .orderBy('studyJob.round', 'desc')
                     .orderBy('studyJob.id', 'desc')
                     .as('latestStudyJob'),

@@ -223,6 +223,7 @@ export function FeedbackAndNotesSection({
     compact = false,
     loadError = false,
     isVisible = true,
+    title = 'Feedback and notes',
 }: {
     entries: FeedbackEntryShape[]
     alwaysExpandLatest?: boolean
@@ -231,6 +232,7 @@ export function FeedbackAndNotesSection({
     /** Shows a notice rather than hiding the section, so a failed query never reads as "no feedback". */
     loadError?: boolean
     isVisible?: boolean
+    title?: string
 }) {
     if (!isVisible) return null
     if (loadError) return <AlertNotFound title="Feedback could not be loaded" message="Please refresh and try again" />
@@ -240,7 +242,7 @@ export function FeedbackAndNotesSection({
         <Paper p="xxl" data-testid="feedback-and-notes-section">
             <Stack gap="md">
                 <Title order={3} fz="xl" c={semanticColor('text.primary')} pb="xxs">
-                    Feedback and notes
+                    {title}
                 </Title>
                 <Divider />
                 <FeedbackEntries entries={entries} alwaysExpandLatest={alwaysExpandLatest} compact={compact} />

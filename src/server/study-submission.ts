@@ -5,7 +5,7 @@ import { deleteFolderContents } from '@/server/aws'
 import { SIMULATE_CODE_BUILD } from '@/server/config'
 import { lockJobState } from '@/database/job-status-writer'
 import { findTransition, type JobStatus } from '@/lib/job-status-rules'
-import { getOrCreateCurrentRoundJob } from '@/server/db/mutations'
+import { getOrCreateCurrentRoundJob, type RoundJob } from '@/server/db/mutations'
 import { deferred, onSemgrepScanRequested } from '@/server/events'
 import { purgeProposalYjsDocsBeforeAt } from '@/server/db/yjs-cleanup'
 import { deleteDiscardedScanLogObjects, discardStaleScanLogRows } from '@/server/storage'
@@ -53,6 +53,20 @@ export async function attachCodeToRoundJob(
     codeFileNames: string[],
 ) {
     const job = await getOrCreateCurrentRoundJob(db, studyId)
+    return attachCodeToJob(db, job, { studyId, orgSlug, mainCodeFileName, codeFileNames })
+}
+
+// `orgSlug` is the enclave the job belongs to, which for a fusion source job is not the study's own.
+export async function attachCodeToJob(
+    db: Kysely<DB>,
+    job: Pick<RoundJob, 'id' | 'created'>,
+    {
+        studyId,
+        orgSlug,
+        mainCodeFileName,
+        codeFileNames,
+    }: { studyId: string; orgSlug: string; mainCodeFileName: string; codeFileNames: string[] },
+) {
     const studyJobId = job.id
     // Objects whose rows this function deleted. The caller sweeps them once the transaction has
     // committed, so a rollback can never restore a row over a deleted object (OTTER-775 review).

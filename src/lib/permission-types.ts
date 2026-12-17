@@ -46,13 +46,19 @@ type Abilities =
     | Ability<'OrgMembers', 'view', { orgId: UUID }>
     | Ability<'Studies', 'view', object>
     | Ability<'OrgStudies', 'view', { orgType: 'enclave' | 'lab'; orgId?: UUID; submittedByOrgId?: UUID }>
-    | Ability<'Study', 'view' | 'create', { orgId?: UUID; submittedByOrgId?: UUID; status?: StudyStatus }>
+    // participatingOrgIds: every organization of a fusion study, empty or absent otherwise. Only a
+    // subject built for an action that handles several reviewing organizations may carry it.
+    | Ability<
+          'Study',
+          'view' | 'create',
+          { orgId?: UUID; submittedByOrgId?: UUID; status?: StudyStatus; participatingOrgIds?: UUID[] }
+      >
     | Ability<
           'Study',
           'review' | 'approve' | 'update' | 'delete',
           // `status` is unused here but must appear on every 'Study' arm so the CASL subject
           // union accepts a `status` condition on the view rule.
-          { orgId?: UUID; submittedByOrgId?: UUID; status?: StudyStatus }
+          { orgId?: UUID; submittedByOrgId?: UUID; status?: StudyStatus; participatingOrgIds?: UUID[] }
       >
     | Ability<'StudyJob', 'view' | 'create', { orgId?: UUID; submittedByOrgId?: UUID; status?: StudyStatus }>
     | Ability<'UserKey', 'view' | 'update', object>

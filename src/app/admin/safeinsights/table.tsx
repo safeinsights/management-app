@@ -8,8 +8,9 @@ import { showToast } from '@/components/toast-notifications'
 import { InfoTooltip } from '@/components/tooltip'
 import { Routes } from '@/lib/routes'
 import { ActionSuccessType } from '@/lib/types'
+import { setOrgFusionEnabledAction } from '@/server/actions/fusion-flags.actions'
 import { deleteOrgAction, fetchAdminOrgsWithStatsAction } from '@/server/actions/org.actions'
-import { ActionIcon, Box, Button, Flex, Group, Modal, Title } from '@mantine/core'
+import { ActionIcon, Box, Button, Flex, Group, Modal, Switch, Title } from '@mantine/core'
 import { useDisclosure } from '@mantine/hooks'
 import { UserListIcon } from '@phosphor-icons/react'
 import { GearIcon, PencilIcon, TrashIcon, UsersIcon } from '@phosphor-icons/react/dist/ssr'
@@ -64,6 +65,12 @@ export function OrgsAdminTable() {
                         sortable: true,
                     },
                     {
+                        accessor: 'fusionEnabled',
+                        title: 'Fusion',
+                        textAlign: 'center',
+                        render: (org) => <FusionToggle org={org} />,
+                    },
+                    {
                         accessor: 'actions',
                         width: 140,
                         textAlign: 'center',
@@ -87,6 +94,28 @@ const AddMember: FC = () => {
             </Modal>
             <Button onClick={open}>Add new organization</Button>
         </Flex>
+    )
+}
+
+const isFusionEnabled = (org: Org) => (org.settings as { fusionEnabled?: boolean } | null)?.fusionEnabled === true
+
+const FusionToggle: FC<{ org: Org }> = ({ org }) => {
+    const { mutate: setFusionEnabled, isPending } = useMutation({
+        mutationFn: setOrgFusionEnabledAction,
+        invalidates: () => [queryKeys.orgs()],
+        onError: reportMutationError('Failed to change the fusion setting'),
+    })
+
+    return (
+        <Group justify="center">
+            <Switch
+                size="sm"
+                aria-label={`Fusion enabled for ${org.name}`}
+                checked={isFusionEnabled(org)}
+                disabled={isPending}
+                onChange={(event) => setFusionEnabled({ orgId: org.id, enabled: event.currentTarget.checked })}
+            />
+        </Group>
     )
 }
 

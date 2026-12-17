@@ -1,6 +1,6 @@
 'use client'
 
-import { FC } from 'react'
+import { FC, useState } from 'react'
 import { useUser } from '@clerk/nextjs'
 import { Select } from '@mantine/core'
 import { UseFormReturnType } from '@mantine/form'
@@ -10,6 +10,7 @@ import { ReadOnlyField } from '@/components/read-only-field'
 import { getStudyCapableEnclaveOrgsAction } from '@/server/actions/org.actions'
 import { StudyProposalFormValues } from '@/schema/study-request'
 import { ORG_SELECT_ID } from './field-ids'
+import { useFusionOrgs } from './fusion-field'
 import { queryKeys } from '@/lib/query-keys'
 
 // "Data Partner" with both words capitalized is an intentional product exception, not a typo.
@@ -22,8 +23,11 @@ interface DataPartnerFieldProps {
     lockedOrgName?: string
 }
 
-function useStudyCapableOrgs() {
+function useStudyCapableOrgs(form: UseFormReturnType<StudyProposalFormValues>) {
     const { user, isLoaded } = useUser()
+    const fusion = useFusionOrgs()
+    const [isFusion, setIsFusion] = useState(form.getValues().isFusion)
+    form.watch('isFusion', ({ value }) => setIsFusion(value))
     const isSessionReady = isLoaded && !!user
 
     const { data: orgs = [], isLoading } = useQuery({
@@ -33,13 +37,17 @@ function useStudyCapableOrgs() {
         enabled: isSessionReady,
     })
 
-    const options = orgs.map((o) => ({ value: o.slug, label: o.name }))
+    // A fusion study can only be filed under a Data Partner that is enabled for fusion.
+    const fusionSlugs = new Set(fusion.orgs.map((org) => org.slug))
+    const options = orgs
+        .filter((o) => !isFusion || fusionSlugs.has(o.slug))
+        .map((o) => ({ value: o.slug, label: o.name }))
 
     return { options, isLoading, isSessionReady }
 }
 
 export const DataPartnerField: FC<DataPartnerFieldProps> = ({ form, isLocked, lockedOrgName }) => {
-    const { options, isLoading, isSessionReady } = useStudyCapableOrgs()
+    const { options, isLoading, isSessionReady } = useStudyCapableOrgs(form)
 
     if (isLocked) return <ReadOnlyField label={LABEL} value={lockedOrgName || form.getValues().orgSlug} />
 

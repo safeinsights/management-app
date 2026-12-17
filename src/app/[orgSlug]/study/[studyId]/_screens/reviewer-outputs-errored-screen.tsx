@@ -3,11 +3,14 @@ import { StatusAlert, STATUS_ALERT_VARIANT, statusAlertTitle } from '@/component
 import { OutputsReviewPanel } from '@/components/study/outputs-review-panel'
 import { ReviewBeforeSharingBanner } from '@/components/study/review-before-sharing-banner'
 import { StudyPageHeader } from '@/components/study/study-page-header'
+import { RunFusionAgainSection } from '@/components/study/run-fusion-again-section'
 import { REVIEW_OUTPUTS_STEP } from '@/components/study/proposal-step-header'
 import { jobErrorDetails, type JobErrorDetails } from '@/lib/job-error-details'
 import { latestStatusAt } from '@/lib/study-job-status'
 import { awaitingFilesDecisionOnError, projectStudyState } from '@/lib/study-screen'
 import { latestRecordedJobFailureReason, latestSubmittedJobForStudy, priorCodeRunsForStudy } from '@/server/db/queries'
+import { canRunFusionAgain } from '@/server/fusion/run-again'
+import { currentDb } from '@/server/request-context'
 import type { ScreenComponentProps } from './types'
 
 // OTTER-524 names the stage that failed and says plainly when no error log exists. OTTER-769
@@ -17,6 +20,9 @@ const ErroredBanner = ({ erroredAt, details }: { erroredAt: Date | string | null
         {details.bannerText}
     </StatusAlert>
 )
+
+const RunAgain = ({ isVisible, orgSlug, jobId }: { isVisible: boolean; orgSlug: string; jobId: string }) =>
+    isVisible ? <RunFusionAgainSection orgSlug={orgSlug} jobId={jobId} /> : null
 
 export async function ReviewerOutputsErroredScreen({
     study,
@@ -43,6 +49,7 @@ export async function ReviewerOutputsErroredScreen({
     // it does not render (OTTER-524).
     const details = jobErrorDetails(job.statusChanges, job.files ?? [], recordedReason)
     const priorRuns = await priorCodeRunsForStudy(study.id, job.id)
+    const isRepeatable = study.isFusion && (await canRunFusionAgain(currentDb(), study.id))
 
     return (
         <OutputsReviewPanel
@@ -58,6 +65,7 @@ export async function ReviewerOutputsErroredScreen({
             // A failed run producing nothing is routine, so the round must still be closable.
             // Deliberately not set on the outputs-available screen (OTTER-524).
             allowDecisionWithoutArtifacts
+            runAgain={<RunAgain isVisible={isRepeatable} orgSlug={orgSlug} jobId={job.id} />}
         />
     )
 }

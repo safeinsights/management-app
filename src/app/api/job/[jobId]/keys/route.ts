@@ -1,12 +1,13 @@
 import { wrapApiOrgAction } from '@/server/api-wrappers'
 import { NextResponse } from 'next/server'
 import { getOrgIdForJobId, getOrgPublicKeysRaw } from '@/server/db/queries'
+import { apiRequestingOrg } from '@/server/request-context'
 
 export const GET = wrapApiOrgAction(async (_req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
     const jobId = (await params).jobId
 
     const orgId = await getOrgIdForJobId(jobId)
-    if (!orgId) {
+    if (orgId !== apiRequestingOrg().id) {
         return NextResponse.json({ keys: [] }, { status: 200 })
     }
 
