@@ -723,23 +723,39 @@ export async function withSharedStateLock<T>(name: string, run: () => Promise<T>
     })
 }
 
-// Every section of the profile page opens for editing while incomplete, so an empty profile gives
-// the spec that fills it in one path, whatever an earlier run saved.
-export async function seedEmptyResearcherProfile(role: SeedRole) {
+// The profile specs share the fixture researcher, so each starts from this complete profile, whatever
+// an earlier run saved. The old save date lets a spec see "Last updated" move.
+export async function seedSavedResearcherProfile(role: SeedRole) {
     const userId = await resolveUserId(role)
+    const profile = {
+        educationInstitution: 'University of Somewhere Sunny',
+        educationDegree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
+        educationFieldOfStudy: 'Educational Psychology',
+        educationIsCurrentlyPursuing: false,
+        educationExpectedCompletionYear: null,
+        professionalBackgroundUrl: 'https://example.org/~test-researcher',
+        additionalDetails: null,
+        savedAt: new Date('2025-01-15T12:00:00Z'),
+    }
+    await db
+        .insertInto('researcherProfile')
+        .values({ userId, ...profile })
+        .onConflict((oc) => oc.column('userId').doUpdateSet(profile))
+        .execute()
     await db.deleteFrom('researcherPosition').where('userId', '=', userId).execute()
     await db
-        .updateTable('researcherProfile')
-        .set({
-            educationInstitution: null,
-            educationDegree: null,
-            educationFieldOfStudy: null,
-            educationIsCurrentlyPursuing: false,
-            researchInterests: [],
-            detailedPublicationsUrl: null,
-            featuredPublicationsUrls: [],
+        .insertInto('researcherPosition')
+        .values({ userId, affiliation: 'OpenStax Lab', position: 'Associate Professor', sortOrder: 0 })
+        .execute()
+    await db.deleteFrom('researcherResearchWork').where('userId', '=', userId).execute()
+    await db
+        .insertInto('researcherResearchWork')
+        .values({
+            userId,
+            description: 'A Neon Inquiry',
+            url: 'https://example.org/papers/a-neon-inquiry',
+            sortOrder: 0,
         })
-        .where('userId', '=', userId)
         .execute()
 }
 
