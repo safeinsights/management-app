@@ -5,7 +5,7 @@ import { PROFILE_LIMITS, type AffiliationValues } from '@/schema/researcher-prof
 import type { ProfessionalProfileData } from './use-professional-profile'
 import { ProfileTextField } from './profile-field'
 import { LinkCell, ProfileListSection, type ProfileListColumn } from './profile-list-section'
-import type { ProfileForm } from './use-profile-form'
+import { toAffiliationEntries, type ProfileForm } from './use-profile-form'
 
 const AFFILIATION_COLUMNS: ProfileListColumn<AffiliationValues>[] = [
     { header: 'Institution / Organization', cell: ({ affiliation }) => affiliation },
@@ -43,13 +43,6 @@ function AffiliationFields({ profile, index }: { profile: ProfileForm; index: nu
     )
 }
 
-const savedAffiliations = ({ affiliations }: ProfessionalProfileData) =>
-    affiliations.map(({ affiliation, position, profileUrl }) => ({
-        affiliation,
-        position,
-        profileUrl: profileUrl ?? '',
-    }))
-
 export function AffiliationSection({ profile, data }: { profile: ProfileForm; data: ProfessionalProfileData }) {
     return (
         <ProfileListSection
@@ -58,7 +51,7 @@ export function AffiliationSection({ profile, data }: { profile: ProfileForm; da
             itemLabel="current affiliation"
             addLabel="Add another current affiliation"
             list={profile.affiliations}
-            savedEntries={savedAffiliations(data)}
+            savedEntries={toAffiliationEntries(data)}
             isEditing={profile.isEditing}
             isSaving={profile.isSaving}
             renderFields={(index) => <AffiliationFields profile={profile} index={index} />}

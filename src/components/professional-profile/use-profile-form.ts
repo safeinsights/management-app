@@ -22,36 +22,33 @@ const EMPTY_RESEARCH_WORK = { description: '', url: '' }
 // Each list keeps one entry, blank if need be, for its fields to edit.
 const atLeastOne = <Entry>(entries: Entry[], empty: Entry) => (entries.length > 0 ? entries : [{ ...empty }])
 
-const toProfileValues = ({
-    profile,
-    primaryEmail,
-    verifiedEmails,
-    affiliations,
-    researchWork,
-}: ProfessionalProfileData): ProfileValues => ({
-    // Empty until the first save, so the researcher chooses the address Data Partners see. Always
-    // empty without a choice: the save then takes the one verified address itself.
-    email: verifiedEmails.length > 1 && profile?.savedAt ? (primaryEmail ?? '') : '',
-    affiliations: atLeastOne(
-        affiliations.map(({ affiliation, position, profileUrl }) => ({
-            affiliation,
-            position,
-            profileUrl: profileUrl ?? '',
-        })),
-        EMPTY_AFFILIATION,
-    ),
-    degree: profile?.educationDegree ?? '',
-    isCurrentlyPursuing: profile?.educationIsCurrentlyPursuing ?? false,
-    expectedCompletionYear: profile?.educationExpectedCompletionYear ?? null,
-    educationInstitution: profile?.educationInstitution ?? '',
-    fieldOfStudy: profile?.educationFieldOfStudy ?? '',
-    professionalBackgroundUrl: profile?.professionalBackgroundUrl ?? '',
-    researchWork: atLeastOne(
-        researchWork.map(({ description, url }) => ({ description, url })),
-        EMPTY_RESEARCH_WORK,
-    ),
-    additionalDetails: profile?.additionalDetails ? JSON.stringify(profile.additionalDetails) : '',
-})
+export const toAffiliationEntries = ({ affiliations }: ProfessionalProfileData) =>
+    affiliations.map(({ affiliation, position, profileUrl }) => ({
+        affiliation,
+        position,
+        profileUrl: profileUrl ?? '',
+    }))
+
+export const toResearchWorkEntries = ({ researchWork }: ProfessionalProfileData) =>
+    researchWork.map(({ description, url }) => ({ description, url }))
+
+const toProfileValues = (data: ProfessionalProfileData): ProfileValues => {
+    const { profile, primaryEmail, verifiedEmails } = data
+    return {
+        // Empty until the first save, so the researcher chooses the address Data Partners see. Always
+        // empty without a choice: the save then takes the one verified address itself.
+        email: verifiedEmails.length > 1 && profile?.savedAt ? (primaryEmail ?? '') : '',
+        affiliations: atLeastOne(toAffiliationEntries(data), EMPTY_AFFILIATION),
+        degree: profile?.educationDegree ?? '',
+        isCurrentlyPursuing: profile?.educationIsCurrentlyPursuing ?? false,
+        expectedCompletionYear: profile?.educationExpectedCompletionYear ?? null,
+        educationInstitution: profile?.educationInstitution ?? '',
+        fieldOfStudy: profile?.educationFieldOfStudy ?? '',
+        professionalBackgroundUrl: profile?.professionalBackgroundUrl ?? '',
+        researchWork: atLeastOne(toResearchWorkEntries(data), EMPTY_RESEARCH_WORK),
+        additionalDetails: profile?.additionalDetails ? JSON.stringify(profile.additionalDetails) : '',
+    }
+}
 
 // Page order, which is the "first" that focus goes to after a failed save.
 const orderedProfilePaths = ({ affiliations, researchWork }: ProfileValues) => [

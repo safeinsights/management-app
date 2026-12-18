@@ -5,7 +5,7 @@ import { PROFILE_LIMITS, type ResearchWorkValues } from '@/schema/researcher-pro
 import type { ProfessionalProfileData } from './use-professional-profile'
 import { ProfileTextField } from './profile-field'
 import { LinkCell, ProfileListSection, type ProfileListColumn } from './profile-list-section'
-import type { ProfileForm } from './use-profile-form'
+import { toResearchWorkEntries, type ProfileForm } from './use-profile-form'
 
 const RESEARCH_WORK_COLUMNS: ProfileListColumn<ResearchWorkValues>[] = [
     { header: 'Description', cell: ({ description }) => description },
@@ -34,9 +34,6 @@ function ResearchWorkFields({ profile, index }: { profile: ProfileForm; index: n
     )
 }
 
-const savedResearchWork = ({ researchWork }: ProfessionalProfileData) =>
-    researchWork.map(({ description, url }) => ({ description, url }))
-
 export function ResearchWorkSection({ profile, data }: { profile: ProfileForm; data: ProfessionalProfileData }) {
     return (
         <ProfileListSection
@@ -46,7 +43,7 @@ export function ResearchWorkSection({ profile, data }: { profile: ProfileForm; d
             itemLabel="research work"
             addLabel="Add another link"
             list={profile.researchWork}
-            savedEntries={savedResearchWork(data)}
+            savedEntries={toResearchWorkEntries(data)}
             isEditing={profile.isEditing}
             isSaving={profile.isSaving}
             renderFields={(index) => <ResearchWorkFields profile={profile} index={index} />}
