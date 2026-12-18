@@ -382,6 +382,18 @@ describe('professional profile research work', () => {
         ])
     })
 
+    it('focuses the open row on Save when a closed row before it is also invalid', async () => {
+        const carried = ['one', 'two'].map((path) => ({ description: '', url: `https://example.org/${path}` }))
+        await renderProfile({ affiliations: [AFFILIATION.first], researchWork: carried })
+        await userEvent.click(rowAction('Edit', RESEARCH_WORK, 1))
+
+        await userEvent.click(button('Save')!)
+
+        expect(await screen.findByText(PROFILE_REQUIRED_ERRORS.researchWorkDescription)).toBeDefined()
+        expect(field(RESEARCH_WORK.fields.url)).toHaveProperty('value', 'https://example.org/two')
+        expect(document.activeElement).toBe(field(RESEARCH_WORK.fields.description))
+    })
+
     it('hides the section in view mode when the saved profile has no research work', async () => {
         await renderProfile({ affiliations: [AFFILIATION.first] })
 

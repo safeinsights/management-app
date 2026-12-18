@@ -69,7 +69,10 @@ const orderedProfilePaths = ({ affiliations, researchWork }: ProfileValues) => [
 ]
 
 const focusFirstProfileError = (values: ProfileValues, errors: Record<string, unknown>) => {
-    const fieldIds = orderedProfilePaths(values).map(profileFieldId)
+    // A closed row's fields are not in the page, so focus goes to the first error that is.
+    const fieldIds = orderedProfilePaths(values)
+        .map(profileFieldId)
+        .filter((fieldId) => document.getElementById(fieldId))
     focusFirstInvalid(fieldIds, (fieldId) => Boolean(errors[fieldId.slice(profileFieldId('').length)]))
 }
 
