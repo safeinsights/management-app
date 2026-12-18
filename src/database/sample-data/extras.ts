@@ -101,12 +101,14 @@ async function seedResearcherProfile(db: Kysely<DB>, refs: SampleRefs) {
         .insertInto('researcherProfile')
         .values({
             userId: refs.researcherId,
-            educationDegree: 'Ph.D.',
+            educationDegree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
             educationFieldOfStudy: 'Educational Psychology',
             educationInstitution: 'University of Somewhere Sunny',
             researchInterests: ['procrastination dynamics', 'highlighter semiotics', 'snack-break econometrics'],
             featuredPublicationsUrls: ['https://example.org/papers/a-neon-inquiry'],
             detailedPublicationsUrl: 'https://example.org/~test-researcher',
+            professionalBackgroundUrl: 'https://example.org/~test-researcher',
+            savedAt: new Date(),
         })
         .onConflict((oc) => oc.column('userId').doNothing())
         .returning('userId')
@@ -129,6 +131,16 @@ async function seedResearcherProfile(db: Kysely<DB>, refs: SampleRefs) {
                 sortOrder: 1,
             },
         ])
+        .execute()
+
+    await db
+        .insertInto('researcherResearchWork')
+        .values({
+            userId: refs.researcherId,
+            description: 'A Neon Inquiry: what students highlight and why',
+            url: 'https://example.org/papers/a-neon-inquiry',
+            sortOrder: 0,
+        })
         .execute()
 }
 
