@@ -188,6 +188,32 @@ describe.each([
         expect(await saved(user.id)).toHaveLength(1)
     })
 
+    it('does not let a blank entry be added', async () => {
+        await renderProfile(seeded([]))
+        expect(addLink(section)).toHaveProperty('disabled', true)
+
+        await fill(section, section.first)
+        await userEvent.click(addLink(section)!)
+        expect(button('Add')).toHaveProperty('disabled', true)
+
+        await userEvent.keyboard('{Enter}')
+        expect(button('Add')).not.toBeNull()
+        expect(rowTexts(section)).toHaveLength(1)
+
+        await fill(section, section.second)
+        expect(button('Add')).toHaveProperty('disabled', false)
+    })
+
+    it('does not let a row be updated to a blank entry', async () => {
+        await renderProfile(seeded([section.first]))
+        await userEvent.click(rowAction('Edit', section, 0))
+        expect(button('Update')).toHaveProperty('disabled', false)
+
+        await fill(section, {})
+
+        expect(button('Update')).toHaveProperty('disabled', true)
+    })
+
     it('edits a row in place and keeps the table order on Update', async () => {
         await renderProfile(seeded([section.first, section.second]))
 

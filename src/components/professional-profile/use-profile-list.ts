@@ -102,6 +102,7 @@ export function useProfileList<Name extends ProfileListName>(
     }
 
     const isInline = open?.mode === 'inline'
+    const isOpenBlank = open !== null && isBlankEntry(entries[open.index])
 
     return {
         entries,
@@ -110,6 +111,7 @@ export function useProfileList<Name extends ProfileListName>(
         open,
         isInline,
         isBoxOpen: open !== null && !isInline,
+        isOpenBlank,
         canAddAnother: (open === null || isInline) && entries.length < max,
         addAnother,
         commit,

@@ -3,6 +3,7 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { ActionIcon, Anchor, Box, Button, Divider, Group, Paper, Stack, Table, Text, Title } from '@mantine/core'
 import { PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react/dist/ssr'
+import { semanticColor } from '@/theme/tokens'
 import type { ListEntry, ProfileList } from './use-profile-list'
 
 export interface ProfileListColumn<Entry extends ListEntry> {
@@ -52,7 +53,7 @@ function EntryBox({ isVisible, submitLabel, itemLabel, isSaving, list, children 
                     <Button variant="outline" onClick={list.cancel} disabled={isSaving}>
                         Cancel
                     </Button>
-                    <Button onClick={list.commit} disabled={isSaving}>
+                    <Button onClick={list.commit} disabled={isSaving || list.isOpenBlank}>
                         {submitLabel}
                     </Button>
                 </Group>
@@ -188,7 +189,15 @@ function AddAnotherLink({ isVisible, label, list }: { isVisible: boolean; label:
     if (!isVisible) return null
     return (
         <Box>
-            <Anchor id={list.addLinkId} component="button" type="button" onClick={list.addAnother}>
+            <Anchor
+                id={list.addLinkId}
+                component="button"
+                type="button"
+                onClick={list.addAnother}
+                c={list.isOpenBlank ? semanticColor('text.disabled') : undefined}
+                underline={list.isOpenBlank ? 'never' : undefined}
+                disabled={list.isOpenBlank}
+            >
                 <Group gap="xxs" component="span">
                     <PlusIcon aria-hidden />
                     {label}
