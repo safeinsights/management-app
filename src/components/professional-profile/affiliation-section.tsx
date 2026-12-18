@@ -1,13 +1,13 @@
 'use client'
 
 import { Stack } from '@mantine/core'
-import { PROFILE_LIMITS } from '@/schema/researcher-profile'
+import { PROFILE_LIMITS, type AffiliationValues } from '@/schema/researcher-profile'
 import type { ProfessionalProfileData } from './use-professional-profile'
 import { ProfileTextField } from './profile-field'
 import { LinkCell, ProfileListSection, type ProfileListColumn } from './profile-list-section'
 import type { ProfileForm } from './use-profile-form'
 
-const AFFILIATION_COLUMNS: ProfileListColumn[] = [
+const AFFILIATION_COLUMNS: ProfileListColumn<AffiliationValues>[] = [
     { header: 'Institution / Organization', cell: ({ affiliation }) => affiliation },
     { header: 'Position / Role', cell: ({ position }) => position },
     { header: 'Institutional profile page', cell: ({ profileUrl }) => <LinkCell url={profileUrl} /> },

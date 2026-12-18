@@ -1,13 +1,13 @@
 'use client'
 
 import { Stack } from '@mantine/core'
-import { PROFILE_LIMITS } from '@/schema/researcher-profile'
+import { PROFILE_LIMITS, type ResearchWorkValues } from '@/schema/researcher-profile'
 import type { ProfessionalProfileData } from './use-professional-profile'
 import { ProfileTextField } from './profile-field'
 import { LinkCell, ProfileListSection, type ProfileListColumn } from './profile-list-section'
 import type { ProfileForm } from './use-profile-form'
 
-const RESEARCH_WORK_COLUMNS: ProfileListColumn[] = [
+const RESEARCH_WORK_COLUMNS: ProfileListColumn<ResearchWorkValues>[] = [
     { header: 'Description', cell: ({ description }) => description },
     { header: 'Link', cell: ({ url }) => <LinkCell url={url} /> },
 ]

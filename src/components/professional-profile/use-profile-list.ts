@@ -5,7 +5,7 @@ import type { UseFormReturnType } from '@mantine/form'
 import type { ProfileValues } from '@/schema/researcher-profile'
 
 type ProfileListName = 'affiliations' | 'researchWork'
-export type ListEntry = Record<string, string>
+export type ListEntry = ProfileValues[ProfileListName][number]
 
 export const profileFieldId = (path: string) => `profile-${path}`
 
@@ -17,13 +17,13 @@ const isBlankEntry = (entry: ListEntry) => Object.values(entry).every((value) =>
 const initiallyOpen = (entries: ListEntry[]): OpenEntry | null =>
     entries.length === 1 && isBlankEntry(entries[0]) ? { index: 0, mode: 'inline' } : null
 
-export function useProfileList(
+export function useProfileList<Name extends ProfileListName>(
     form: UseFormReturnType<ProfileValues>,
-    name: ProfileListName,
-    { empty, max = Infinity }: { empty: ListEntry; max?: number },
+    name: Name,
+    { empty, max = Infinity }: { empty: ProfileValues[Name][number]; max?: number },
 ) {
     const [open, setOpen] = useState(() => initiallyOpen(form.getValues()[name]))
-    const entries: ListEntry[] = form.values[name]
+    const entries = form.values[name]
     const current = (): ListEntry[] => form.getValues()[name]
     const fieldPaths = (index: number) => Object.keys(empty).map((field) => `${name}.${index}.${field}`)
     const firstFieldId = (index: number) => profileFieldId(fieldPaths(index)[0])
@@ -122,4 +122,6 @@ export function useProfileList(
     }
 }
 
-export type ProfileList = ReturnType<typeof useProfileList>
+export type ProfileList<Entry extends ListEntry = ListEntry> = Omit<ReturnType<typeof useProfileList>, 'entries'> & {
+    entries: Entry[]
+}

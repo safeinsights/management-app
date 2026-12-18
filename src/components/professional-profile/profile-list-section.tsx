@@ -5,9 +5,9 @@ import { ActionIcon, Anchor, Box, Button, Divider, Group, Paper, Stack, Table, T
 import { PencilSimpleIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react/dist/ssr'
 import type { ListEntry, ProfileList } from './use-profile-list'
 
-export interface ProfileListColumn {
+export interface ProfileListColumn<Entry extends ListEntry> {
     header: string
-    cell: (entry: ListEntry) => ReactNode
+    cell: (entry: Entry) => ReactNode
 }
 
 export function LinkCell({ url }: { url: string }) {
@@ -99,10 +99,10 @@ function RowActions({ isVisible, itemLabel, editId, disabled, onEdit, onDelete }
     )
 }
 
-interface ListTableProps {
+interface ListTableProps<Entry extends ListEntry> {
     isVisible: boolean
-    entries: ListEntry[]
-    columns: ProfileListColumn[]
+    entries: Entry[]
+    columns: ProfileListColumn<Entry>[]
     itemLabel: string
     // Absent in view mode, which has no Actions column.
     list?: ProfileList
@@ -110,9 +110,20 @@ interface ListTableProps {
     renderFields?: (index: number) => ReactNode
 }
 
-type ListRowProps = Omit<ListTableProps, 'isVisible' | 'entries'> & { entry: ListEntry; index: number }
+type ListRowProps<Entry extends ListEntry> = Omit<ListTableProps<Entry>, 'isVisible' | 'entries'> & {
+    entry: Entry
+    index: number
+}
 
-function ListRow({ entry, index, columns, itemLabel, list, isSaving = false, renderFields }: ListRowProps) {
+function ListRow<Entry extends ListEntry>({
+    entry,
+    index,
+    columns,
+    itemLabel,
+    list,
+    isSaving = false,
+    renderFields,
+}: ListRowProps<Entry>) {
     const isOpen = list?.open?.index === index
     // A new entry sits in its box under the table until Add.
     if (isOpen && list.open?.mode === 'new') return null
@@ -150,7 +161,7 @@ function ActionsHeader({ isVisible }: { isVisible: boolean }) {
     return <Table.Th w={100}>Actions</Table.Th>
 }
 
-function ListTable({ isVisible, entries, columns, ...rowProps }: ListTableProps) {
+function ListTable<Entry extends ListEntry>({ isVisible, entries, columns, ...rowProps }: ListTableProps<Entry>) {
     if (!isVisible) return null
     return (
         <Table horizontalSpacing="md" verticalSpacing="sm">
@@ -199,20 +210,25 @@ function SectionHeading({ title, description }: { title: string; description?: s
     )
 }
 
-interface ProfileListSectionProps {
+interface ProfileListSectionProps<Entry extends ListEntry> {
     title: string
     description?: string
-    columns: ProfileListColumn[]
+    columns: ProfileListColumn<Entry>[]
     itemLabel: string
     addLabel: string
-    list: ProfileList
-    savedEntries: ListEntry[]
+    list: ProfileList<Entry>
+    savedEntries: Entry[]
     isEditing: boolean
     isSaving: boolean
     renderFields: (index: number) => ReactNode
 }
 
-function ListView({ title, columns, itemLabel, savedEntries }: ProfileListSectionProps) {
+function ListView<Entry extends ListEntry>({
+    title,
+    columns,
+    itemLabel,
+    savedEntries,
+}: ProfileListSectionProps<Entry>) {
     if (savedEntries.length === 0) return null
     return (
         <Stack gap="md">
@@ -226,7 +242,7 @@ function ListView({ title, columns, itemLabel, savedEntries }: ProfileListSectio
     )
 }
 
-function ListEditor(props: ProfileListSectionProps) {
+function ListEditor<Entry extends ListEntry>(props: ProfileListSectionProps<Entry>) {
     const { title, description, columns, itemLabel, addLabel, list, isSaving, renderFields } = props
     const openIndex = list.open?.index ?? 0
 
@@ -258,6 +274,6 @@ function ListEditor(props: ProfileListSectionProps) {
     )
 }
 
-export function ProfileListSection(props: ProfileListSectionProps) {
+export function ProfileListSection<Entry extends ListEntry>(props: ProfileListSectionProps<Entry>) {
     return props.isEditing ? <ListEditor {...props} /> : <ListView {...props} />
 }
