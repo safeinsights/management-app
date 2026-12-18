@@ -89,7 +89,9 @@ export function useProfileList<Name extends ProfileListName>(
 
     // An untouched new box is not an entry, so Save must not ask for its required fields.
     const dropBlankDraft = () => {
-        if (open?.mode === 'new' && isBlankEntry(current()[open.index])) cancel()
+        if (open?.mode !== 'new' || !isBlankEntry(current()[open.index])) return
+        form.removeListItem(name, open.index)
+        setOpen(null)
     }
 
     // A Save error on a table row has no field to show it, so the first such row opens.
