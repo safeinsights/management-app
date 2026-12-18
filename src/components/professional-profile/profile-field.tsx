@@ -1,9 +1,9 @@
 'use client'
 
 import { Box, Group, TextInput } from '@mantine/core'
-import { InputError } from '@/components/errors'
+import { FieldErrorBox, nativeFieldProps } from '@/components/form-field'
 import { FormFieldLabel } from '@/components/form-field-label'
-import { countCharacters } from '@/lib/field-limits'
+import { countCharacters, liveLimitError } from '@/lib/field-limits'
 import { overProfileLimitError } from '@/schema/researcher-profile'
 import type { ProfileForm } from './use-profile-form'
 import { profileFieldId } from './use-profile-list'
@@ -18,25 +18,35 @@ interface ProfileTextFieldProps {
     readOnly: boolean
 }
 
-export function ProfileTextField({ form, path, label, required, max, placeholder, readOnly }: ProfileTextFieldProps) {
+export function ProfileTextField({
+    form,
+    path,
+    label,
+    required,
+    max = Infinity,
+    placeholder,
+    readOnly,
+}: ProfileTextFieldProps) {
+    const inputId = profileFieldId(path)
     const inputProps = form.getInputProps(path)
-    // Derived while typing: the stored error is cleared by every change.
-    const isOverLimit = max !== undefined && countCharacters(inputProps.value ?? '') > max
-    const error = isOverLimit ? <InputError error={overProfileLimitError(max)} /> : inputProps.error
+    const isOverLimit = countCharacters(inputProps.value ?? '') > max
+    const error = liveLimitError(isOverLimit, overProfileLimitError(max), form.errors[path])
 
     return (
         <Group align="flex-start" wrap="nowrap" gap="md">
             <Box w={240} pt="xxs" flex="none">
-                <FormFieldLabel label={label} required={required} inputId={profileFieldId(path)} />
+                <FormFieldLabel label={label} required={required} inputId={inputId} />
             </Box>
-            <TextInput
-                flex={1}
-                id={profileFieldId(path)}
-                placeholder={placeholder}
-                readOnly={readOnly}
-                {...inputProps}
-                error={error}
-            />
+            <Box flex={1}>
+                <TextInput
+                    id={inputId}
+                    placeholder={placeholder}
+                    readOnly={readOnly}
+                    {...inputProps}
+                    {...nativeFieldProps(error, { required })}
+                />
+                <FieldErrorBox fieldId={inputId} error={error} isLive reservesLine />
+            </Box>
         </Group>
     )
 }

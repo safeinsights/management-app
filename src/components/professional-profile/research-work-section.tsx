@@ -14,7 +14,7 @@ const RESEARCH_WORK_COLUMNS: ProfileListColumn<ResearchWorkValues>[] = [
 
 function ResearchWorkFields({ profile, index }: { profile: ProfileForm; index: number }) {
     return (
-        <Stack gap="sm">
+        <Stack gap="xxs">
             <ProfileTextField
                 form={profile.form}
                 path={`researchWork.${index}.description`}

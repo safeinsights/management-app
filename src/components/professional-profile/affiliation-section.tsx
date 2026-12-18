@@ -15,7 +15,7 @@ const AFFILIATION_COLUMNS: ProfileListColumn<AffiliationValues>[] = [
 
 function AffiliationFields({ profile, index }: { profile: ProfileForm; index: number }) {
     return (
-        <Stack gap="sm">
+        <Stack gap="xxs">
             <ProfileTextField
                 form={profile.form}
                 path={`affiliations.${index}.affiliation`}

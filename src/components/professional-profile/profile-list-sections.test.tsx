@@ -12,7 +12,14 @@ import {
     within,
 } from '@/tests/unit.helpers'
 import ResearcherProfilePage from '@/app/researcher/profile/page'
-import { PROFILE_REQUIRED_ERRORS, PROFILE_URL_ERROR } from '@/schema/researcher-profile'
+import { ERROR_LINE_MIN_HEIGHT } from '@/components/errors'
+import { fieldErrorId } from '@/components/form-field'
+import {
+    overProfileLimitError,
+    PROFILE_LIMITS,
+    PROFILE_REQUIRED_ERRORS,
+    PROFILE_URL_ERROR,
+} from '@/schema/researcher-profile'
 
 type Entry = Record<string, string>
 type AffiliationSeed = { affiliation: string; position: string; profileUrl?: string }
@@ -286,6 +293,9 @@ describe('professional profile current affiliation', () => {
 
     it('reports a bad URL on blur but not an empty one', async () => {
         await renderProfile({ researchWork: [RESEARCH_WORK.first] })
+        // Reserved before the blur error, so it arriving mid-click does not move the buttons below.
+        const errorBox = document.getElementById(fieldErrorId(field(AFFILIATION.fields.profileUrl).id))!
+        expect(errorBox.style.minHeight).toBe(ERROR_LINE_MIN_HEIGHT)
 
         await userEvent.click(field(AFFILIATION.fields.profileUrl))
         await userEvent.tab()
@@ -294,6 +304,22 @@ describe('professional profile current affiliation', () => {
         await userEvent.type(field(AFFILIATION.fields.profileUrl), 'not a url')
         await userEvent.tab()
         expect(screen.getByText(PROFILE_URL_ERROR)).toBeDefined()
+    })
+
+    it('reports an over-limit field while typing, until it is shortened', async () => {
+        const limitError = overProfileLimitError(PROFILE_LIMITS.position)
+        await renderProfile({ researchWork: [RESEARCH_WORK.first] })
+
+        await userEvent.click(field(AFFILIATION.fields.position))
+        await userEvent.paste('x'.repeat(PROFILE_LIMITS.position))
+        expect(screen.queryByText(limitError)).toBeNull()
+
+        await userEvent.keyboard('x')
+        expect(screen.getByText(limitError)).toBeDefined()
+        expect(document.activeElement).toBe(field(AFFILIATION.fields.position))
+
+        await userEvent.keyboard('{Backspace}')
+        expect(screen.queryByText(limitError)).toBeNull()
     })
 
     it('asks for the required fields on Save, not on blur, and focuses the first', async () => {
