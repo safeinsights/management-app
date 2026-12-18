@@ -1,5 +1,5 @@
 import { Routes } from '@/lib/routes/definitions'
-import { authFileFor, expect, goto, test, TestingUsers, withRole, type Page } from './e2e.helpers'
+import { authFileFor, expect, goto, reload, test, TestingUsers, withRole, type Page } from './e2e.helpers'
 import {
     ENCLAVE_SLUG,
     resolveUserId,
@@ -18,6 +18,7 @@ test('Researcher edits and saves their professional profile', async ({ page }) =
 })
 
 async function editProfile(page: Page) {
+    const stamp = Date.now().toString(36)
     await seedSavedResearcherProfile('researcher')
     await goto(page, Routes.researcherProfile)
     await expect(page.getByRole('heading', { name: 'Researcher profile', level: 1 })).toBeVisible()
@@ -27,11 +28,27 @@ async function editProfile(page: Page) {
     await page.getByRole('button', { name: 'Edit profile' }).click()
     await page.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('button', { name: 'Edit profile' }).click()
-    await page.getByRole('button', { name: 'Save changes' }).click()
 
+    await page.getByRole('button', { name: 'Add another current affiliation' }).click()
+    const affiliation = page.getByRole('group', { name: 'Add current affiliation' })
+    await affiliation.getByRole('textbox', { name: 'Institution / Organization' }).fill(`OpenStax ${stamp}`)
+    await affiliation.getByRole('textbox', { name: 'Position / Role' }).fill('Research scientist')
+    await affiliation.getByRole('button', { name: 'Add', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Add another link' }).click()
+    const researchWork = page.getByRole('group', { name: 'Add research work' })
+    await researchWork.getByRole('textbox', { name: 'Description' }).fill(`Conference poster ${stamp}`)
+    await researchWork.getByRole('textbox', { name: 'Link' }).fill(`https://example.com/poster/${stamp}`)
+    await researchWork.getByRole('button', { name: 'Add', exact: true }).click()
+
+    await page.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Profile saved', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Edit profile' })).toBeVisible()
     await expect(page.getByText('Last updated January 15, 2025')).toHaveCount(0)
+
+    await reload(page)
+    await expect(page.getByRole('row').filter({ hasText: `OpenStax ${stamp}` })).toBeVisible()
+    await expect(page.getByRole('link', { name: `https://example.com/poster/${stamp}` })).toBeVisible()
 }
 
 test('Reviewer reads the researcher profile from the study', async ({ browser, studyFeatures }) => {
