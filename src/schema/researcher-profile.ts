@@ -75,6 +75,10 @@ export const overProfileLimitError = (max: number) =>
 
 export const PROFILE_URL_ERROR = 'Enter a valid URL (e.g. must start with http:// or https://).'
 
+export const PROFILE_EMAIL_UNVERIFIED_ERROR = 'Select an email address that is verified on your account.'
+
+export const PROFILE_EMAIL_TAKEN_ERROR = 'This email address is already in use by another account.'
+
 export const PROFILE_REQUIRED_ERRORS = {
     affiliation: 'Enter your current institution or organization before continuing.',
     position: 'Enter your current position or role before continuing.',
@@ -85,6 +89,7 @@ export const PROFILE_REQUIRED_ERRORS = {
     professionalBackgroundUrl: 'Enter your professional background URL before continuing.',
     researchWorkDescription: 'Enter a description for this URL before continuing.',
     researchWorkUrl: 'Enter a URL for this research work before continuing.',
+    email: 'Select a primary email address before continuing.',
 } as const
 
 const isValidHttpUrl = (value: string) => isHttpUrl(value) && z.url().safeParse(value).success
@@ -159,6 +164,8 @@ const isOfferedCompletionYear = (year: number | null) => year !== null && expect
 
 export const profileSchema = z
     .object({
+        // Blank is allowed here: the save requires it only for an account with several verified addresses.
+        email: z.string().trim(),
         affiliations: z.array(affiliationSchema).min(1, PROFILE_REQUIRED_ERRORS.affiliation),
         degree: z.string().refine((value) => DEGREE_OPTIONS.includes(value), { error: PROFILE_REQUIRED_ERRORS.degree }),
         isCurrentlyPursuing: z.boolean(),

@@ -13,7 +13,7 @@ import {
     seedSweepLeftoverOrgMemberships,
 } from './e2e.seed'
 
-const ROLES: TestingRole[] = ['researcher', 'reviewer', 'admin', 'legal']
+const ROLES: TestingRole[] = ['researcher', 'reviewer', 'admin', 'legal', 'profile']
 
 const WARMUP_ROUTES = [
     Routes.orgDashboard({ orgSlug: LAB_SLUG }),

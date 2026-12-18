@@ -5,7 +5,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { readRoleCookieFromHeaders } from './cookie.server'
 import { isFakeRole } from './fixtures'
 import { buildSessionClaimsMetadata, defaultOrgSlug, FAKE_ROLES, fixtureForRole, type FakeFixture } from './fixtures'
-import { buildFakeUser, type FakeUser } from './user-resource'
+import { buildFakeUser, setFakePrimaryEmail, type FakeUser } from './user-resource'
 import { resolveClerkId } from './resolve-clerk-id.server'
 import { buildRouteMatcher } from './route-matcher'
 import { createFakeOrganizations } from './organizations'
@@ -118,7 +118,10 @@ function fakeClerkClient() {
                     primaryEmailAddress: { emailAddress: email },
                 }
             },
-            updateUser: noop,
+            updateUser: async (clerkId: string, params: { primaryEmailAddressID?: string } = {}) => {
+                const fixture = await fixtureByClerkId(clerkId)
+                if (fixture && params.primaryEmailAddressID) setFakePrimaryEmail(fixture, params.primaryEmailAddressID)
+            },
             updateUserMetadata: noop,
             deleteUser: noop,
             disableUserMFA: noop,

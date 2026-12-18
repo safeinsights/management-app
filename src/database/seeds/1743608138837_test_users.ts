@@ -101,6 +101,10 @@ export const TEST_USERS: TestUser[] = [
     // to be left un-acknowledged without blocking any other spec's role.
     { key: 'legal', role: 'researcher', id: '00000000-0000-4000-8000-000000000004', email: 'si-legal-tester-dbfyq3@mailinator.com' }, // prettier-ignore
 
+    // Owned by the professional profile e2e spec: choosing another primary email rewrites
+    // user.email, so no other spec may share this user.
+    { key: 'profile', role: 'researcher', id: '00000000-0000-4000-8000-000000000005', email: 'si-profile-tester-dbfyq3@mailinator.com' }, // prettier-ignore
+
     // Persistent QA accounts that already exist in Clerk, so the clerkId here is a placeholder:
     // user-sync reconciles the real one by email on first login.
     { key: 'qa-admin', role: 'admin', id: '00000000-0000-4000-8000-000000000011', email: 'qa-review+admin@safeinsights.org' }, // prettier-ignore

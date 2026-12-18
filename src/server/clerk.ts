@@ -48,6 +48,20 @@ export const updateClerkUserName = async (userId: string, firstName: string, las
     await client.users.updateUser(clerkId, { firstName, lastName })
 }
 
+export const getClerkEmails = async (clerkId: string) => {
+    const client = await clerkClient()
+    const { emailAddresses, primaryEmailAddressId } = await client.users.getUser(clerkId)
+    const verified = emailAddresses
+        .filter((email) => email.verification?.status === 'verified')
+        .map(({ id, emailAddress }) => ({ id, emailAddress }))
+    return { verified, primaryEmailAddressId }
+}
+
+export const setClerkPrimaryEmail = async (clerkId: string, emailAddressId: string) => {
+    const client = await clerkClient()
+    await client.users.updateUser(clerkId, { primaryEmailAddressID: emailAddressId })
+}
+
 export const syncCurrentClerkUser = async () => {
     const clerkUser = await currentUser()
 

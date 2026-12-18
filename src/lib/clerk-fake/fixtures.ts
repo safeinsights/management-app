@@ -3,7 +3,7 @@ import { publicMetadata } from '@/lib/clerk'
 // Mirrors the DB seed in src/database/seeds/1743608138837_test_users.ts; update this table
 // when that seed changes.
 
-export type FakeRole = 'admin' | 'researcher' | 'reviewer' | 'legal'
+export type FakeRole = 'admin' | 'researcher' | 'reviewer' | 'legal' | 'profile'
 
 export type FakeOrg = {
     id: string
@@ -17,6 +17,8 @@ export type FakeFixture = {
     userId: string
     clerkId: string
     email: string
+    // Verified addresses linked to the account besides its primary one.
+    extraEmails?: string[]
     firstName: string
     lastName: string
     orgs: Record<string, FakeOrg>
@@ -84,6 +86,20 @@ export const ROLE_FIXTURES: Record<FakeRole, FakeFixture> = {
         clerkId: 'test-clerk-legal',
         email: 'si-legal-tester-dbfyq3@mailinator.com',
         firstName: 'Test Legal',
+        lastName: 'User',
+        orgs: {
+            'openstax-lab': org(ORG.openstaxLab, false),
+        },
+    },
+    // Reserved for the professional profile spec: choosing another primary email rewrites
+    // user.email, which must not reach a user that parallel specs share.
+    profile: {
+        role: 'profile',
+        userId: '00000000-0000-4000-8000-000000000005',
+        clerkId: 'test-clerk-profile',
+        email: 'si-profile-tester-dbfyq3@mailinator.com',
+        extraEmails: ['si-profile-alt-tester-dbfyq3@mailinator.com'],
+        firstName: 'Test Researcher',
         lastName: 'User',
         orgs: {
             'openstax-lab': org(ORG.openstaxLab, false),

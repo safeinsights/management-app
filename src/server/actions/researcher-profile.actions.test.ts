@@ -11,7 +11,17 @@ import {
     mockClerkSession,
     faker,
 } from '@/tests/unit.helpers'
+import { clerkClient } from '@clerk/nextjs/server'
+import { lexicalJson } from '@/lib/lexical'
 import {
+    PROFILE_EMAIL_TAKEN_ERROR,
+    PROFILE_EMAIL_UNVERIFIED_ERROR,
+    PROFILE_REQUIRED_ERRORS,
+    type ProfileValues,
+} from '@/schema/researcher-profile'
+import {
+    getProfessionalProfileAction,
+    saveResearcherProfileAction,
     updatePersonalInfoAction,
     updateEducationAction,
     updatePositionsAction,
@@ -20,7 +30,414 @@ import {
 } from './researcher-profile.actions'
 import { updateClerkUserName } from '@/server/clerk'
 
+const validProfile: ProfileValues = {
+    email: '',
+    affiliations: [
+        { affiliation: 'Rice University', position: 'Research Scientist', profileUrl: 'https://rice.edu/me' },
+        { affiliation: 'OpenStax', position: 'Advisor', profileUrl: '' },
+    ],
+    degree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
+    isCurrentlyPursuing: false,
+    expectedCompletionYear: null,
+    educationInstitution: 'Rice University',
+    fieldOfStudy: 'Learning Sciences',
+    professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+    researchWork: [{ description: 'A study of highlighting', url: 'https://example.org/highlighting' }],
+    additionalDetails: lexicalJson('Open to collaboration'),
+}
+
+const savedProfileFor = (userId: string) =>
+    db
+        .selectFrom('researcherProfile')
+        .select([
+            'educationInstitution',
+            'educationDegree',
+            'educationFieldOfStudy',
+            'educationIsCurrentlyPursuing',
+            'educationExpectedCompletionYear',
+            'professionalBackgroundUrl',
+            'additionalDetails',
+            'savedAt',
+        ])
+        .where('userId', '=', userId)
+        .executeTakeFirst()
+
+const affiliationsFor = (userId: string) =>
+    db
+        .selectFrom('researcherPosition')
+        .select(['affiliation', 'position', 'profileUrl', 'sortOrder'])
+        .where('userId', '=', userId)
+        .orderBy('sortOrder')
+        .execute()
+
+const researchWorkFor = (userId: string) =>
+    db
+        .selectFrom('researcherResearchWork')
+        .select(['description', 'url', 'sortOrder'])
+        .where('userId', '=', userId)
+        .orderBy('sortOrder')
+        .execute()
+
+const profileAuditRowsFor = (userId: string) =>
+    db
+        .selectFrom('audit')
+        .select('id')
+        .where('recordId', '=', userId)
+        .where('recordType', '=', 'USER')
+        .where('eventType', '=', 'UPDATED')
+        .execute()
+
+const emailFor = async (userId: string) =>
+    (await db.selectFrom('user').select('email').where('id', '=', userId).executeTakeFirstOrThrow()).email
+
+const mockClerkEmails = async (
+    emails: Array<{ emailAddress: string; verified?: boolean }>,
+    primary = emails[0].emailAddress,
+) => {
+    const client = await clerkClient()
+    vi.mocked(client.users.getUser).mockResolvedValue({
+        emailAddresses: emails.map(({ emailAddress, verified = true }) => ({
+            id: `id-${emailAddress}`,
+            emailAddress,
+            verification: { status: verified ? 'verified' : 'unverified' },
+        })),
+        primaryEmailAddressId: `id-${primary}`,
+    } as never)
+    return client
+}
+
 describe('researcher-profile.actions', () => {
+    describe('saveResearcherProfileAction', () => {
+        it('saves the whole profile, marks it saved and writes an audit row', async () => {
+            const { user } = await mockSessionWithTestData()
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+
+            const result = await saveResearcherProfileAction(validProfile)
+
+            expect(isActionError(result)).toBe(false)
+            expect(await savedProfileFor(user.id)).toEqual({
+                educationInstitution: 'Rice University',
+                educationDegree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
+                educationFieldOfStudy: 'Learning Sciences',
+                educationIsCurrentlyPursuing: false,
+                educationExpectedCompletionYear: null,
+                professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+                additionalDetails: JSON.parse(validProfile.additionalDetails),
+                savedAt: expect.any(Date),
+            })
+            expect(await affiliationsFor(user.id)).toEqual([
+                {
+                    affiliation: 'Rice University',
+                    position: 'Research Scientist',
+                    profileUrl: 'https://rice.edu/me',
+                    sortOrder: 0,
+                },
+                { affiliation: 'OpenStax', position: 'Advisor', profileUrl: null, sortOrder: 1 },
+            ])
+            expect(await researchWorkFor(user.id)).toEqual([
+                { description: 'A study of highlighting', url: 'https://example.org/highlighting', sortOrder: 0 },
+            ])
+            expect(await profileAuditRowsFor(user.id)).toHaveLength(1)
+        })
+
+        it('keeps the old page data on a carried-over profile and marks it saved', async () => {
+            const { user } = await mockSessionWithTestData()
+            await insertTestResearcherProfile({
+                userId: user.id,
+                positions: [{ affiliation: 'Old U', position: 'Postdoc' }],
+                researchDetails: { interests: ['AI'] },
+            })
+            expect((await savedProfileFor(user.id))?.savedAt).toBeNull()
+
+            await saveResearcherProfileAction(validProfile)
+
+            expect((await savedProfileFor(user.id))?.savedAt).toBeInstanceOf(Date)
+            expect(await affiliationsFor(user.id)).toHaveLength(2)
+            const { researchInterests } = await db
+                .selectFrom('researcherProfile')
+                .select('researchInterests')
+                .where('userId', '=', user.id)
+                .executeTakeFirstOrThrow()
+            expect(researchInterests).toEqual(['AI'])
+        })
+
+        it('replaces the rows of an earlier save and drops an empty research work entry', async () => {
+            const { user } = await mockSessionWithTestData()
+            await saveResearcherProfileAction(validProfile)
+
+            const year = new Date().getFullYear() + 1
+            await saveResearcherProfileAction({
+                ...validProfile,
+                affiliations: [{ affiliation: 'MIT', position: 'Professor', profileUrl: '' }],
+                isCurrentlyPursuing: true,
+                expectedCompletionYear: year,
+                researchWork: [
+                    { description: '', url: '' },
+                    { description: 'Second paper', url: 'https://example.org/second' },
+                ],
+                additionalDetails: '',
+            })
+
+            expect(await savedProfileFor(user.id)).toMatchObject({
+                educationIsCurrentlyPursuing: true,
+                educationExpectedCompletionYear: year,
+                additionalDetails: null,
+            })
+            expect(await affiliationsFor(user.id)).toEqual([
+                { affiliation: 'MIT', position: 'Professor', profileUrl: null, sortOrder: 0 },
+            ])
+            expect(await researchWorkFor(user.id)).toEqual([
+                { description: 'Second paper', url: 'https://example.org/second', sortOrder: 0 },
+            ])
+            expect(await profileAuditRowsFor(user.id)).toHaveLength(2)
+        })
+
+        it('does not keep a completion year for a degree that is no longer being pursued', async () => {
+            const { user } = await mockSessionWithTestData()
+
+            await saveResearcherProfileAction({
+                ...validProfile,
+                isCurrentlyPursuing: false,
+                expectedCompletionYear: new Date().getFullYear(),
+            })
+
+            expect((await savedProfileFor(user.id))?.educationExpectedCompletionYear).toBeNull()
+        })
+
+        it.each([
+            [
+                'cleared in the editor',
+                JSON.stringify({ root: { type: 'root', children: [{ type: 'paragraph', children: [] }] } }),
+            ],
+            ['only spaces', lexicalJson('   ')],
+        ])('stores no additional details when they are %s', async (_case, additionalDetails) => {
+            const { user } = await mockSessionWithTestData()
+
+            const result = await saveResearcherProfileAction({ ...validProfile, additionalDetails })
+
+            expect(isActionError(result)).toBe(false)
+            expect((await savedProfileFor(user.id))?.additionalDetails).toBeNull()
+        })
+
+        it('writes nothing when validation fails', async () => {
+            const { user } = await mockSessionWithTestData()
+
+            const result = await saveResearcherProfileAction({ ...validProfile, fieldOfStudy: ' ' })
+
+            expect(isActionError(result)).toBe(true)
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+            expect(await affiliationsFor(user.id)).toEqual([])
+            expect(await researchWorkFor(user.id)).toEqual([])
+            expect(await profileAuditRowsFor(user.id)).toEqual([])
+        })
+
+        it('saves without an email choice when the account has one verified address', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'pending@example.org', verified: false },
+            ])
+
+            const result = await saveResearcherProfileAction(validProfile)
+
+            expect(isActionError(result)).toBe(false)
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await emailFor(user.id)).toBe(user.email)
+        })
+
+        it('copies the only verified address into user.email when the two differ', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([{ emailAddress: 'replacement@example.org' }])
+
+            const result = await saveResearcherProfileAction(validProfile)
+
+            expect(isActionError(result)).toBe(false)
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await emailFor(user.id)).toBe('replacement@example.org')
+        })
+
+        it('requires an email choice when the account has several verified addresses', async () => {
+            const { user } = await mockSessionWithTestData()
+            await mockClerkEmails([{ emailAddress: user.email! }, { emailAddress: 'second@example.org' }])
+
+            const result = await saveResearcherProfileAction(validProfile)
+
+            expect(result).toEqual({ error: { email: PROFILE_REQUIRED_ERRORS.email } })
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+        })
+
+        it.each([
+            ['is not on the account', 'stranger@example.org'],
+            ['is on the account but unverified', 'pending@example.org'],
+        ])('rejects an email that %s', async (_case, email) => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'pending@example.org', verified: false },
+            ])
+
+            const result = await saveResearcherProfileAction({ ...validProfile, email })
+
+            expect(result).toEqual({ error: { email: PROFILE_EMAIL_UNVERIFIED_ERROR } })
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+            expect(await emailFor(user.id)).toBe(user.email)
+        })
+
+        it('rejects an email that another user still holds, whatever its case', async () => {
+            const { user } = await mockSessionWithTestData()
+            const { user: otherUser } = await insertTestUser({ org: await insertTestOrg() })
+            await db.updateTable('user').set({ email: 'Taken@example.org' }).where('id', '=', otherUser.id).execute()
+            const client = await mockClerkEmails([{ emailAddress: user.email! }, { emailAddress: 'taken@example.org' }])
+
+            const result = await saveResearcherProfileAction({ ...validProfile, email: 'taken@example.org' })
+
+            expect(result).toEqual({ error: { email: PROFILE_EMAIL_TAKEN_ERROR } })
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+            expect(await emailFor(user.id)).toBe(user.email)
+            expect(await profileAuditRowsFor(user.id)).toEqual([])
+        })
+
+        it('makes the chosen verified address the primary one', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'second@example.org' },
+            ])
+
+            const result = await saveResearcherProfileAction({ ...validProfile, email: 'second@example.org' })
+
+            expect(isActionError(result)).toBe(false)
+            expect(client.users.updateUser).toHaveBeenCalledWith(user.clerkId, {
+                primaryEmailAddressID: 'id-second@example.org',
+            })
+            expect(await emailFor(user.id)).toBe('second@example.org')
+        })
+
+        it('leaves Clerk alone when the chosen address is already the primary one', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'second@example.org' },
+            ])
+
+            await saveResearcherProfileAction({ ...validProfile, email: user.email! })
+
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect((await savedProfileFor(user.id))?.savedAt).toBeInstanceOf(Date)
+        })
+
+        it('sets the Clerk primary when only user.email still shows the chosen address', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails(
+                [{ emailAddress: user.email! }, { emailAddress: 'second@example.org' }],
+                'second@example.org',
+            )
+
+            await saveResearcherProfileAction({ ...validProfile, email: user.email! })
+
+            expect(client.users.updateUser).toHaveBeenCalledWith(user.clerkId, {
+                primaryEmailAddressID: `id-${user.email}`,
+            })
+            expect(await emailFor(user.id)).toBe(user.email)
+        })
+
+        it('copies a primary already chosen in Clerk into user.email', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails(
+                [{ emailAddress: user.email! }, { emailAddress: 'second@example.org' }],
+                'second@example.org',
+            )
+
+            await saveResearcherProfileAction({ ...validProfile, email: 'second@example.org' })
+
+            expect(client.users.updateUser).not.toHaveBeenCalled()
+            expect(await emailFor(user.id)).toBe('second@example.org')
+        })
+
+        it('saves nothing when Clerk refuses the new primary address', async () => {
+            const { user } = await mockSessionWithTestData()
+            const client = await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'second@example.org' },
+            ])
+            vi.mocked(client.users.updateUser).mockRejectedValueOnce(new Error('Clerk error'))
+            vi.spyOn(logger, 'error').mockImplementation(() => undefined)
+
+            const result = await saveResearcherProfileAction({ ...validProfile, email: 'second@example.org' })
+
+            expect(isActionError(result)).toBe(true)
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+            expect(await emailFor(user.id)).toBe(user.email)
+            expect(await profileAuditRowsFor(user.id)).toEqual([])
+        })
+    })
+
+    describe('getProfessionalProfileAction', () => {
+        it('returns no profile, and creates none, before the first save', async () => {
+            const { user } = await mockSessionWithTestData()
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({
+                user: { id: user.id },
+                primaryEmail: user.email,
+                profile: null,
+                affiliations: [],
+                researchWork: [],
+            })
+            expect(await savedProfileFor(user.id)).toBeUndefined()
+        })
+
+        it('returns the saved profile and only the verified addresses', async () => {
+            const { user } = await mockSessionWithTestData()
+            await mockClerkEmails([
+                { emailAddress: user.email! },
+                { emailAddress: 'pending@example.org', verified: false },
+            ])
+            await saveResearcherProfileAction(validProfile)
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({
+                verifiedEmails: [user.email],
+                profile: {
+                    educationDegree: 'Doctoral (Ph.D., Ed.D., Psy.D., etc.)',
+                    professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+                    additionalDetails: JSON.parse(validProfile.additionalDetails),
+                    savedAt: expect.any(Date),
+                },
+                affiliations: [{ affiliation: 'Rice University' }, { affiliation: 'OpenStax' }],
+                researchWork: [{ description: 'A study of highlighting', url: 'https://example.org/highlighting' }],
+            })
+        })
+
+        it('returns a carried-over profile as not yet saved', async () => {
+            const { user } = await mockSessionWithTestData()
+            await insertTestResearcherProfile({
+                userId: user.id,
+                education: { institution: 'MIT', degree: 'Other', fieldOfStudy: 'CS' },
+            })
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({ profile: { educationInstitution: 'MIT', savedAt: null } })
+        })
+
+        it('returns the Clerk primary address when user.email has not caught up', async () => {
+            const { user } = await mockSessionWithTestData()
+            await mockClerkEmails(
+                [{ emailAddress: user.email! }, { emailAddress: 'second@example.org' }],
+                'second@example.org',
+            )
+
+            const result = await getProfessionalProfileAction()
+
+            expect(result).toMatchObject({ primaryEmail: 'second@example.org' })
+        })
+    })
+
     describe('updatePersonalInfoAction', () => {
         it('should not update DB if Clerk update fails', async () => {
             const { user } = await mockSessionWithTestData()
@@ -232,6 +649,23 @@ describe('researcher-profile.actions', () => {
                         position: 'Professor',
                     }),
                 ],
+            })
+        })
+
+        it('returns the new profile fields and research work', async () => {
+            const { org, user } = await mockSessionWithTestData({ isAdmin: true, orgType: 'enclave' })
+            const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
+            await saveResearcherProfileAction(validProfile)
+
+            const result = await getResearcherProfileByUserIdAction({ userId: user.id, studyId: study.id })
+
+            expect(result).toMatchObject({
+                profile: {
+                    professionalBackgroundUrl: 'https://orcid.org/0000-0000-0000-0000',
+                    additionalDetails: JSON.parse(validProfile.additionalDetails),
+                    savedAt: expect.any(Date),
+                },
+                researchWork: [{ description: 'A study of highlighting', url: 'https://example.org/highlighting' }],
             })
         })
 
