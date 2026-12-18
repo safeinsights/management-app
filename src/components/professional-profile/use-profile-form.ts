@@ -82,11 +82,14 @@ const validateProfile = (values: ProfileValues, hasEmailChoice: boolean) => ({
 })
 
 const REQUIRED_ERRORS = new Set<unknown>(Object.values(PROFILE_REQUIRED_ERRORS))
+const LIST_PATH = /^(affiliations|researchWork)\./
 
-// Blur, Add and Update report only a bad URL or length; what is missing waits for Save.
-const validateFormat = (values: ProfileValues) =>
+// In the two lists, blur, Add and Update report only a bad URL or length; what is missing waits for Save.
+const validateBeforeSave = (values: ProfileValues, hasEmailChoice: boolean) =>
     Object.fromEntries(
-        Object.entries(zodResolver(profileSchema)(values)).filter(([, error]) => !REQUIRED_ERRORS.has(error)),
+        Object.entries(validateProfile(values, hasEmailChoice)).filter(
+            ([path, error]) => !(LIST_PATH.test(path) && REQUIRED_ERRORS.has(error)),
+        ),
     )
 
 export function useProfileForm(data: ProfessionalProfileData) {
@@ -95,7 +98,10 @@ export function useProfileForm(data: ProfessionalProfileData) {
     const [isEditing, setEditing] = useState(!hasSaved)
     const [focusErrors, setFocusErrors] = useState<Record<string, unknown> | null>(null)
 
-    const form = useForm<ProfileValues>({ initialValues: toProfileValues(data), validate: validateFormat })
+    const form = useForm<ProfileValues>({
+        initialValues: toProfileValues(data),
+        validate: (values) => validateBeforeSave(values, hasEmailChoice),
+    })
     const affiliations = useProfileList(form, 'affiliations', { empty: EMPTY_AFFILIATION })
     const researchWork = useProfileList(form, 'researchWork', { empty: EMPTY_RESEARCH_WORK, max: MAX_RESEARCH_WORK })
     const lists = [affiliations, researchWork]

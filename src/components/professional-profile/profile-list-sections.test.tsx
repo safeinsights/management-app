@@ -361,6 +361,23 @@ describe('professional profile research work', () => {
         expect(addLink(RESEARCH_WORK)).toBeNull()
     })
 
+    it('adds a description without a link, and asks for the link only on Save', async () => {
+        await renderProfile({ affiliations: [AFFILIATION.first], researchWork: [RESEARCH_WORK.first] })
+        await userEvent.click(addLink(RESEARCH_WORK)!)
+        await fill(RESEARCH_WORK, { description: 'Lab notebook' })
+
+        await userEvent.click(button('Add')!)
+
+        expect(rowTexts(RESEARCH_WORK)).toHaveLength(2)
+        expect(screen.queryByText(PROFILE_REQUIRED_ERRORS.researchWorkUrl)).toBeNull()
+
+        await userEvent.click(button('Save')!)
+
+        expect(await screen.findByText(PROFILE_REQUIRED_ERRORS.researchWorkUrl)).toBeDefined()
+        expect(field(RESEARCH_WORK.fields.description)).toHaveProperty('value', 'Lab notebook')
+        expect(document.activeElement).toBe(field(RESEARCH_WORK.fields.url))
+    })
+
     it('opens a carried-over link with no description on Save and asks for one', async () => {
         const carried = [RESEARCH_WORK.first, { description: '', url: 'https://example.org/old-publication' }]
         const user = await renderProfile({ affiliations: [AFFILIATION.first], researchWork: carried })
