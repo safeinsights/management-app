@@ -7,6 +7,11 @@ describe('selectedBrowserProjects', () => {
     it.each<[string[], string[]]>([
         [['test', '--project=webkit', 'tests/signin.spec.ts'], ['webkit']],
         [['test', '--project', 'Firefox'], ['firefox']],
+        [
+            ['test', '--project', 'chromium', 'firefox'],
+            ['chromium', 'firefox'],
+        ],
+        [['test', '--project', 'webkit', '--grep', 'signin'], ['webkit']],
         [['test', '--project=chromium', '--project=a11y'], ['chromium']],
         [['test', '--project=*'], BROWSERS],
         [
