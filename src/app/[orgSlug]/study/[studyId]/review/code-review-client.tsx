@@ -1,10 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { Alert, Box, Button, Stack } from '@mantine/core'
+import { Box, Button, Stack } from '@mantine/core'
 import { useForm } from '@/common'
 
 import { StepNavigation } from '@/components/study/step-navigation'
+import { StaticAlert } from '@/components/study/status-alert'
 import { useCodeReviewMutation } from '@/hooks/use-code-review-mutation'
 import { useReviewDecision } from '@/hooks/use-review-decision'
 import { useReviewFeedback } from '@/hooks/use-review-feedback'
@@ -232,9 +233,9 @@ function NonEditableBody({ isVisible, nav }: NonEditableBodyProps) {
     if (!isVisible) return null
     return (
         <Stack gap="xl">
-            <Alert color="blue" title="Code review is closed" data-testid="code-review-closed-alert">
+            <StaticAlert color="blue" title="Code review is closed" data-testid="code-review-closed-alert">
                 A decision has already been submitted for this study code. No further edits are allowed at this point.
-            </Alert>
+            </StaticAlert>
             <StepNavigation nav={nav} />
         </Stack>
     )

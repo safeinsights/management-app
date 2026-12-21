@@ -2,7 +2,6 @@
 
 import {
     ActionIcon,
-    Alert,
     Badge,
     Collapse,
     Divider,
@@ -32,6 +31,7 @@ import { OutputsFilesViewer } from '@/components/study/outputs-files-viewer'
 import { SecurityKeyFields } from '@/components/study/security-key-fields'
 import { SecurityKeyInput } from '@/components/study/security-key-input'
 import { SecurityKeyViewButton } from '@/components/study/security-key-view-button'
+import { StaticAlert } from '@/components/study/status-alert'
 import { encryptedFilesQuery, SECURITY_KEY_ERRORS } from '@/components/study/use-security-key-form'
 import {
     ARCHIVE_INTEGRITY_MESSAGE,
@@ -400,10 +400,8 @@ const LockedOutputs: FC<{ isVisible: boolean }> = ({ isVisible }) => {
 const WrongKeyAlert: FC<{ isVisible: boolean; children: string }> = ({ isVisible, children }) => {
     if (!isVisible) return null
     return (
-        // Static on purpose: the user opened this row, so nothing needs announcing. Mantine's Alert
-        // would otherwise be role="alert", which a screen reader reads out as soon as it appears.
-        <Alert
-            role="note"
+        // Static on purpose: the user opened this row, so nothing needs announcing.
+        <StaticAlert
             variant="light"
             radius={0}
             bg={semanticColor('warning.bg.light')}
@@ -413,7 +411,7 @@ const WrongKeyAlert: FC<{ isVisible: boolean; children: string }> = ({ isVisible
             <Text fz="sm" c={semanticColor('text.primary')}>
                 {children}
             </Text>
-        </Alert>
+        </StaticAlert>
     )
 }
 
