@@ -12,8 +12,8 @@ import {
 import { verifyToken } from '@clerk/nextjs/server'
 import { headers } from 'next/headers'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, deleteFolderContents: vi.fn(async () => {}) }
 })
 

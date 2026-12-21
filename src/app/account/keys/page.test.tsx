@@ -19,8 +19,8 @@ import KeysPage from './page'
 
 // Spread the original: si-encryption/util is a barrel, so a bare factory would blank out the key
 // helpers used below.
-vi.mock('si-encryption/util/keypair', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('si-encryption/util/keypair')>()),
+vi.mock(import('si-encryption/util/keypair'), async (importOriginal) => ({
+    ...(await importOriginal()),
     generateKeyPair: vi.fn(),
 }))
 
