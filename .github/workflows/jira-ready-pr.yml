@@ -8,7 +8,7 @@ permissions: {}
 
 jobs:
     jira:
-        uses: safeinsights/ci-workflows/.github/workflows/jira-ready-pr.yaml@c6f6c2b8c28456bc0d59b8292de3ed6e10529dea # v4.2.1
+        uses: safeinsights/ci-workflows/.github/workflows/jira-ready-pr.yaml@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
         secrets:
             JIRA_READY_PR_WEBHOOK_URL: ${{ secrets.JIRA_READY_PR_WEBHOOK_URL }}
             JIRA_READY_PR_WEBHOOK_SECRET: ${{ secrets.JIRA_READY_PR_WEBHOOK_SECRET }}

@@ -2,6 +2,7 @@
 
 import { Stack, Text } from '@mantine/core'
 import { FC } from 'react'
+import { RequiredIndicator } from '@/components/required-indicator'
 import { CodeRunSectionTitle } from '@/components/study/code-run-card'
 import { SecurityKeyFields } from '@/components/study/security-key-fields'
 import type { JobFileInfo } from '@/lib/types'
@@ -29,10 +30,8 @@ export const CodeRunKeyFields: FC<CodeRunKeyFieldsProps> = ({
         <CodeRunSectionTitle>Output files</CodeRunSectionTitle>
         <Stack gap="xs">
             <Text fz="md" fw={fontWeight.bold} c={semanticColor('text.primary')}>
-                Security key{' '}
-                <Text component="span" c={semanticColor('error.text')} inherit aria-label="required">
-                    *
-                </Text>
+                Security key
+                <RequiredIndicator />
             </Text>
             <Text fz="md" c={semanticColor('text.primary')}>
                 {description}

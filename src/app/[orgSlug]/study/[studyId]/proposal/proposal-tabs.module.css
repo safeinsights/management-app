@@ -1,0 +1,10 @@
+/* Figma's strip is 1px under the 2px active underline. Mantine draws its default strip as a 2px
+   pseudo-element, which no prop or theme style reaches, and the theme would restyle every tab. */
+.list {
+    gap: var(--mantine-spacing-sm);
+}
+
+.list::before {
+    border-width: 0 0 1px;
+    border-color: var(--si-color-border-default);
+}

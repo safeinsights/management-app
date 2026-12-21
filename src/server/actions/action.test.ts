@@ -8,8 +8,8 @@ import { apiRequestingOrg, currentDb, localStorageContext } from '@/server/reque
 import type { Org } from '@/schema/org'
 import * as Sentry from '@sentry/nextjs'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     flush: vi.fn().mockResolvedValue(true),
     setUser: vi.fn(),
     setTag: vi.fn(),

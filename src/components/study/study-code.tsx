@@ -37,11 +37,11 @@ interface StudyCodeProps {
 
 const SubmitCodeIntro: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) => (
     <Text data-testid="submit-code-intro">
-        Develop and test your code in the SafeInsights IDE (Integrated Development Environment) with preloaded example
-        data from {dataPartnerName}. The IDE opens in a new tab, and any files you create will appear here
-        automatically. When you are ready,{' '}
+        Develop and test code in the SafeInsights IDE (Integrated Development Environment) with preloaded example data
+        from {dataPartnerName}. The IDE opens in a new tab, and newly created files appear here automatically. When
+        ready,{' '}
         <Text span fw={fontWeight.semibold}>
-            return here, select your main file, and submit your code for review
+            return here, select your main file, and submit the code for review
         </Text>
         .
     </Text>
@@ -156,15 +156,6 @@ export const StudyCode = ({
         openConfirm()
     }
 
-    /**
-     * The confirmation deliberately stays open with both buttons dead until the submission
-     * resolves, which is what stops a second click becoming a second submission.
-     */
-    const handleConfirmSubmit = () => {
-        if (ide.isDirectSubmitting) return
-        ide.submitDirectly()
-    }
-
     return (
         <>
             <Stack gap="xxl">
@@ -207,7 +198,7 @@ export const StudyCode = ({
             <SubmitConfirmationModal
                 isOpen={confirmOpen}
                 onClose={closeConfirm}
-                onConfirm={handleConfirmSubmit}
+                onConfirm={ide.submitDirectly}
                 isSubmitting={ide.isDirectSubmitting}
                 {...submitCodeModalCopy(dataPartnerName)}
             />

@@ -87,11 +87,10 @@ const renderCollaborativeSection = () => {
 beforeAll(preloadEditor)
 
 describe('OutputsDecisionSection header', () => {
-    it('renders the Decision heading with a required marker carrying an accessible name', () => {
+    it('renders the Decision title with a required marker', () => {
         renderSection()
 
-        expect(screen.getByText('Decision')).toBeInTheDocument()
-        expect(screen.getByLabelText('required')).toHaveTextContent('*')
+        expect(screen.getByText('Decision').parentElement).toContainElement(screen.getByText('required'))
     })
 
     it('renders the guidance copy with the lab name interpolated', () => {

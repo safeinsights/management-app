@@ -16,6 +16,7 @@ import {
 import { lexicalJson } from '@/lib/lexical'
 import { getStudyAction, type SelectedStudy } from '@/server/actions/study.actions'
 import { type CodeReviewFeedbackEntry } from '@/server/actions/review-feedback.actions'
+import type { FileType } from '@/database/types'
 import { isSubmittedStudy, type Submitted } from '@/schema/study'
 import { latestJobForStudy, type LatestJobForStudy } from '@/server/db/queries'
 import type { StepNav } from '@/lib/study-screen'
@@ -34,8 +35,8 @@ const NAV: StepNav = {
     },
 }
 
-vi.mock('@/server/storage', async () => {
-    const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         fetchFileContents: vi.fn(async () => new Blob(['print("hello from main.R")\n'])),
@@ -60,7 +61,10 @@ const buildEntry = (overrides: Partial<CodeReviewFeedbackEntry> = {}): CodeRevie
         createdAt: overrides.createdAt ?? DECISION_DATE,
     }) as CodeReviewFeedbackEntry
 
-async function setupDecidedStudy(decisionStatus: DecisionStatus, title = 'Effect of Reading Comprehension Tools') {
+async function setupDecidedStudy(
+    decisionStatus: DecisionStatus,
+    { title = 'Effect of Reading Comprehension Tools', withHelperFile = false } = {},
+) {
     const { org, user } = await mockSessionWithTestData({ orgSlug: ORG_SLUG, orgType: 'lab' })
     const { study: dbStudy, job } = await insertTestStudyJobData({
         org,
@@ -72,14 +76,17 @@ async function setupDecidedStudy(decisionStatus: DecisionStatus, title = 'Effect
     // The header dates the decision from this status-change row, not the feedback entry.
     await insertTestJobStatus(job.id, decisionStatus, { at: DECISION_DATE, userId: user.id })
 
+    const files: { name: string; fileType: FileType }[] = [{ name: 'main.R', fileType: 'MAIN-CODE' }]
+    if (withHelperFile) files.push({ name: 'helper.R', fileType: 'SUPPLEMENTAL-CODE' })
     await db
         .insertInto('studyJobFile')
-        .values({
-            studyJobId: job.id,
-            name: 'main.R',
-            path: `${org.slug}/${dbStudy.id}/${job.id}/main.R`,
-            fileType: 'MAIN-CODE',
-        })
+        .values(
+            files.map((file) => ({
+                ...file,
+                studyJobId: job.id,
+                path: `${org.slug}/${dbStudy.id}/${job.id}/${file.name}`,
+            })),
+        )
         .execute()
 
     const study = actionResult(await getStudyAction({ studyId: dbStudy.id }))
@@ -205,12 +212,12 @@ describe('CodePostDecisionView', () => {
     })
 
     describe('code files section', () => {
-        it('renders a standalone Code files section with the submitted code table', async () => {
+        it('renders a standalone Files section with the submitted code table', async () => {
             const { study, job, latestJobStatus } = await setupDecidedStudy('CODE-APPROVED')
             renderView(study, job, [buildEntry({ decision: 'APPROVE' })], latestJobStatus)
 
             const section = screen.getByTestId('submitted-code-files-section')
-            expect(within(section).getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('submitted-code-table')).toBeInTheDocument()
         })
 
@@ -221,6 +228,19 @@ describe('CodePostDecisionView', () => {
             const section = screen.getByTestId('submitted-code-files-section')
             expect(within(section).getByText('main.R')).toBeInTheDocument()
             expect(within(section).queryByTestId('view-all-code-files-toggle')).not.toBeInTheDocument()
+        })
+
+        it.each([
+            ['CODE-CHANGES-REQUESTED', 'NEEDS-CLARIFICATION'],
+            ['CODE-APPROVED', 'APPROVE'],
+            ['CODE-REJECTED', 'REJECT'],
+        ] as const)('shows "View submitted files" below the first file for %s', async (status, decision) => {
+            const { study, job, latestJobStatus } = await setupDecidedStudy(status, { withHelperFile: true })
+            renderView(study, job, [buildEntry({ decision })], latestJobStatus)
+
+            const section = screen.getByTestId('submitted-code-files-section')
+            expect(within(section).queryByText('helper.R')).not.toBeInTheDocument()
+            expect(within(section).getByTestId('view-all-code-files-toggle')).toHaveTextContent('View submitted files')
         })
     })
 

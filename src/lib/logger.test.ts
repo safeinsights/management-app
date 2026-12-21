@@ -1,8 +1,8 @@
 import { describe, expect, it, type Mock } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     captureMessage: vi.fn(),
 }))
 

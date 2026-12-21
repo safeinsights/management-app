@@ -190,12 +190,12 @@ describe('CodePostSubmissionView', () => {
     })
 
     describe('code files section', () => {
-        it('renders a standalone Code files section with the submitted code table', async () => {
+        it('renders a standalone Files section with the submitted code table', async () => {
             const { study, job } = await setupSubmittedStudy()
             renderView(study, job)
 
             const section = screen.getByTestId('submitted-code-files-section')
-            expect(within(section).getByRole('heading', { name: 'Code files' })).toBeInTheDocument()
+            expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
             expect(within(section).getByTestId('submitted-code-table')).toBeInTheDocument()
         })
 
@@ -208,10 +208,10 @@ describe('CodePostSubmissionView', () => {
             expect(within(section).queryByText('helper.R')).not.toBeInTheDocument()
 
             const toggle = within(section).getByTestId('view-all-code-files-toggle')
-            expect(toggle).toHaveTextContent('View all code files')
+            expect(toggle).toHaveTextContent('View submitted files')
         })
 
-        it('expands all files when "View all code files" is clicked', async () => {
+        it('expands all files when "View submitted files" is clicked', async () => {
             const { study, job } = await setupSubmittedStudy()
             renderView(study, job)
 
@@ -221,7 +221,7 @@ describe('CodePostSubmissionView', () => {
             const section = screen.getByTestId('submitted-code-files-section')
             expect(within(section).getByText('main.R')).toBeInTheDocument()
             expect(within(section).getByText('helper.R')).toBeInTheDocument()
-            expect(screen.getByTestId('view-all-code-files-toggle')).toHaveTextContent('Hide code files')
+            expect(screen.getByTestId('view-all-code-files-toggle')).toHaveTextContent('Hide submitted files')
         })
 
         it('renders read-only star (no button role), no delete control, and eye icon as a preview button', async () => {
@@ -328,7 +328,7 @@ describe('CodePostSubmissionView', () => {
             expect(banner).not.toHaveTextContent('Code submitted to')
         })
 
-        it('renders the Code files section (not a toggle in the header) and the feedback section', async () => {
+        it('renders the Files section (not a toggle in the header) and the feedback section', async () => {
             const { study, job } = await setupSubmittedStudy()
             renderView(study, job, {
                 submissionVersion: 2,

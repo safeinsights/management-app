@@ -20,8 +20,8 @@ import { Routes } from '@/lib/routes'
 import { EMPTY_CELL } from '@/lib/dates'
 import { OrgStudyAgreements } from './org-study-agreements'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         // Implementations, not mockResolvedValue: mockReset restores these but wipes a value set

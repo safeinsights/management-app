@@ -12,6 +12,8 @@ import {
     readTestSupportFile,
     renderWithProviders,
     screen,
+    spyOnInstantScrolls,
+    stubResizeObserver,
     userEvent,
     vi,
     waitFor,
@@ -30,6 +32,7 @@ import {
     decryptedSummary,
     historyKeySummary,
     keyAttemptOutcome,
+    openRowOnScreen,
     type RunOutputs,
 } from './code-run-history'
 import { DecryptAndViewOutputs } from './decrypt-and-view-outputs'
@@ -540,6 +543,67 @@ describe('CodeRunHistory decryption focus and announcements', () => {
             expect(viewButton(container)).toHaveFocus()
         },
     )
+})
+
+const placedAt = (top: number, height = 100) => {
+    const element = document.createElement('div')
+    element.getBoundingClientRect = () => ({ top, bottom: top + height, height }) as DOMRect
+    return element
+}
+
+describe('openRowOnScreen', () => {
+    it('picks the topmost open row below the app header', () => {
+        window.innerHeight = 1024
+        const upper = placedAt(300)
+        expect(openRowOnScreen([placedAt(600), upper])).toBe(upper)
+    })
+
+    it('counts a row whose header scrolled away while its body fills the screen', () => {
+        window.innerHeight = 1024
+        const long = placedAt(-400, 1200)
+        expect(openRowOnScreen([placedAt(500), long])).toBe(long)
+    })
+
+    it('skips a row that only peeks in at the edge of the screen', () => {
+        window.innerHeight = 1024
+        const read = placedAt(400, 300)
+        expect(openRowOnScreen([placedAt(-500, 600), read, placedAt(1000, 300)])).toBe(read)
+        expect(openRowOnScreen([placedAt(1000, 300)])).toBeUndefined()
+        expect(openRowOnScreen([placedAt(-500, 600)])).toBeUndefined()
+    })
+
+    it('finds nothing when every open row is off screen', () => {
+        window.innerHeight = 1024
+        expect(openRowOnScreen([placedAt(-100, 164), placedAt(1024), placedAt(2000)])).toBeUndefined()
+        expect(openRowOnScreen([])).toBeUndefined()
+    })
+})
+
+describe('CodeRunHistory decryption keeps an open row in place', () => {
+    it('holds the open row when the outputs above it change height, and focuses without scrolling', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const instantScrolls = spyOnInstantScrolls()
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container } = await setupRuns()
+        await openHistory(container)
+        const row = rows(container)[0]
+        await expandRow(row)
+        window.innerHeight = 1024
+        const latestOutputs = () =>
+            within(within(container).getByTestId('code-run-card')).queryByTestId('code-run-outputs')
+        row.getBoundingClientRect = () => {
+            const top = latestOutputs() ? 751 : 885
+            return { top, bottom: top + 100, height: 100 } as DOMRect
+        }
+
+        await unlockLatest(container)
+        await screen.findByText(/^Outputs decrypted\./)
+        fireBodyResize()
+
+        expect(instantScrolls()).toEqual([{ top: -134, behavior: 'instant' }])
+        expect(outputsTitleIn(latestOutputs()!)).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    })
 })
 
 describe('CodeRunHistory expanded row', () => {
