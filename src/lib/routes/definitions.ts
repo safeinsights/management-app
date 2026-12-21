@@ -17,6 +17,10 @@ export const NoParams = z.object({})
 
 export const SemgrepRulesetVersionParams = z.object({ version: rulesetVersionSchema })
 
+export const StudyIdParams = z.object({
+    studyId: z.uuid('Study ID must be a valid UUID'),
+})
+
 export const InviteParams = z.object({
     inviteId: z.uuid('Invite ID must be a valid UUID'),
 })
@@ -85,6 +89,9 @@ export const Routes = {
     ),
 
     studyCode: makeRoute(({ orgSlug, studyId }) => `/${orgSlug}/study/${studyId}/code`, StudyParams),
+
+    // The MicroVM IDE launch tab (src/app/ide). No org slug, so 'ide' is in paths.ts NON_ORG_PREFIXES.
+    ide: makeRoute(({ studyId }) => `/ide/${studyId}`, StudyIdParams),
 
     studyResubmit: makeRoute(({ orgSlug, studyId }) => `/${orgSlug}/study/${studyId}/resubmit`, StudyParams),
 

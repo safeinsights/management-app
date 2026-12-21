@@ -17,6 +17,7 @@ import {
     type RulesetPointer,
     type RulesetRequest,
 } from '@/lib/semgrep-rulesets/schemas'
+import { mapLimited } from '@/lib/map-limited'
 import { getText, listKeys, putText, RulesetPreconditionFailed } from './s3'
 
 const CONCURRENCY = 8
@@ -25,19 +26,6 @@ const CREATE_VERSION_ATTEMPTS = 5
 const envPrefix = (env: RulesetEnv) => `rulesets/${env}/`
 const pointerKey = (env: RulesetEnv) => `${envPrefix(env)}${RULESET_POINTER_FILE}`
 const requestKey = (env: RulesetEnv, requestId: string) => `${envPrefix(env)}requests/${requestId}.json`
-
-async function mapLimited<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<R[]> {
-    const results: R[] = new Array(items.length)
-    let next = 0
-    const worker = async () => {
-        while (next < items.length) {
-            const index = next++
-            results[index] = await run(items[index])
-        }
-    }
-    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker))
-    return results
-}
 
 // Lists before reading: across accounts, a GetObject on a missing key can answer 403 rather than 404.
 async function readIfPresent(key: string) {
@@ -81,13 +69,16 @@ export async function listManifests(
 ): Promise<{ manifests: RulesetManifest[]; total: number }> {
     const numbers = await listVersionNumbers(env)
     const newest = numbers.slice(-limit).reverse()
-    const manifests = await mapLimited(newest, (number) => readManifest(env, `v${number}`))
+    const manifests = await mapLimited(newest, CONCURRENCY, (number) => readManifest(env, `v${number}`))
     return { manifests: manifests.filter((manifest) => manifest !== null), total: numbers.length }
 }
 
 export async function readVersionFiles(env: RulesetEnv, manifest: RulesetManifest): Promise<RulesetDraftFile[]> {
     const prefix = rulesetVersionPrefix(env, manifest.version)
-    return mapLimited(manifest.files, async (path) => ({ path, content: (await getText(`${prefix}${path}`)).body }))
+    return mapLimited(manifest.files, CONCURRENCY, async (path) => ({
+        path,
+        content: (await getText(`${prefix}${path}`)).body,
+    }))
 }
 
 export type CreateVersionInput = {
@@ -120,7 +111,9 @@ export async function createVersion({ env, files, changeNote, author, source }: 
             if (error instanceof RulesetPreconditionFailed && attempt < CREATE_VERSION_ATTEMPTS) continue
             throw error
         }
-        await mapLimited(draft, (file) => putText(`${prefix}${file.path}`, file.content, { ifNoneMatch: '*' }))
+        await mapLimited(draft, CONCURRENCY, (file) =>
+            putText(`${prefix}${file.path}`, file.content, { ifNoneMatch: '*' }),
+        )
         return manifest
     }
 }

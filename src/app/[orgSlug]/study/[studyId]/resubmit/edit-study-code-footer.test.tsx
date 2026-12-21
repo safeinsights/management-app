@@ -122,7 +122,6 @@ const renderFooter = (
         studyId?: string
         initialNote?: string
         mainFileName?: string
-        fileNames?: string[]
         filesEdited?: boolean
         withNoteInput?: boolean
         blockedReason?: string | null
@@ -144,7 +143,6 @@ const renderFooter = (
             {opts.extra}
             <EditStudyCodeFooter
                 mainFileName={opts.mainFileName ?? ''}
-                fileNames={opts.fileNames ?? []}
                 blockedReason={opts.blockedReason ?? null}
                 onSubmitAttempt={opts.onSubmitAttempt ?? (() => {})}
                 filesEdited={opts.filesEdited ?? false}
@@ -169,13 +167,13 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
     })
 
     it('is enabled when no main file is selected', () => {
-        renderFooter({ initialNote: wordsString(10), mainFileName: '', fileNames: ['a.R', 'b.R'] })
+        renderFooter({ initialNote: wordsString(10), mainFileName: '' })
         expect(screen.getByRole('button', { name: 'Resubmit code for review' })).toBeEnabled()
     })
 
     it('flags an empty resubmission note with the card wording instead of opening the modal', async () => {
         const user = userEvent.setup()
-        renderFooter({ mainFileName: 'main.R', fileNames: ['main.R'], withNoteInput: true })
+        renderFooter({ mainFileName: 'main.R', withNoteInput: true })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -186,7 +184,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
 
     it('treats a whitespace-only note as empty', async () => {
         const user = userEvent.setup()
-        renderFooter({ initialNote: '   ', mainFileName: 'main.R', fileNames: ['main.R'], withNoteInput: true })
+        renderFooter({ initialNote: '   ', mainFileName: 'main.R', withNoteInput: true })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -196,7 +194,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
 
     it('moves focus to the flagged note when it is the only invalid field', async () => {
         const user = userEvent.setup()
-        renderFooter({ mainFileName: 'main.R', fileNames: ['main.R'], withNoteInput: true })
+        renderFooter({ mainFileName: 'main.R', withNoteInput: true })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -212,7 +210,6 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
         renderFooter({
             initialNote: wordsString(5),
             blockedReason: SELECT_MAIN_FILE_MESSAGE,
-            fileNames: ['a.R'],
             onSubmitAttempt,
         })
 
@@ -225,7 +222,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
     it('reports the attempt on a clean click too, so a stale message clears', async () => {
         const user = userEvent.setup()
         const onSubmitAttempt = vi.fn()
-        renderFooter({ initialNote: wordsString(5), mainFileName: 'main.R', fileNames: ['main.R'], onSubmitAttempt })
+        renderFooter({ initialNote: wordsString(5), mainFileName: 'main.R', onSubmitAttempt })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -243,7 +240,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
 
     it('moves focus to the files error when the files are what block the submit', async () => {
         const user = userEvent.setup()
-        renderFooter({ initialNote: wordsString(5), blockedReason: SELECT_MAIN_FILE_MESSAGE, fileNames: ['a.R'] })
+        renderFooter({ initialNote: wordsString(5), blockedReason: SELECT_MAIN_FILE_MESSAGE })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -263,7 +260,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
 
     it('does not open the modal when files are present but the note is empty', async () => {
         const user = userEvent.setup()
-        renderFooter({ mainFileName: 'main.R', fileNames: ['main.R'], withNoteInput: true })
+        renderFooter({ mainFileName: 'main.R', withNoteInput: true })
 
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -277,7 +274,6 @@ describe('EditStudyCodeFooter — confirmation modal', () => {
         renderFooter({
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
         })
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -297,7 +293,6 @@ describe('EditStudyCodeFooter — confirmation modal', () => {
             studyId,
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
         })
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -316,7 +311,6 @@ describe('EditStudyCodeFooter — confirmation modal', () => {
             studyId,
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
         })
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -328,14 +322,13 @@ describe('EditStudyCodeFooter — confirmation modal', () => {
         expect(await codeSubmissionsOf(jobId)).toBe(1)
     })
 
-    it('resubmits the selected files and note when "Resubmit code" is confirmed', async () => {
+    it('resubmits the workspace files and note when "Resubmit code" is confirmed', async () => {
         const { studyId, jobId } = await setupResubmittableCode({ 'main.R': 'print(1)', 'helper.R': 'f <- 1' })
         const user = userEvent.setup()
         renderFooter({
             studyId,
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R', 'helper.R'],
         })
         await user.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
 
@@ -401,7 +394,7 @@ describe('EditStudyCodeFooter — Previous step', () => {
     it('steps back when only files have been edited this session', async () => {
         const user = userEvent.setup()
         memoryRouter.setCurrentUrl('/start')
-        renderFooter({ mainFileName: 'main.R', fileNames: ['main.R'], filesEdited: true })
+        renderFooter({ mainFileName: 'main.R', filesEdited: true })
 
         await user.click(screen.getByRole('button', { name: 'Previous step' }))
 
@@ -557,7 +550,6 @@ describe('EditStudyCodeFooter: collaborative note sync', () => {
         renderFooter({
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             collaborative: true,
             extra: <PublishNoteProvider provider={note.provider} />,
         })
@@ -579,7 +571,6 @@ describe('EditStudyCodeFooter: collaborative note sync', () => {
             studyId,
             initialNote: wordsString(10),
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             collaborative: true,
             extra: <PublishNoteProvider provider={note.provider} />,
         })
