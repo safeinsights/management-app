@@ -3,8 +3,8 @@ import { db, insertTestOrg, insertTestUser, faker, testEmail } from '@/tests/uni
 
 const mockProdEnv = vi.hoisted(() => ({ value: false }))
 
-vi.mock('./config', async (importOriginal) => {
-    const original = await importOriginal<typeof import('./config')>()
+vi.mock(import('./config'), async (importOriginal) => {
+    const original = await importOriginal()
     return {
         ...original,
         get PROD_ENV() {
@@ -267,8 +267,8 @@ describe('syncUserToDatabaseWithConflictResolution', () => {
 describe('syncUserToDatabase in production', () => {
     it('should throw an exception on email conflict in production', async () => {
         vi.resetModules()
-        vi.doMock('./config', async (importOriginal) => {
-            const original = await importOriginal<typeof import('./config')>()
+        vi.doMock(import('./config'), async (importOriginal) => {
+            const original = await importOriginal()
             return {
                 ...original,
                 PROD_ENV: true,

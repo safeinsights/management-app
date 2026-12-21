@@ -48,8 +48,8 @@ const memoryRouter = (RouterMock as any).memoryRouter as { asPath: string; setCu
 // Real by default, so a status comes from the study's rows. A test overrides it only for a transport
 // failure, which a real action never throws, or under timers jumped past pg-pool's 10s idle timeout,
 // whose firing would close the client the test transaction runs on.
-vi.mock('@/server/actions/editor.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/editor.actions')>()
+vi.mock(import('@/server/actions/editor.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, getStudyStatusAction: vi.fn(actual.getStudyStatusAction) }
 })
 

@@ -3,9 +3,9 @@
 import type { ReactNode } from 'react'
 import { Flex, Text } from '@mantine/core'
 import { DataTable } from 'mantine-datatable'
-import { InfoIcon } from '@phosphor-icons/react'
 import dayjs from 'dayjs'
 import { SORT_ICONS } from '@/components/data-table-sort-icons'
+import { InfoIcon } from '@/components/icons'
 import { InfoTooltip } from '@/components/tooltip'
 import { UserAvatar } from '@/components/user-avatar'
 import type { OrgUserReturn } from '@/server/actions/org.actions'
@@ -22,6 +22,7 @@ const PermissionHeader = (
     <Flex align="center">
         <span>Permission</span>
         <InfoTooltip
+            events={{ hover: true, focus: true, touch: true }}
             label={
                 <Flex direction="column">
                     <Text w="b" mb="xs">
@@ -36,7 +37,7 @@ const PermissionHeader = (
                 </Flex>
             }
         >
-            <InfoIcon />
+            <InfoIcon aria-label="About permissions" />
         </InfoTooltip>
     </Flex>
 )

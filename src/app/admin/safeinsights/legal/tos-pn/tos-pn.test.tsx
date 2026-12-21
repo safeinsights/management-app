@@ -16,8 +16,8 @@ import {
 import { TosPnPanel } from './tos-pn'
 
 // Implementations go to vi.fn (not mockResolvedValue) so mockReset keeps them between tests.
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async () => 'https://mock-signed-url.example.com/file'),
@@ -26,8 +26,8 @@ vi.mock('@/server/aws', async (importOriginal) => {
 })
 
 // Mocking `@/server/aws` does not reach storage's own import of it.
-vi.mock('@/server/storage', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/storage')>()),
+vi.mock(import('@/server/storage'), async (importOriginal) => ({
+    ...(await importOriginal()),
     fetchFileContents: vi.fn(async () => new Blob(['# Terms of Service'])),
 }))
 

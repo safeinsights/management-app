@@ -361,7 +361,7 @@ write_host_env() {
         echo "# Written by ./bin/docker-e2e for the host-browser session of $project."
         echo "E2E_BASE_URL=http://localhost:$app_port"
         echo "E2E_EXTERNAL_SERVER=1"
-        echo "DATABASE_URL=postgres://si:si@localhost:$db_port/si_e2e"
+        echo "DATABASE_URL=postgres://si:si@localhost:$db_port/si_e2e" # nosemgrep: secret-connection-string-password
         echo "S3_ENDPOINT=http://localhost:$s3_port"
         echo "S3_BROWSER_ENDPOINT=http://localhost:$s3_port"
         echo "PLAYWRIGHT_CLI_SESSION=$project"

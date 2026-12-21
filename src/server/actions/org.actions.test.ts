@@ -35,8 +35,8 @@ import { isActionError } from '@/lib/errors'
 
 beforeEach(enableClerkOrgSync)
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn().mockResolvedValue('https://mock-signed-url.example.com/file'),

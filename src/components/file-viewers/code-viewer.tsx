@@ -101,6 +101,7 @@ export function CodeViewer({ code, language, fileName, withBorder = false, wrapL
                 fz="sm"
                 className={wrapLines ? 'pre-wrap' : undefined}
             >
+                {/* nosemgrep: react-dangerouslysetinnerhtml -- highlight.js escapes the source text */}
                 <code className={`language-${language}`} dangerouslySetInnerHTML={{ __html: highlightedCode }} />
             </Box>
         </ScrollArea>

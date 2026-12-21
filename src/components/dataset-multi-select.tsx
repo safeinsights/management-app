@@ -4,6 +4,7 @@ import { FC, type FocusEventHandler, type ReactNode, useEffect, useRef, useState
 import { MultiSelect } from '@mantine/core'
 import { CaretUpDownIcon } from '@phosphor-icons/react'
 import { captureError } from '@/components/errors'
+import { nativeFieldProps } from '@/components/form-field'
 import { useOrgDataSources } from '@/hooks/use-org-data-sources'
 import { isPermissionDenied, isStaleDeploymentError } from '@/lib/errors'
 
@@ -14,7 +15,7 @@ interface DatasetMultiSelectProps {
     onChange: (value: string[]) => void
     onBlur?: FocusEventHandler<HTMLInputElement>
     error?: ReactNode
-    /** Set when a surrounding `FormField` renders the error message, to avoid rendering it twice. */
+    /** Set inside a `FormField` with a description: it renders the error and help text, and the input is described by both. */
     suppressOwnError?: boolean
     required?: boolean
     /** Pass `''` for a field with no placeholder text; the control itself stays visible. */
@@ -95,6 +96,9 @@ export const DatasetMultiSelect: FC<DatasetMultiSelectProps> = ({
         isAwaitingValue,
         orgSlug,
     })
+    const errorProps = suppressOwnError
+        ? nativeFieldProps(error, { required, description: true })
+        : { error, 'aria-required': required || undefined }
 
     return (
         <MultiSelect
@@ -103,12 +107,7 @@ export const DatasetMultiSelect: FC<DatasetMultiSelectProps> = ({
             value={shownValue}
             onChange={onChange}
             onBlur={onBlur}
-            error={error}
-            // Truthy only so the inner wrapper folds the description id into `describedBy`; the
-            // surrounding FormField renders the visible text (OTTER-647).
-            description={suppressOwnError ? true : undefined}
-            aria-required={required || undefined}
-            inputWrapperOrder={suppressOwnError ? ['input'] : undefined}
+            {...errorProps}
             placeholder={fieldPlaceholder}
             disabled={isDisabled}
             searchable={false}

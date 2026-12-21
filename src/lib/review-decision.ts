@@ -4,6 +4,9 @@ import type { CodeDecisionStatus } from '@/lib/study-job-status'
 export type Decision = 'approve' | 'needs-clarification' | 'reject'
 export type CodeDecision = Exclude<Decision, 'reject'>
 
+export const PROPOSAL_DECISIONS: readonly Decision[] = ['approve', 'needs-clarification', 'reject']
+export const CODE_DECISIONS: readonly CodeDecision[] = ['approve', 'needs-clarification']
+
 const DECISION_TO_REVIEW: Record<Decision, ReviewDecision> = {
     approve: 'APPROVE',
     'needs-clarification': 'NEEDS-CLARIFICATION',

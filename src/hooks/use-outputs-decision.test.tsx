@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
+import * as Y from 'yjs'
 import {
     act,
     createTestQueryWrapper,
@@ -17,6 +18,8 @@ import {
 } from '@/tests/unit.helpers'
 import { notifications } from '@mantine/notifications'
 import { memoryRouter } from 'next-router-mock'
+import { createFakeYjsProvider } from '@/tests/yjs.helpers'
+import { OUTPUTS_DECISION_MAP_NAME } from '@/lib/collaboration-documents'
 import { lexicalJson } from '@/lib/lexical'
 import { Routes } from '@/lib/routes'
 import {
@@ -27,7 +30,10 @@ import {
     OUTPUTS_FEEDBACK_MAX_CHARACTERS,
 } from '@/lib/outputs-review'
 import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
-import { OutputsReviewFeedbackProviderShare } from '@/lib/realtime/outputs-review-feedback-provider-context'
+import {
+    OutputsReviewFeedbackProviderShare,
+    usePublishOutputsReviewFeedbackProvider,
+} from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import { useOutputsDecision } from './use-outputs-decision'
@@ -261,6 +267,53 @@ describe('useOutputsDecision retried after a failure', () => {
         const retryHid = hide.mock.invocationCallOrder.at(-1)!
         expect(retryHid).toBeGreaterThan(failureShown)
         expect(retryHid).toBeLessThan(successShown)
+    })
+})
+
+// The map name is what finds a draft saved before this page load, so both directions are checked against it.
+describe('useOutputsDecision with a collaborative provider', () => {
+    const renderWithDocument = (doc: Y.Doc) => {
+        const provider = createFakeYjsProvider(doc)
+        const published = provider as unknown as Parameters<
+            ReturnType<typeof usePublishOutputsReviewFeedbackProvider>
+        >[0]
+        const ids = { orgSlug: 'openstax', studyId: faker.string.uuid(), jobId: faker.string.uuid() }
+        const PublishProvider = () => {
+            const publish = usePublishOutputsReviewFeedbackProvider()
+            useEffect(() => publish(published), [publish])
+            return null
+        }
+        const QueryWrapper = createTestQueryWrapper()
+        const wrapper = ({ children }: { children: ReactNode }) => (
+            <QueryWrapper>
+                <OutputsReviewFeedbackProviderShare>
+                    <PublishProvider />
+                    {children}
+                </OutputsReviewFeedbackProviderShare>
+            </QueryWrapper>
+        )
+        const hook = renderHook(() => useOutputsDecision({ labName: LAB, decryptedFiles: [], ...ids }), { wrapper })
+        act(() => provider.triggerSynced())
+        return hook
+    }
+
+    it('restores the decision saved in the outputs review document', async () => {
+        const doc = new Y.Doc()
+        doc.getMap(OUTPUTS_DECISION_MAP_NAME).set('decision', 'share-feedback-only')
+
+        const { result } = renderWithDocument(doc)
+
+        await waitFor(() => expect(result.current.selected).toBe('share-feedback-only'))
+    })
+
+    it('writes the chosen decision into the outputs review document', () => {
+        const doc = new Y.Doc()
+        const { result } = renderWithDocument(doc)
+
+        act(() => result.current.onSelect('share-outputs'))
+
+        expect(result.current.selected).toBe('share-outputs')
+        expect(doc.getMap(OUTPUTS_DECISION_MAP_NAME).get('decision')).toBe('share-outputs')
     })
 })
 

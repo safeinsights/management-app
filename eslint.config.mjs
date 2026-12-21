@@ -318,6 +318,21 @@ const eslintConfig = [
         files: ['src/database/job-status-writer.ts'],
         rules: { 'no-restricted-syntax': ['error', noProcessEnv] },
     },
+    // Semgrep cannot parse `importOriginal<typeof import('…')>()` and skips the rest of the file.
+    // No other block sets no-restricted-syntax for these files, so this one does not replace another.
+    {
+        files: ['**/*.test.{ts,tsx}', 'tests/vitest.setup.ts'],
+        rules: {
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector: 'TSImportType',
+                    message:
+                        "Semgrep cannot parse `typeof import('…')`. Use vi.mock(import('…'), async (importOriginal) => …) or `import type * as X`.",
+                },
+            ],
+        },
+    },
     // Job statuses change only through the transition table (OTTER-973).
     {
         files: ['src/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}', 'bin/**/*.ts'],

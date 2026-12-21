@@ -4,8 +4,8 @@ import { captureRequestError } from '@sentry/nextjs'
 import { onRequestError } from './instrumentation'
 import { actionResult } from '@/lib/utils'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     captureRequestError: vi.fn(),
 }))
 

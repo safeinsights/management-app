@@ -7,9 +7,13 @@ import { RequiredIndicator } from '@/components/required-indicator'
 import { DecisionRadio } from '@/components/study/decision-radio'
 import { fieldErrorId, FieldErrorBox, radioGroupAria, useWidgetBlur } from '@/components/form-field'
 import { DecisionFeedbackEditor } from './decision-feedback-editor'
-import { usePublishCodeReviewFeedbackProvider } from '@/lib/realtime/code-review-feedback-provider-context'
-import { codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
-import type { CodeDecision } from '@/lib/review-decision'
+import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
+import {
+    useCodeReviewFeedbackProvider,
+    usePublishCodeReviewFeedbackProvider,
+} from '@/lib/realtime/code-review-feedback-provider-context'
+import { CODE_DECISION_MAP_NAME, codeReviewFeedbackDocName } from '@/lib/collaboration-documents'
+import { CODE_DECISIONS, type CodeDecision } from '@/lib/review-decision'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 const SECTION_HEADING_ID = 'code-review-decision-heading'
@@ -22,6 +26,7 @@ type CodeReviewFeedbackSectionProps = {
     jobId: string
     decisionValue: CodeDecision | null
     onDecisionChange: (next: CodeDecision) => void
+    onDecisionRestore: (next: CodeDecision | null) => void
     onDecisionBlur: () => void
     decisionError: ReactNode
     labName: string
@@ -147,10 +152,20 @@ export function CodeReviewFeedbackSection({
     jobId,
     decisionValue,
     onDecisionChange,
+    onDecisionRestore,
     onDecisionBlur,
     decisionError,
     labName,
 }: CodeReviewFeedbackSectionProps) {
+    const provider = useCodeReviewFeedbackProvider()
+    const { select } = useYjsDecisionMap({
+        provider,
+        mapName: CODE_DECISION_MAP_NAME,
+        decisions: CODE_DECISIONS,
+        selected: decisionValue,
+        onSelect: onDecisionChange,
+        onRestore: onDecisionRestore,
+    })
     return (
         <Paper p="xxl" data-testid="code-review-section">
             <Stack gap="lg">
@@ -165,7 +180,7 @@ export function CodeReviewFeedbackSection({
                 <FeedbackEditor feedback={feedback} studyId={studyId} jobId={jobId} />
                 <DecisionRadioGroup
                     value={decisionValue}
-                    onChange={onDecisionChange}
+                    onChange={select}
                     onBlur={onDecisionBlur}
                     error={decisionError}
                     labName={labName}

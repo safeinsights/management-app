@@ -16,12 +16,18 @@ import { buildSharedFiles } from '@/lib/re-wrap-results'
 import { DECISION_NOTICES } from '@/lib/review-decision'
 import { Routes } from '@/lib/routes'
 import { actionResult } from '@/lib/utils'
-import { useOutputsDecisionMap } from '@/hooks/use-outputs-decision-map'
+import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
+import { OUTPUTS_DECISION_MAP_NAME } from '@/lib/collaboration-documents'
 import { useOutputsReviewFeedbackProvider } from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
-import { OUTPUTS_DECISION_ERRORS, OUTPUTS_FEEDBACK_MAX_CHARACTERS, type OutputsDecision } from '@/lib/outputs-review'
+import {
+    OUTPUTS_DECISION_ERRORS,
+    OUTPUTS_DECISIONS,
+    OUTPUTS_FEEDBACK_MAX_CHARACTERS,
+    type OutputsDecision,
+} from '@/lib/outputs-review'
 import type { JobFileInfo } from '@/lib/types'
 import { submitOutputsDecisionAction } from '@/server/actions/study-job.actions'
 import { queryKeys } from '@/lib/query-keys'
@@ -52,7 +58,14 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
     const [feedback, setFeedback] = useState('')
     const [selected, setSelected] = useState<OutputsDecision | null>(null)
     // The feedback restores itself from the collaborative document; the radio needs this (OTTER-758).
-    const { pushDecision } = useOutputsDecisionMap({ provider, selected, onRestore: setSelected })
+    const { select } = useYjsDecisionMap({
+        provider,
+        mapName: OUTPUTS_DECISION_MAP_NAME,
+        decisions: OUTPUTS_DECISIONS,
+        selected,
+        onSelect: setSelected,
+        onRestore: setSelected,
+    })
     // Not raised on blur: the message inserts a line that shifts "Submit decision" between
     // mousedown and mouseup, so the click misses and the reviewer has to click twice.
     const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false)
@@ -134,14 +147,6 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         setConfirming(selected)
     }, [isEmpty, isOverLimit, selected])
 
-    const onSelect = useCallback(
-        (next: OutputsDecision) => {
-            setSelected(next)
-            pushDecision(next)
-        },
-        [pushDecision],
-    )
-
     const confirmSubmit = useCallback(() => {
         if (confirming) submit(confirming)
     }, [confirming, submit])
@@ -152,7 +157,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         feedbackError,
         characterCount,
         selected,
-        onSelect,
+        onSelect: select,
         decisionError,
         confirming,
         closeModal: () => setConfirming(null),
