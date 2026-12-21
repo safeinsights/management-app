@@ -3,6 +3,7 @@
 import * as Sentry from '@sentry/nextjs'
 import { sentryScrubOptions } from '@/lib/sentry'
 import { sentryDeployOptionsFromDocument } from '@/lib/sentry-deploy'
+import { installServerActionResponseProbe } from '@/lib/server-action-response-probe'
 import { z } from 'zod'
 
 Sentry.init({
@@ -18,6 +19,8 @@ Sentry.init({
 
     ...sentryDeployOptionsFromDocument(),
 })
+
+installServerActionResponseProbe()
 
 // Zod probes `new Function` to pick its JIT, which the CSP reports as an eval violation (OTTER-679).
 z.config({ jitless: true })

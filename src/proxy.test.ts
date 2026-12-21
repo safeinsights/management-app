@@ -180,6 +180,20 @@ describe('proxy signin param sanitization', () => {
         expect(res.headers.get('location')).toBe('https://app.test/account/signin?keep=1')
     })
 
+    it('sends a server action on a dirty signin URL to the clean URL without an HTTP redirect', async () => {
+        const { proxy } = await import('./proxy')
+        const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
+        const req = new NextRequest('https://app.test/account/signin?bounce=%3Cx%3E&keep=1', {
+            method: 'POST',
+            headers: { 'next-action': '7f3a9c' },
+        })
+
+        const res = await (proxy as unknown as ProxyHandler)(auth as Mock, req)
+
+        expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-action-redirect')).toBe('/account/signin?keep=1;replace')
+    })
+
     it('drops a param repeated with one bad value', async () => {
         const { res } = await runProxy(`https://app.test/account/signin?bounce=${BOUNCE_VALUE}&bounce=%3Cx%3E`)
 
@@ -305,6 +319,26 @@ describe('proxy session marshaling failures', () => {
         expect(location).toContain(`${BOUNCE_PARAM}=${BOUNCE_VALUE}`)
     })
 
+    // A fetch follows a 3xx by replaying the POST, and Next throws on the signin HTML it gets back
+    // (MANAGEMENT-APP-3K1).
+    it('sends a signed-out server action to signin without an HTTP redirect', async () => {
+        const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
+
+        const { proxy } = await import('./proxy')
+        const req = new NextRequest('https://app.staging.safeinsights.org/dashboard', {
+            method: 'POST',
+            headers: { 'next-action': '7f3a9c' },
+        })
+
+        const res = await (proxy as unknown as ProxyHandler)(auth, req)
+
+        expect(res.status).toBe(200)
+        expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-action-redirect')).toBe(
+            `/account/signin?redirect_url=%2Fdashboard&${BOUNCE_PARAM}=${BOUNCE_VALUE};replace`,
+        )
+    })
+
     // The signup form links invitees here before they have an account.
     it.each(['/terms-of-service', '/privacy-notice'])('lets a signed-out visitor read %s', async (path) => {
         const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
@@ -350,11 +384,19 @@ describe('proxy second-factor check', () => {
         expect(res.headers.get('location')).toBe('https://app.test/account/mfa')
     })
 
-    it('refuses a server action from an unverified session', async () => {
+    it('sends a server action from an unverified session to MFA setup without an HTTP redirect', async () => {
         const res = await runProxy('/dashboard', [0, -1], serverAction)
 
-        expect(res.status).toBe(403)
+        expect(res.status).toBe(200)
         expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-action-redirect')).toBe('/account/mfa;replace')
+    })
+
+    it('sends a server action on an org the user is not in to the dashboard without an HTTP redirect', async () => {
+        const res = await runProxy('/not-my-org/dashboard', [3, 3], serverAction)
+
+        expect(res.headers.get('location')).toBeNull()
+        expect(res.headers.get('x-action-redirect')).toBe('/dashboard;replace')
     })
 
     it.each(['/account/mfa', '/account/mfa/app', '/account/mfa/sms'])(
