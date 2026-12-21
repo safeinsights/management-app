@@ -365,7 +365,7 @@ describe('CodeEnvs', async () => {
         expect(await screen.findByRole('button', { name: 'Delete Linked R' })).toHaveAttribute('data-disabled')
 
         await userEvent.click(await screen.findByRole('button', { name: /delete data source/i }))
-        await userEvent.click(await screen.findByRole('button', { name: /yes/i }))
+        await userEvent.click(await screen.findByRole('button', { name: 'Yes' }))
 
         await waitFor(() => {
             expect(screen.getByRole('button', { name: 'Delete Linked R' })).not.toHaveAttribute('data-disabled')

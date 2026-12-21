@@ -230,7 +230,7 @@ describe('DataSources', async () => {
 
         await user.click(screen.getByRole('button', { name: /delete data source/i }))
 
-        const confirmButton = await screen.findByRole('button', { name: /yes/i, hidden: true })
+        const confirmButton = await screen.findByRole('button', { name: 'Yes', hidden: true })
         await user.click(confirmButton)
 
         await waitFor(() => {
@@ -258,7 +258,7 @@ describe('DataSources', async () => {
         await waitFor(() => expect(datasetOptions).toHaveTextContent('Doomed'))
 
         await user.click(screen.getByRole('button', { name: /delete data source/i }))
-        await user.click(await screen.findByRole('button', { name: /yes/i, hidden: true }))
+        await user.click(await screen.findByRole('button', { name: 'Yes', hidden: true }))
 
         await waitFor(() => expect(datasetOptions).not.toHaveTextContent('Doomed'))
     })

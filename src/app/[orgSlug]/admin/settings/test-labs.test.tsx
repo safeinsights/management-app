@@ -236,7 +236,7 @@ describe('dropping a test lab', () => {
 
         await userEvent.click(await screen.findByRole('button', { name: dropButtonName(lab.name) }))
         // The popover renders in a portal outside the accessibility tree here.
-        await userEvent.click(await screen.findByRole('button', { name: /yes/i, hidden: true }))
+        await userEvent.click(await screen.findByRole('button', { name: 'Yes', hidden: true }))
 
         expect(await screen.findByText('No Test Labs added yet')).toBeInTheDocument()
         const rows = await db.selectFrom('orgTestLab').select('id').where('id', '=', testLabId).execute()
