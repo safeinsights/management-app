@@ -22,6 +22,7 @@ import {
 import { resubmitStudyCodeAction, saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
 import { useCodeSubmissionPresence, type CodeSubmissionPresence } from '@/hooks/use-code-submission-presence'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 interface EditCodeResubmitContextValue {
     studyId: string
@@ -163,13 +164,15 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             }),
     })
 
+    const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
+
     const resubmit = useCallback(
         (args: { mainFileName: string; fileNames: string[] }) => {
             const validation = noteForm.validate()
             if (validation.hasErrors) return
-            submitMutation.mutate(args)
+            submitOnce(args)
         },
-        [noteForm, submitMutation],
+        [noteForm, submitOnce],
     )
 
     const value = useMemo<EditCodeResubmitContextValue>(
@@ -181,20 +184,10 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             isSaving: saveMutation.isPending,
             lastSavedAt,
             resubmit,
-            isSubmitting: submitMutation.isPending,
+            isSubmitting,
             presence,
         }),
-        [
-            studyId,
-            orgName,
-            noteForm,
-            saveDraft,
-            saveMutation.isPending,
-            lastSavedAt,
-            resubmit,
-            submitMutation.isPending,
-            presence,
-        ],
+        [studyId, orgName, noteForm, saveDraft, saveMutation.isPending, lastSavedAt, resubmit, isSubmitting, presence],
     )
 
     return <EditCodeResubmitContext.Provider value={value}>{children}</EditCodeResubmitContext.Provider>

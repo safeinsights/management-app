@@ -20,8 +20,8 @@ import { STALE_DEPLOYMENT_NOTIFICATION_ID } from '@/components/errors'
 import { STALE_DEPLOYMENT_TITLE } from '@/lib/errors'
 import { getQueryClient, Providers } from '@/components/layout/providers'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     captureException: vi.fn(() => 'event-id'),
 }))
 

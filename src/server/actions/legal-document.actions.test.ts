@@ -28,8 +28,8 @@ import {
 import { fetchParticipationAgreementFromInviteIdAction } from './participation-agreement.actions'
 import { findOrCreateOrgMembership } from '@/server/db/mutations'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         // Implementations go in vi.fn, not mockResolvedValue: mockReset wipes the latter.
@@ -40,8 +40,8 @@ vi.mock('@/server/aws', async (importOriginal) => {
 
 // Mocking `@/server/aws` does not reach storage's own import of it. Echoing the key back as the
 // body means a content assertion proves the right version's file was read.
-vi.mock('@/server/storage', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/storage')>()),
+vi.mock(import('@/server/storage'), async (importOriginal) => ({
+    ...(await importOriginal()),
     fetchFileContents: vi.fn(async (path: string) => new Blob([`content of ${path}`])),
 }))
 

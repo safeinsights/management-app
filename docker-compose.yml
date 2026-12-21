@@ -78,7 +78,7 @@ services:
             postgres:
                 condition: service_healthy
         environment:
-            - DATABASE_URL=postgres://mgmnt:mgmntpass@postgres:5432/mgmnt_dev
+            - DATABASE_URL=postgres://mgmnt:mgmntpass@postgres:5432/mgmnt_dev # nosemgrep: secret-connection-string-password
             - CLERK_JWT_KEY=$CLERK_JWT_KEY
             - CLERK_SECRET_KEY=$CLERK_SECRET_KEY
             - CLERK_AUTHORIZED_PARTIES=$CLERK_AUTHORIZED_PARTIES
@@ -110,7 +110,7 @@ services:
             - CLERK_REVIEWER_PASSWORD=$CLERK_REVIEWER_PASSWORD
             - CLERK_ADMIN_EMAIL=$CLERK_ADMIN_EMAIL
             - CLERK_ADMIN_PASSWORD=$CLERK_ADMIN_PASSWORD
-            - DATABASE_URL=postgres://mgmnt:mgmntpass@postgres:5432/mgmnt_dev
+            - DATABASE_URL=postgres://mgmnt:mgmntpass@postgres:5432/mgmnt_dev # nosemgrep: secret-connection-string-password
             - S3_ENDPOINT=http://seaweedfs:8333
             - S3_BROWSER_ENDPOINT=http://127.0.0.1:8333
             - AWS_ACCESS_KEY_ID=si-local-s3

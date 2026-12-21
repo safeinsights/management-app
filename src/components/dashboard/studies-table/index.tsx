@@ -20,6 +20,7 @@ import {
 } from '@/server/actions/study-dashboard.actions'
 import { getColumns } from './columns'
 import { DeleteDraftButton } from './delete-draft-button'
+import { useNewStudyNavigation } from './new-study-button'
 import { buildRowModel } from './row-model'
 import { useStudiesTableSort } from './sort'
 import { StudiesTableView } from './studies-table-view'
@@ -159,6 +160,8 @@ export function StudiesTable({
     usePatchNavUnread({ studies, dataUpdatedAt, userId, scope, audience, orgSlug })
 
     const table = useStudiesTableRows({ studies, audience, scope, orgSlug: effectiveOrgSlug, session })
+    const newStudyHref = showNewStudyButton ? Routes.studyRequest({ orgSlug: effectiveOrgSlug }) : undefined
+    const newStudy = useNewStudyNavigation(newStudyHref)
 
     if (scope === 'user' && audience === 'researcher' && !labOrg) {
         return null
@@ -176,7 +179,9 @@ export function StudiesTable({
             audience={audience}
             title={title}
             description={description}
-            newStudyHref={showNewStudyButton ? Routes.studyRequest({ orgSlug: effectiveOrgSlug }) : undefined}
+            newStudyHref={newStudyHref}
+            isNewStudyPending={newStudy.isPending}
+            onNewStudyNavigate={newStudy.onNavigate}
             refresher={
                 showRefresher ? (
                     <Refresher

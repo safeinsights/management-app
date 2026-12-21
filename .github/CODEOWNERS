@@ -1,3 +1,9 @@
-# A team owner is not satisfied by the author's own membership, so every PR needs a second
-# shotter-devs member. Not all-devs: it contains bot accounts. See OTTER-681.
-* @safeinsights/shotter-devs
+# The AI review (enforce mode, org ruleset) approves PRs below high impact, so only these paths
+# always need a shotter-devs member. A team owner is not satisfied by the author's own membership.
+# Not all-devs: it contains bot accounts. See OTTER-681.
+/.github/ @safeinsights/shotter-devs
+/src/database/migrations/ @safeinsights/shotter-devs
+/src/lib/permissions.ts @safeinsights/shotter-devs
+/src/lib/routes/definitions.ts @safeinsights/shotter-devs
+/Jenkinsfile @safeinsights/shotter-devs
+/trivy.yaml @safeinsights/shotter-devs

@@ -72,8 +72,7 @@ const renderSingleUserSection = (props: Partial<React.ComponentProps<typeof Harn
 describe('CollaborativeResubmissionNoteSection', () => {
     it('renders the section title with the required indicator', () => {
         renderSection()
-        expect(screen.getByRole('heading', { name: /Resubmission note/ })).toBeInTheDocument()
-        expect(screen.getByLabelText('required')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Resubmission note required' })).toBeInTheDocument()
     })
 
     it('names the data partner in the guidance copy', () => {

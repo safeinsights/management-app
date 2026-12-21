@@ -3,7 +3,7 @@
 import { FC, type ReactNode } from 'react'
 import { useParams } from 'next/navigation'
 import { useEditResubmit } from '@/contexts/edit-resubmit'
-import type { NavAction } from '@/lib/study-screen'
+import type { Language } from '@/database/types'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
@@ -24,6 +24,7 @@ const RESUBMIT_EDITABLE_STATUSES = ['CHANGE-REQUESTED'] as const
 interface EditResubmitFormProps {
     header: ReactNode
     orgName: string
+    language: Language
     members: MemberOption[]
     researcherName: string
     researcherId: string
@@ -35,12 +36,12 @@ interface EditResubmitFormProps {
     studyTitle?: string | null
     /** Whether the viewer is the researcher who created the study. Gates the Researcher row. */
     isDraftCreator?: boolean
-    previousStep: NavAction
 }
 
 export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     header,
     orgName,
+    language,
     members,
     researcherName,
     researcherId,
@@ -50,7 +51,6 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     initialNote,
     studyTitle,
     isDraftCreator = false,
-    previousStep,
 }) => {
     const { studyId, form, noteForm, isSavingNote, noteLastSavedAt, websocketProvider, yjsForm } = useEditResubmit()
     const { orgSlug } = useParams<{ orgSlug: string }>()
@@ -72,6 +72,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     websocketProvider={websocketProvider}
                     step={EDIT_PROPOSAL_STEP}
                     orgName={orgName}
+                    language={language}
                     members={members}
                     researcherName={researcherName}
                     enclaveOrgSlug={enclaveOrgSlug}
@@ -96,7 +97,6 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     enclaveOrgSlug={enclaveOrgSlug}
                     orgName={orgName}
                     studyTitle={studyTitle}
-                    previousStep={previousStep}
                 />
             </PageLayout>
         </StudyKickOutProvider>

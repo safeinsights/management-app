@@ -1,7 +1,6 @@
 'use client'
 
 import { useMemo, useState, type FC } from 'react'
-import { Paper, Stack } from '@mantine/core'
 import type { HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import type { UseFormReturnType } from '@mantine/form'
 
@@ -55,50 +54,41 @@ export function CollaborativeProposalTextField({
     const isSaveStatusVisible = !!field.required || characterCount > 0
 
     return (
-        <Paper p="xxl">
-            <Stack gap="xxl">
-                <FormField
-                    inputId={inputId}
-                    label={field.label}
-                    required={field.required}
-                    description={field.description}
-                >
-                    <Editor
-                        id={docName}
-                        inputId={inputId}
-                        studyId={studyId}
-                        initialValue={initialValue}
-                        websocketProvider={websocketProvider}
-                        fz="md"
-                        contentHeight={contentHeight}
-                        isResizable={isResizable}
-                        ariaLabel={field.label}
-                        onChange={onTextChange}
-                        onBlur={onBlur}
-                        error={error}
-                        isSaveStatusVisible={isSaveStatusVisible}
-                        ariaRequired={field.required}
-                        ariaDescribedBy={fieldDescribedBy(inputId, {
-                            hasError: !!error,
-                            hasDescription: !!field.description,
-                            hasCounter: true,
-                        })}
-                        // The error takes the slot the save indicator vacates, so it shares the
-                        // counter's row instead of standing one row above it, which moved the
-                        // counter whenever the two swapped (OTTER-674, OTTER-777). Live because
-                        // the message can appear with the caret still in the field (OTTER-690).
-                        footerLeft={<FieldErrorBox fieldId={inputId} error={error} isLive />}
-                        footerRight={
-                            <CharacterCounter
-                                id={fieldCounterId(inputId)}
-                                count={characterCount}
-                                maxCharacters={field.maxCharacters}
-                            />
-                        }
+        <FormField inputId={inputId} label={field.label} required={field.required} description={field.description}>
+            <Editor
+                id={docName}
+                inputId={inputId}
+                studyId={studyId}
+                initialValue={initialValue}
+                websocketProvider={websocketProvider}
+                fz="md"
+                contentHeight={contentHeight}
+                isResizable={isResizable}
+                ariaLabel={field.label}
+                onChange={onTextChange}
+                onBlur={onBlur}
+                error={error}
+                isSaveStatusVisible={isSaveStatusVisible}
+                ariaRequired={field.required}
+                ariaDescribedBy={fieldDescribedBy(inputId, {
+                    hasError: !!error,
+                    hasDescription: !!field.description,
+                    hasCounter: true,
+                })}
+                // The error takes the slot the save indicator vacates, so it shares the
+                // counter's row instead of standing one row above it, which moved the
+                // counter whenever the two swapped (OTTER-674, OTTER-777). Live because
+                // the message can appear with the caret still in the field (OTTER-690).
+                footerLeft={<FieldErrorBox fieldId={inputId} error={error} isLive />}
+                footerRight={
+                    <CharacterCounter
+                        id={fieldCounterId(inputId)}
+                        count={characterCount}
+                        maxCharacters={field.maxCharacters}
                     />
-                </FormField>
-            </Stack>
-        </Paper>
+                }
+            />
+        </FormField>
     )
 }
 
