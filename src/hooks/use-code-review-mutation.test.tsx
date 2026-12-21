@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { vi } from 'vitest'
 import {
     act,
     beforeEach,
@@ -18,6 +19,7 @@ import {
     waitForPendingMutations,
     type Mock,
 } from '@/tests/unit.helpers'
+import { captureException } from '@sentry/nextjs'
 import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
@@ -27,6 +29,11 @@ import { useCodeReviewMutation, type SubmitCodeReviewArgs } from './use-code-rev
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { STATUS_CHECK_FAILURE_TITLE, StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import type { CodeReviewCriteria } from './use-code-review-evaluation-map'
+
+vi.mock('@sentry/nextjs', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@sentry/nextjs')>()
+    return { ...actual, captureException: vi.fn() }
+})
 
 const validFeedback = buildFeedback(60)
 const validCriteria: CodeReviewCriteria = {
@@ -259,6 +266,7 @@ describe('useCodeReviewMutation', () => {
         )
         expect(memoryRouter.asPath).toBe(Routes.studyReviewCode({ orgSlug: org.slug, studyId: study.id }))
         expect(events.events).toEqual([])
+        expect(captureException).not.toHaveBeenCalled()
     })
 
     it('a failure while the round is open still offers Try again', async () => {
@@ -281,6 +289,7 @@ describe('useCodeReviewMutation', () => {
         )
         expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
         expect(memoryRouter.asPath).toBe('/start')
+        expect(captureException).toHaveBeenCalledTimes(1)
     })
 
     it('a failed status check after a failed submit shows one generic failure and stays', async () => {
