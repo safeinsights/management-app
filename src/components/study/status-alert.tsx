@@ -1,10 +1,15 @@
-import type { ReactNode } from 'react'
-import { Alert, Text } from '@mantine/core'
+import type { FC, ReactNode } from 'react'
+import { Alert, type AlertProps, Text } from '@mantine/core'
 import { CheckCircleIcon, InfoIcon, WarningCircleIcon } from '@phosphor-icons/react/dist/ssr'
 import { LocalDateTime } from '@/components/local-date-time'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 export const STATUS_ALERT_SEPARATOR = '•'
+
+// For notices that are on the page from the start. Mantine's default role="alert" would talk over
+// the route-title announcement (OTTER-1019, OTTER-1101). An error that appears after an action keeps
+// role="alert".
+export const StaticAlert: FC<AlertProps> = (props) => <Alert role="note" {...props} />
 
 export const statusAlertTitle = (title: string, at: Date | string | null | undefined): ReactNode =>
     at ? (
@@ -50,10 +55,9 @@ const announceProps = { role: 'status', 'aria-live': 'polite', 'aria-atomic': 't
 
 export function StatusAlert({ variant, title, children, announce = false, onClose }: StatusAlertProps) {
     const { bg, accent, Icon } = VARIANTS[variant]
-    // Not Mantine's default role="alert": it would talk over the route-title announcement on every page load.
     const ariaProps = announce ? announceProps : ({ role: 'region' } as const)
     return (
-        <Alert
+        <StaticAlert
             variant="light"
             radius={0}
             bg={bg}
@@ -76,6 +80,6 @@ export function StatusAlert({ variant, title, children, announce = false, onClos
             <Text fz="sm" c={semanticColor('text.primary')}>
                 {children}
             </Text>
-        </Alert>
+        </StaticAlert>
     )
 }
