@@ -98,6 +98,25 @@ describe('FusionField', () => {
         expect(screen.queryByRole('option', { name: plain.name })).toBeNull()
     })
 
+    it('keeps every chosen Data Partner when the analysis moves to another one', async () => {
+        const { lab, first, second } = await setup({ isLabEnabled: true })
+        renderStep(lab.slug)
+
+        await userEvent.click(await fusionCheckbox())
+        await choosePartner(second.name)
+        await choosePartner(first.name)
+        await userEvent.keyboard('{Escape}')
+
+        await userEvent.click(await screen.findByTestId('org-select'))
+        await userEvent.click(await screen.findByRole('option', { name: first.name }))
+
+        await waitFor(() => expect(screen.getByTestId('org-select')).toHaveValue(first.name))
+        // Both are still pills in the Data Partners list.
+        const pills = (await partnersSelect()).closest('.mantine-MultiSelect-root')?.textContent ?? ''
+        expect(pills).toContain(first.name)
+        expect(pills).toContain(second.name)
+    })
+
     it('asks for two or more Data Partners before continuing', async () => {
         const { lab, first } = await setup({ isLabEnabled: true })
         renderStep(lab.slug)

@@ -95,6 +95,8 @@ export function useDataPartners(form: Form) {
         fusionOptions,
         partnerSlugs,
         setPartners: (partners: string[]) => store(partners, analysisSlug),
+        // Moves the analysis between the chosen Data Partners; the list of them stays as it is.
+        setAnalysis: (slug: string) => store(partnerSlugs, slug),
         analysisOptions: fusionOptions.filter((option) => chosen.has(option.value) && capableSlugs.has(option.value)),
         isAnalysisChoiceVisible: isAnalysisChoiceShown({ fusionSourceOrgSlugs: otherSlugs }),
     }

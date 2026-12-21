@@ -198,6 +198,15 @@ describe('ProposalFieldsSection Step 1 choices', () => {
         expect(terms).toEqual(['Data Partner', 'Programming language'])
         expect(values).toEqual([ORG_NAME, 'Python'])
     })
+
+    it('names every Data Partner of a fusion study, in the intro too', async () => {
+        const reviewersName = `Another Partner and ${ORG_NAME}`
+        await renderSection({ reviewersName })
+
+        expect(screen.getAllByRole('term')[0].textContent).toBe('Data Partners')
+        expect(screen.getAllByRole('definition')[0].textContent).toBe(reviewersName)
+        expect(screen.getByText(new RegExp(`^Submit your proposal to ${reviewersName} for review`))).toBeDefined()
+    })
 })
 
 describe('ProposalFieldsSection datasets field (OTTER-762)', () => {

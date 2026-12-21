@@ -8,6 +8,7 @@ import { ProposalForm } from './form'
 import { ProposalProvider } from '@/contexts/proposal'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
+import { reviewingPartnersName } from '@/lib/studies'
 import { countCharacters } from '@/lib/field-limits'
 import { STUDY_TITLE_MAX_CHARACTERS } from '@/schema/study-request'
 import { PageLayout } from '@/components/page-layout'
@@ -75,6 +76,7 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
             >
                 <ProposalForm
                     orgName={result.orgName}
+                    reviewersName={reviewingPartnersName(result)}
                     language={result.language}
                     members={memberOptions}
                     researcherName={result.researcherName}

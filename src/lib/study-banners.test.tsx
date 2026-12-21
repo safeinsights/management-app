@@ -37,6 +37,11 @@ describe('researcherProposalBanner', () => {
         })
     })
 
+    it('names everyone a fusion proposal was submitted to', () => {
+        const copy = researcherProposalBanner('PENDING-REVIEW', { dataPartner: DATA_PARTNER, submittedTo: 'A and B' })
+        expect(copy?.title).toBe('Proposal submitted to A and B')
+    })
+
     it('versions the title from the second submission onwards', () => {
         expect(researcherProposalBanner('PENDING-REVIEW', { dataPartner: DATA_PARTNER, version: 2 })?.title).toBe(
             `Proposal v2.0 resubmitted to ${DATA_PARTNER}`,

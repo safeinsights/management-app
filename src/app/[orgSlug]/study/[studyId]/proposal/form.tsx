@@ -19,6 +19,8 @@ const PROPOSAL_EDITABLE_STATUSES = ['DRAFT', 'CHANGE-REQUESTED'] as const
 interface ProposalFormProps {
     members?: MemberOption[]
     orgName?: string
+    /** Every Data Partner that reviews the proposal, as one name. Defaults to orgName. */
+    reviewersName?: string
     language: Language
     researcherName?: string
     researcherId?: string
@@ -54,6 +56,7 @@ function useProposalTabs() {
 export const ProposalForm: FC<ProposalFormProps> = ({
     members = [],
     orgName = '',
+    reviewersName = orgName,
     language,
     researcherName = '',
     researcherId = '',
@@ -85,6 +88,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
                     websocketProvider={websocketProvider}
                     step={SUBMIT_PROPOSAL_STEP}
                     orgName={orgName}
+                    reviewersName={reviewersName}
                     language={language}
                     members={members}
                     researcherName={researcherName}
@@ -116,7 +120,7 @@ export const ProposalForm: FC<ProposalFormProps> = ({
                     researcherId={researcherId}
                     enclaveOrgSlug={enclaveOrgSlug}
                     studyTitle={studyTitle}
-                    orgName={orgName}
+                    orgName={reviewersName}
                 />
             </Stack>
         </StudyKickOutProvider>

@@ -8,12 +8,13 @@ import type { ScreenComponentProps } from './types'
 export async function ProposalFeedbackScreen({ study, orgSlug, nav }: ScreenComponentProps) {
     if (!isSubmittedStudy(study)) notFound()
 
-    const { orgName, entries, studyVersion, feedbackError } = await loadProposalSubmittedData(study)
+    const { orgName, reviewersName, entries, studyVersion, feedbackError } = await loadProposalSubmittedData(study)
     return (
         <ProposalSubmitted
             orgSlug={orgSlug}
             study={study}
             orgName={orgName}
+            reviewersName={reviewersName}
             entries={entries}
             studyVersion={studyVersion}
             feedbackError={feedbackError}

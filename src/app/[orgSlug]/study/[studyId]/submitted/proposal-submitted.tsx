@@ -20,6 +20,8 @@ interface ProposalSubmittedProps {
     orgSlug: string
     study: Submitted<SelectedStudy>
     orgName: string
+    /** Every Data Partner the proposal was sent to, as one name. Defaults to orgName. */
+    reviewersName?: string
     entries: ProposalFeedbackEntry[]
     studyVersion: number
     feedbackError?: boolean
@@ -62,6 +64,7 @@ export function ProposalSubmitted({
     orgSlug,
     study,
     orgName,
+    reviewersName = orgName,
     entries,
     studyVersion,
     feedbackError,
@@ -69,6 +72,7 @@ export function ProposalSubmitted({
 }: ProposalSubmittedProps) {
     const bannerCopy = researcherProposalBanner(study.status, {
         dataPartner: orgName,
+        submittedTo: reviewersName,
         version: studyVersion,
     })
 

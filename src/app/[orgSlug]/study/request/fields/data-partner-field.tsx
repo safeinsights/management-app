@@ -31,18 +31,22 @@ interface DataPartnerFieldProps {
 
 function useDataPartnerField(form: UseFormReturnType<StudyProposalFormValues>) {
     const partners = useDataPartners(form)
-    if (!partners.isFusion) return { text: SINGLE, options: partners.singleOptions, isVisible: true, ...partners }
+    if (!partners.isFusion) {
+        return { text: SINGLE, options: partners.singleOptions, isVisible: true, onPick: undefined, ...partners }
+    }
 
     return {
         text: ANALYSIS,
         options: partners.analysisOptions,
         isVisible: partners.isAnalysisChoiceVisible,
+        onPick: (slug: string | null) => partners.setAnalysis(slug ?? ''),
         ...partners,
     }
 }
 
 export const DataPartnerField: FC<DataPartnerFieldProps> = ({ form, isLocked, lockedOrgName, isLockedFusion }) => {
-    const { text, options, isVisible, isLoading } = useDataPartnerField(form)
+    const { text, options, isVisible, isLoading, onPick } = useDataPartnerField(form)
+    const inputProps = form.getInputProps('orgSlug')
     const lockedLabel = isLockedFusion ? ANALYSIS.label : SINGLE.label
 
     if (isLocked) return <ReadOnlyField label={lockedLabel} value={lockedOrgName || form.getValues().orgSlug} />
@@ -71,7 +75,8 @@ export const DataPartnerField: FC<DataPartnerFieldProps> = ({ form, isLocked, lo
                 disabled={isLoading}
                 searchable
                 nothingFoundMessage="Nothing found"
-                {...form.getInputProps('orgSlug')}
+                {...inputProps}
+                onChange={onPick ?? inputProps.onChange}
                 {...nativeFieldProps(error, { required: true, description: text.description })}
             />
         </FormField>

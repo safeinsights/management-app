@@ -14,6 +14,8 @@ export type BannerCopy = {
 
 export type BannerParams = {
     dataPartner: string
+    /** Everyone a submission went to, as one name, when that is more than dataPartner. */
+    submittedTo?: string
     /** Submission round. Anything above 1 renders the resubmission title. */
     version?: number
 }
@@ -36,13 +38,13 @@ const resubmissionTitle = (noun: string, dataPartner: string, version: number) =
 
 export function researcherProposalBanner(
     status: StudyStatus,
-    { dataPartner, version = 1 }: BannerParams,
+    { dataPartner, submittedTo = dataPartner, version = 1 }: BannerParams,
 ): BannerCopy | null {
     switch (status) {
         case 'PENDING-REVIEW':
             return {
                 variant: STATUS_ALERT_VARIANT.informative,
-                title: resubmissionTitle('Proposal', dataPartner, version),
+                title: resubmissionTitle('Proposal', submittedTo, version),
                 body: AWAITING_PROPOSAL_REVIEW,
             }
         case 'CHANGE-REQUESTED':

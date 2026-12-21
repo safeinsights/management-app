@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import type { SelectedStudy } from '@/server/actions/study.actions'
-import { decisionTimestampForProposalHeader, draftHasStep2Progress } from './studies'
+import { decisionTimestampForProposalHeader, draftHasStep2Progress, reviewingPartnersName } from './studies'
 
 const submittedAt = new Date('2025-04-16T10:00:00Z')
 const approvedAt = new Date('2026-04-20T10:00:00Z')
@@ -154,4 +154,15 @@ describe('draftHasStep2Progress', () => {
             expect(draftHasStep2Progress({ ...emptyDraftStep2, [field]: lexicalJson })).toBe(true)
         },
     )
+})
+
+describe('reviewingPartnersName', () => {
+    it('is the Data Partner of an ordinary study', () => {
+        expect(reviewingPartnersName({ orgName: 'Solo', fusionParticipants: [] })).toBe('Solo')
+    })
+
+    it('lists every Data Partner of a fusion study by name, whichever runs the analysis', () => {
+        const fusionParticipants = [{ name: 'Zeta' }, { name: 'Alpha' }, { name: 'Mid' }]
+        expect(reviewingPartnersName({ orgName: 'Zeta', fusionParticipants })).toBe('Alpha, Mid, and Zeta')
+    })
 })
