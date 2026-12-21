@@ -1,5 +1,6 @@
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test'
 import dotenv from 'dotenv'
+import { selectedBrowserProjects } from './tests/browser-projects'
 import { testsCoverageSourceFilter } from './tests/coverage.mjs'
 import { IS_CI, E2E_TIMEOUT, E2E_TIMEOUT_LONG, E2E_EXPECT_TIMEOUT } from './tests/e2e.helpers'
 
@@ -21,7 +22,7 @@ const BROWSER_PROJECT_IGNORE = ['**/a11y.spec.ts', '**/deployed/**', '**/editor/
 
 // One desktop browser per run: browsers sharing a run race on global state (Terms of Service
 // drafts, the legal user's one acknowledgement), which global setup reseeds per run. PR checks run
-// chromium; .github/workflows/e2e-browsers.yml runs firefox and webkit nightly, one run each.
+// chromium; .github/workflows/e2e-browsers.yml runs firefox nightly (webkit waits on a race fix).
 const DESKTOP_BROWSERS = {
     chromium: devices['Desktop Chrome'],
     firefox: devices['Desktop Firefox'],
@@ -47,6 +48,20 @@ const hostBrowserProjects = HOST_BROWSER_MODE
           },
       ].filter((project) => project.name !== E2E_BROWSER)
     : []
+
+// Workers load this file too, without the command line's --project, so only the runner checks it.
+// --ui picks its projects in the UI.
+const isRunnerProcess =
+    process.env.TEST_WORKER_INDEX === undefined && !process.argv.some((arg) => arg.startsWith('--ui'))
+if (HOST_BROWSER_MODE && isRunnerProcess) {
+    const browsers = selectedBrowserProjects(process.argv.slice(2), [
+        E2E_BROWSER,
+        ...hostBrowserProjects.map((project) => project.name),
+    ])
+    if (browsers.length > 1) {
+        throw new Error(`Run one browser project at a time (selected: ${browsers.join(', ')}); see E2E_BROWSER above.`)
+    }
+}
 
 const reporters: ReporterDescription[] = []
 if (process.argv.includes('--ui')) {

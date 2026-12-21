@@ -55,8 +55,9 @@ usage() {
     echo "                        cannot reach SeaweedFS then, so plain runs and --ui are refused in it."
     echo "  --host-run            In a --host session: fresh database and app server, then 'playwright test'"
     echo "                        on this machine."
-    echo "                        Runs chromium + a11y (as in Docker) unless the arguments name a --project or --ui."
-    echo "                        Host-only projects: webkit, firefox, chrome, msedge; --project='*' runs all."
+    echo "                        Runs \${E2E_BROWSER:-chromium} + a11y unless the arguments name a --project or --ui."
+    echo "                        Host-only projects: webkit, firefox, chrome, msedge. One browser project per"
+    echo "                        run: browsers in one run race on global state, so the config refuses more."
     echo "                        A second host run in this checkout waits for the first."
     echo "  --host-exec -- <cmd>  In a --host session: run a command on this machine with $HOST_ENV_FILE"
     echo "                        loaded, e.g. pnpm exec playwright-cli (its session is named after the project)."
@@ -79,9 +80,9 @@ usage() {
     echo "  $0 --down                                 # End the session"
     echo "  $0 --up --host                            # Start a session for browsers on this machine"
     echo "  $0 --host-run                             # Whole suite (chromium + a11y) on this machine"
-    echo "  $0 --host-run -- --project='*'            # Whole suite in every host browser"
+    echo "  $0 --host-run -- --project=firefox        # Whole suite in one other host browser"
     echo "  $0 --host-run -- --project=webkit --headed tests/signin.spec.ts"
-    echo "  $0 --host-run -- --ui                     # Playwright UI on this machine, every host browser"
+    echo "  $0 --host-run -- --ui                     # Playwright UI on this machine; run one browser at a time"
     echo "  $0 --host-exec -- pnpm exec playwright-cli open --browser webkit --headed <app url>"
     echo ""
     echo "Host-browser mode needs, once on this machine: pnpm install, then"
@@ -572,7 +573,7 @@ stop_ui_url_printer() {
 }
 
 # Without a --project, Playwright would run every host browser project, so default to the projects of
-# a Docker run. UI mode lists them all instead.
+# a Docker run, in the E2E_BROWSER the config names its desktop project after. UI mode lists them all.
 names_project_or_ui() {
     local arg
     for arg in ${extra_args[@]+"${extra_args[@]}"}; do
@@ -634,7 +635,7 @@ if [ "$action" = host-run ]; then
     split_workers
     playwright_args=(${extra_args[@]+"${extra_args[@]}"})
     if ! names_project_or_ui; then
-        playwright_args=(--project=chromium --project=a11y ${playwright_args[@]+"${playwright_args[@]}"})
+        playwright_args=(--project="${E2E_BROWSER:-chromium}" --project=a11y ${playwright_args[@]+"${playwright_args[@]}"})
     fi
     echo "Running Playwright on this machine against the session (project $project)..."
     status=0

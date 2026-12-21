@@ -41,8 +41,10 @@ buildspec.e2e-deployed.yml                      the same run as a CodePipeline t
 - Global legal documents are never published inside a spec; the `legal` role belongs to one spec.
 - Locators are roles and labels; `data-testid` only where the hermetic specs already use one.
 - The hermetic tier runs one desktop browser per run (`E2E_BROWSER`, default `chromium`). PR checks
-  and `./bin/docker-e2e` run Chromium; `.github/workflows/e2e-browsers.yml` runs Firefox and WebKit
-  nightly, one run each. Browsers do not share a run because they would race on global state (Terms
+  and `./bin/docker-e2e` run Chromium; `.github/workflows/e2e-browsers.yml` runs Firefox nightly and
+  opens an issue when it fails. WebKit is out of the nightly until the app-side race it shows (`Code
+change request and resubmission` loses a navigation about 1 run in 8) is fixed; run it by hand with
+  `./bin/docker-e2e --host-run -- --project=webkit`. Browsers do not share a run because they would race on global state (Terms
   of Service drafts, the `legal` user's acknowledgement), which global setup reseeds per run.
   The deployed tier runs on Chrome only, because its accounts and enclave are shared. A browser
   difference is handled in a flow helper (`pressTab` for Safari's Tab order), not with a per-browser

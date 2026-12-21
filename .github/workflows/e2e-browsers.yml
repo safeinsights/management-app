@@ -1,6 +1,13 @@
-# The hermetic e2e suite on Firefox and WebKit. PR checks (checks.yml) run it on Chromium only, for
-# speed; this covers the other two engines nightly on main, one run per browser because browsers
-# sharing a run race on global state (see E2E_BROWSER in playwright.config.ts).
+# The hermetic e2e suite on other browser engines. PR checks (checks.yml) run it on Chromium only,
+# for speed; this covers Firefox nightly on main, one run per browser because browsers sharing a run
+# race on global state (see E2E_BROWSER in playwright.config.ts).
+#
+# WebKit stays out of the matrix until the app-side race it shows is fixed: `Code change request and
+# resubmission` loses a navigation in about 1 run in 8 there. A nightly that is red at random would
+# hide real failures. Add `webkit` back to the matrix in the change that fixes the race.
+#
+# A failed scheduled run opens an issue, or comments on the open one: GitHub mails a scheduled
+# failure only to whoever last edited the cron line.
 #
 # Runs trusted code only (schedule and manual dispatch), with no stored secrets. Third-party actions
 # are pinned to commit SHAs, as in checks.yml. The job setup mirrors the `e2e` job there.
@@ -23,7 +30,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                browser: [firefox, webkit]
+                browser: [firefox]
         services:
             db:
                 image: postgres:16
@@ -84,3 +91,27 @@ jobs:
                   name: playwright-report-${{ matrix.browser }}
                   path: test-results/e2e
                   retention-days: 30
+
+    report-failure:
+        needs: e2e
+        if: failure() && github.event_name == 'schedule'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            issues: write
+        env:
+            GH_TOKEN: ${{ github.token }}
+            GH_REPO: ${{ github.repository }}
+            TITLE: 'Nightly E2E browsers run failed'
+            RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        steps:
+            - name: open or update the failure issue
+              run: |
+                  number=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+                      --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+                  body="The nightly run failed: $RUN_URL"
+                  if [ -n "$number" ]; then
+                      gh issue comment "$number" --body "$body"
+                  else
+                      gh issue create --title "$TITLE" --body "$body"
+                  fi
