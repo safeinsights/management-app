@@ -1,17 +1,19 @@
 'use server'
 
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import type { DBExecutor } from '@/database'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
+import { exceedsStudyFileCount, exceedsStudyTotal, isStudyCodeFileName, studyFileStore } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { ensureRoundJobForUpload, markStudyOpened } from '@/server/db/mutations'
 import { requireChangeableCodeFiles, requireUploadableCodeFiles } from '@/server/study-code-gate'
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_FILE_TEXT,
 } from '@/lib/types'
@@ -47,15 +49,20 @@ export const uploadWorkspaceFileAction = new Action('uploadWorkspaceFileAction',
     .requireAbilityTo('load', 'IDE')
     .middleware(requireUploadableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, file }, session }) => {
-        await ensureRoundJobForUpload(db, studyId)
-
-        const coderFilesPath = await getStudyFilesPath(studyId)
-        await fs.mkdir(coderFilesPath, { recursive: true })
-
         const fileName = sanitizeFileName(file.name)
-        const filePath = path.join(coderFilesPath, fileName)
-        const buffer = Buffer.from(await file.arrayBuffer())
-        await fs.writeFile(filePath, buffer)
+        const store = await studyFileStore()
+        // The gate above holds the study row, so an IDE sync cannot change the total until this commits.
+        const write = { name: fileName, size: file.size }
+        const current = await store.list(studyId)
+        if (exceedsStudyTotal(current, [write], [], MAX_STUDY_FILES_BYTES)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILES_TEXT} Delete files to make room.`)
+        }
+        if (exceedsStudyFileCount(current, [write], [], MAX_STUDY_FILE_COUNT)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILE_COUNT_TEXT} Delete files to make room.`)
+        }
+
+        await ensureRoundJobForUpload(db, studyId)
+        await store.write(studyId, fileName, Buffer.from(await file.arrayBuffer()))
 
         // OTTER-693: feeds the Last activity column. Written after the file lands, so a failed
         // write cannot leave activity claiming an upload that never happened.
@@ -131,11 +138,10 @@ export const readWorkspaceFileAction = new Action('readWorkspaceFileAction', {})
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
     .handler(async ({ params: { studyId, fileName } }) => {
-        const coderFilesPath = await getStudyFilesPath(studyId)
         const sanitized = studyCodeFileNameOrFail(fileName)
-        const filePath = path.join(coderFilesPath, sanitized)
         // Raw bytes, not utf-8: workspace files include binary artifacts like png plots (OTTER-516).
-        const contents = await fs.readFile(filePath)
+        const contents = await (await studyFileStore()).read(studyId, sanitized)
+        if (!contents) throw new Error(`File not found: ${sanitized}`)
         return { fileName: sanitized, contents: new Uint8Array(contents).buffer }
     })
 
@@ -145,9 +151,7 @@ export const deleteWorkspaceFileAction = new Action('deleteWorkspaceFileAction',
     .requireAbilityTo('load', 'IDE')
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId, fileName }, session }) => {
-        const coderFilesPath = await getStudyFilesPath(studyId)
         const sanitized = studyCodeFileNameOrFail(fileName)
-        const filePath = path.join(coderFilesPath, sanitized)
 
         // Server-side so both files tables get the rule: /code disables the button, /resubmit's
         // table does not, and deleting it would leave main_code_file_name naming nothing.
@@ -160,15 +164,7 @@ export const deleteWorkspaceFileAction = new Action('deleteWorkspaceFileAction',
             throw new ActionFailure('Main file cannot be deleted. Set another file as main first.')
         }
 
-        try {
-            await fs.unlink(filePath)
-        } catch (e) {
-            if (e instanceof Error && 'code' in e && e.code === 'ENOENT') {
-                // already gone; deleting is idempotent
-            } else {
-                throw e
-            }
-        }
+        await (await studyFileStore()).remove(studyId, sanitized)
         await stampLabEdit(db, studyId, session.user.id)
 
         return { success: true }

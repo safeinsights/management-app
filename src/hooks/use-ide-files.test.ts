@@ -1,14 +1,15 @@
 import {
     act,
     afterEach,
-    beforeEach,
     cleanupWorkspaceDirs,
+    createTestQueryClient,
     createTestQueryWrapper,
     createWorkspaceDir,
     db,
     describe,
     expect,
     insertTestStudyJobData,
+    insertTestStudyOnly,
     it,
     mockSessionWithTestData,
     renderHook,
@@ -16,6 +17,8 @@ import {
     waitForPendingMutations,
     writeWorkspaceFiles,
 } from '@/tests/unit.helpers'
+import { ensureRoundJobForLaunch } from '@/server/db/mutations'
+import { queryKeys } from '@/lib/query-keys'
 import { useIDEFiles } from './use-ide-files'
 
 const workspaceRoots: string[] = []
@@ -38,10 +41,6 @@ const setupResubmittableStudy = async () => {
 // OTTER-558 regression: the footer's Cancel toggle must key on real session edits, not the
 // mtime-based `filesChanged`, which is already true on load.
 describe('useIDEFiles userEditedFiles (OTTER-558)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -88,10 +87,6 @@ describe('useIDEFiles userEditedFiles (OTTER-558)', () => {
 })
 
 describe('useIDEFiles mainFile (OTTER-729)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -200,10 +195,6 @@ describe('useIDEFiles mainFile (OTTER-729)', () => {
 // OTTER-516 regression: reading a png as utf-8 corrupts it beyond rendering, so the action hands
 // back an ArrayBuffer as stored.
 describe('useIDEFiles viewFile (OTTER-516)', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -225,5 +216,41 @@ describe('useIDEFiles viewFile (OTTER-516)', () => {
 
         expect(result.current.viewingFile?.name).toBe('plot.png')
         expect(new Uint8Array(result.current.viewingFile!.contents)).toEqual(pngBytes)
+    })
+})
+
+// A first launch opens the round in the IDE tab, so nothing on this page invalidates the last job.
+describe('useIDEFiles last job before the round opens', () => {
+    // Read from the query rather than run on fake timers: 15 s of fake time fires pg-pool's idle timer,
+    // which closes the client the test transaction runs on.
+    const lastJobPollMs = (queryClient: ReturnType<typeof createTestQueryClient>, studyId: string) => {
+        const query = queryClient.getQueryCache().find({ queryKey: queryKeys.lastJob(studyId) })!
+        const { refetchInterval } = query.options as {
+            refetchInterval?: number | false | ((q: typeof query) => number | false | undefined)
+        }
+        return typeof refetchInterval === 'function' ? refetchInterval(query) : refetchInterval
+    }
+
+    it('polls for the round job until a launch elsewhere opens it', async () => {
+        const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+        const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+        const queryClient = createTestQueryClient()
+
+        const { result } = renderHook(() => useIDEFiles({ studyId: study.id }), {
+            wrapper: createTestQueryWrapper({ queryClient }),
+        })
+        await waitFor(() =>
+            expect(queryClient.getQueryState(queryKeys.lastJob(study.id))).toMatchObject({
+                status: 'success',
+                data: null,
+            }),
+        )
+        expect(lastJobPollMs(queryClient, study.id)).toBe(15_000)
+
+        await ensureRoundJobForLaunch(db, study.id)
+        await act(() => queryClient.refetchQueries({ queryKey: queryKeys.lastJob(study.id) }))
+
+        await waitFor(() => expect(result.current.jobCreatedAt).not.toBeNull())
+        expect(lastJobPollMs(queryClient, study.id)).toBe(false)
     })
 })

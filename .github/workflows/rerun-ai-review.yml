@@ -1,0 +1,72 @@
+# The org ruleset runs the AI review (ai-code-review.yaml in safeinsights/ci-workflows) as a required
+# check. When it fails, a person with write access must approve the head commit and re-run it. A
+# ruleset run does not start on an approval, so this re-runs it. The re-run sees the approval and
+# passes without a new AI review.
+#
+# This file can only re-run the pinned check, which makes its own decision, so a PR that changes this
+# file cannot pass the check. No checkout, no secrets. A fork PR gets a read-only token, so its re-run
+# fails here and a person re-runs the check by hand.
+name: Re-run AI review on approval
+on:
+    pull_request_review:
+        types: [submitted]
+
+permissions: {}
+
+# A second approval waits for the first job, then finds the re-run in progress and skips it, so it
+# does not leave a failed POST on the PR.
+concurrency:
+    group: rerun-ai-review-${{ github.event.pull_request.number }}
+
+jobs:
+    rerun:
+        if: github.event.review.state == 'approved'
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            actions: write
+        steps:
+            - name: Re-run the failed AI review of the head commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+                  REVIEW_SHA: ${{ github.event.review.commit_id }}
+                  REVIEWER: ${{ github.event.review.user.login }}
+              run: |
+                  # The check only counts an approval of the head commit.
+                  if [ "$REVIEW_SHA" != "$HEAD_SHA" ]; then
+                      echo "The approval is for $REVIEW_SHA, not the head commit $HEAD_SHA. Nothing to re-run."
+                      exit 0
+                  fi
+                  # The check counts only approvals from people with write access, and a re-run that sees
+                  # any other approval does a full, paid AI review again. Ask for the permission:
+                  # author_association shows a private org member as CONTRIBUTOR to this token.
+                  permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REVIEWER/permission" --jq .permission 2>/dev/null || echo none)
+                  case "$permission" in
+                      admin | maintain | write) ;;
+                      *)
+                          echo "$REVIEWER has $permission access, so the check does not count the approval. Nothing to re-run."
+                          exit 0
+                          ;;
+                  esac
+                  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&per_page=100")
+                  # A ruleset run has a required_workflows URL, which a workflow file in the repo cannot have.
+                  run=$(jq -r '
+                      [.workflow_runs[]
+                       | select(.event == "pull_request" and .path == ".github/workflows/ai-code-review.yaml"
+                                and (.workflow_url | contains("/actions/required_workflows/")))]
+                      | max_by(.created_at) // empty | "\(.id) \(.status) \(.conclusion)"' <<< "$runs")
+                  if [ -z "$run" ]; then
+                      # Show what the filter saw, so a change in how GitHub reports ruleset runs is visible.
+                      echo "No AI review run for $HEAD_SHA matched. Nothing to re-run. The runs of this commit:"
+                      jq -r '.workflow_runs[] | "  \(.path) event=\(.event) conclusion=\(.conclusion) \(.workflow_url)"' <<< "$runs"
+                      exit 0
+                  fi
+                  read -r id status conclusion <<< "$run"
+                  # A run in progress reads the approvals again when it ends.
+                  if [ "$status" != completed ] || [ "$conclusion" != failure ]; then
+                      echo "AI review run $id is $status/$conclusion. Nothing to re-run."
+                      exit 0
+                  fi
+                  echo "Re-running the failed jobs of AI review run $id."
+                  gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/rerun-failed-jobs"

@@ -1,18 +1,16 @@
 'use server'
 
-import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
-
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
+import { isStudyCodeFileName, listStudyFiles } from '@/server/workspace-files'
+import { getMicrovmConfig } from '@/server/microvm/config'
+import {
+    ensureMicrovm,
+    getMicrovmLaunchStatus,
+    READY_WAIT_MS,
+    type WorkspaceLaunchStatus,
+} from '@/server/microvm/workspaces'
+import { copyStarterCodeIntoWorkspace } from '@/server/starter-code'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import {
-    copyStarterCodeIntoWorkspace,
-    createUserAndWorkspace,
-    getCoderWorkspaceLaunchStatus,
-    type WorkspaceLaunchStatus,
-} from '../coder'
-import { CODER_DISABLED } from '@/server/config'
 import {
     latestActivityPerWorkspaceFile,
     latestCodeSubmissionAt,
@@ -20,37 +18,13 @@ import {
     latestSubmittedJobForStudy,
 } from '@/server/db/queries'
 import { ensureRoundJobForLaunch, markStudyOpened } from '@/server/db/mutations'
-import { copyStarterCodeIntoDevWorkspace, initializeDevWorkspaceFiles } from '@/server/dev'
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
-import { type DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
 import { isCodeFileType } from '@/lib/file-type-helpers'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
-// Mirrors listWorkspaceFilesAction's filtering, so "has files" matches what the table shows and
-// what submit-enable is computed from.
 async function studyHasWorkspaceFiles(studyId: string): Promise<boolean> {
-    const coderFilesPath = await getStudyFilesPath(studyId)
-
-    let entries: string[]
-    try {
-        entries = await fs.readdir(coderFilesPath)
-    } catch (e) {
-        if (e instanceof Error && 'code' in e && e.code === 'ENOENT') return false
-        throw e
-    }
-
-    for (const entry of entries) {
-        if (!isStudyCodeFileName(entry)) continue
-        try {
-            const stats = await fs.lstat(path.join(coderFilesPath, entry))
-            if (stats.isSymbolicLink() || !stats.isFile() || stats.size === 0) continue
-            return true
-        } catch {
-            continue
-        }
-    }
-    return false
+    return (await listStudyFiles(studyId)).length > 0
 }
 
 async function workspaceFileActivityEntries(studyId: string, before?: Date) {
@@ -81,50 +55,17 @@ export const listWorkspaceFilesAction = new Action('listWorkspaceFilesAction', {
     .handler(async ({ params: { studyId } }) => {
         const activityByFile = new Map(await workspaceFileActivityEntries(studyId))
 
-        const coderFilesPath = await getStudyFilesPath(studyId)
-
-        let entries: string[] = []
-        try {
-            entries = await fs.readdir(coderFilesPath)
-        } catch (e) {
-            if (e instanceof Error && 'code' in e && e.code === 'ENOENT') {
-                return {
-                    files: [],
-                    lastModified: null,
-                }
-            }
-            throw e
-        }
-
-        const files: WorkspaceFileInfo[] = []
-        let lastModified: Date | null = null
-
-        for (const entry of entries) {
-            if (!isStudyCodeFileName(entry)) continue
-
-            const filePath = path.join(coderFilesPath, entry)
-            let stats
-            try {
-                stats = await fs.lstat(filePath)
-            } catch {
-                continue
-            }
-
-            if (stats.isSymbolicLink()) continue
-            if (!stats.isFile()) continue
-            if (stats.size === 0) continue
-
-            files.push({
-                name: entry,
-                size: stats.size,
-                mtime: stats.mtime.toISOString(),
-                lastActivity: activityByFile.get(entry) ?? null,
-            })
-
-            if (!lastModified || stats.mtime > lastModified) {
-                lastModified = stats.mtime
-            }
-        }
+        const studyFiles = await listStudyFiles(studyId)
+        const files: WorkspaceFileInfo[] = studyFiles.map((file) => ({
+            name: file.name,
+            size: file.size,
+            mtime: file.mtime.toISOString(),
+            lastActivity: activityByFile.get(file.name) ?? null,
+        }))
+        const lastModified = studyFiles.reduce<Date | null>(
+            (latest, file) => (!latest || file.mtime > latest ? file.mtime : latest),
+            null,
+        )
 
         return {
             files,
@@ -132,15 +73,7 @@ export const listWorkspaceFilesAction = new Action('listWorkspaceFilesAction', {
         }
     })
 
-const requireIdeOwner = async (db: DBExecutor, studyId: string, userId: string) => {
-    const { ideOwnerId } = await db
-        .selectFrom('study')
-        .select('ideOwnerId')
-        .where('id', '=', studyId)
-        .executeTakeFirstOrThrow()
-
-    if (ideOwnerId !== userId) throw new ActionFailure('The IDE for this study is locked to another researcher')
-}
+const IDE_NOT_DEPLOYED = 'The IDE runs only in deployed environments. Upload your code files instead.'
 
 // Kept out of the polled status action: the baseline reset and build POST must run once per
 // launch, not on every refetch.
@@ -152,38 +85,20 @@ export const ensureWorkspaceAction = new Action('ensureWorkspaceAction', { perfo
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    // A middleware, not an in-handler check: the claim below is irreversible, so a closed round has
-    // to be refused before ideOwnerId is written.
+    // A middleware, not an in-handler check: a launch opens a round job, so a closed round has to be
+    // refused before anything is written.
     .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
     .handler(async ({ db, params: { studyId }, session }) => {
         if (!session) throw new Error('Unauthorized')
+        if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)
 
-        // OTTER-693: claiming here rather than in the UI covers both entry points the card names,
-        // since the Launch IDE button and the table's pencil both land on this action. The `is null`
-        // guard is what makes it first-come: a later launch by anyone leaves the owner alone.
-        await db
-            .updateTable('study')
-            .set({ ideOwnerId: session.user.id })
-            .where('id', '=', studyId)
-            .where('ideOwnerId', 'is', null)
-            .execute()
-
-        // Reading the claim back is what makes the lock real: 'load IDE' is granted to the whole
-        // lab, and the Coder workspace is keyed on the study, so without this a teammate's launch
-        // would hand them the owner's workspace.
-        await requireIdeOwner(db, studyId, session.user.id)
-
+        // Every researcher with IDE access shares the study's one MicroVM and edits in it together.
         const hasWorkspaceFiles = await studyHasWorkspaceFiles(studyId)
         const roundJob = await ensureRoundJobForLaunch(db, studyId, { hasWorkspaceFiles })
         // Only opening a round moves the badges; a relaunch from the table pencil must not clear what others changed.
         if (roundJob.created) await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher' })
-        if (CODER_DISABLED) {
-            return {
-                success: true,
-                workspace: { id: `dev-workspace-${studyId}` },
-            }
-        }
-        return await createUserAndWorkspace(studyId)
+        const { microvmId } = await ensureMicrovm(studyId)
+        return { success: true, workspace: { id: microvmId } }
     })
 
 /**
@@ -202,9 +117,7 @@ export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePrelo
         const state = await studyCodeStateFor(db, studyId)
         if (!state || !canResearcherChangeCodeFiles(state)) return { preloaded: false }
 
-        const templateName = CODER_DISABLED
-            ? await copyStarterCodeIntoDevWorkspace(studyId, db)
-            : await copyStarterCodeIntoWorkspace(studyId, db)
+        const templateName = await copyStarterCodeIntoWorkspace(studyId, db)
         if (!templateName) return { preloaded: false }
 
         // Starring it here rather than in the client: the card wants the main file marked on the
@@ -220,45 +133,30 @@ export const ensureStarterCodePreloadAction = new Action('ensureStarterCodePrelo
         return { preloaded: true }
     })
 
-const cursorsSchema = z
-    .object({
-        build: z.number().nullable(),
-        agent: z.number().nullable(),
-    })
-    .optional()
-
 export const getWorkspaceLaunchStatusAction = new Action('getWorkspaceLaunchStatusAction', {})
     .params(
         z.object({
             studyId: z.string().nonempty(),
-            cursors: cursorsSchema,
+            // How long to wait for a starting MicroVM; the /ide route passes what is left of its deadline.
+            waitMs: z.number().int().min(0).max(READY_WAIT_MS).optional(),
         }),
     )
     .middleware(withStudySubject)
     .requireAbilityTo('load', 'IDE')
-    .handler(async ({ db, params: { studyId, cursors }, session }): Promise<WorkspaceLaunchStatus> => {
+    // This hands out the IDE url, and the IDE syncs its edits into the workspace: a closed round must
+    // get neither, even from a MicroVM launched before Submit that is still live.
+    .middleware(requireChangeableCodeFiles(({ params }) => params.studyId))
+    .handler(async ({ db, params: { studyId, waitMs }, session }): Promise<WorkspaceLaunchStatus> => {
         if (!session) throw new Error('Unauthorized')
+        if (!(await getMicrovmConfig())) throw new ActionFailure(IDE_NOT_DEPLOYED)
 
-        // Defence in depth behind ensureWorkspaceAction: this hands back the workspace url, so it
-        // must not answer a researcher the study's IDE is not locked to.
-        await requireIdeOwner(db, studyId, session.user.id)
-
-        if (CODER_DISABLED) {
-            await initializeDevWorkspaceFiles(studyId)
-            return {
-                buildStatus: 'running',
-                buildLogLines: [],
-                agentStatus: null,
-                agentLogLines: [],
-                ready: true,
-                failed: false,
-                reason: 'dev workspace ready',
-                failureMessage: null,
-                cursors: { build: null, agent: null },
-                url: `https://coder.dev.example.com/workspace/${studyId}`,
-            }
-        }
-        return await getCoderWorkspaceLaunchStatus(studyId, cursors)
+        // Shared by everyone with IDE access; see ensureWorkspaceAction.
+        const { fullName } = await db
+            .selectFrom('user')
+            .select('fullName')
+            .where('id', '=', session.user.id)
+            .executeTakeFirstOrThrow()
+        return await getMicrovmLaunchStatus(studyId, { id: session.user.id, name: fullName }, waitMs)
     })
 
 export const getStarterCodeInfoAction = new Action('getStarterCodeInfoAction', {})
@@ -315,35 +213,5 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
             createdAt: studyJob.createdAt.toISOString(),
             mainFileName: null,
             fileNames: [],
-        }
-    })
-
-/**
- * OTTER-693: who, if anyone, holds this study's IDE. `isOwnedByViewer` is resolved here rather than
- * handing the id to the client, so the UI never has to know the caller's own user id to decide
- * whether the pencil and Launch IDE are theirs to use.
- */
-export const getIdeOwnerAction = new Action('getIdeOwnerAction', {})
-    .params(z.object({ studyId: z.string() }))
-    .middleware(withStudySubject)
-    .requireAbilityTo('load', 'IDE')
-    .handler(async ({ db, params: { studyId }, session }) => {
-        if (!session) throw new Error('Unauthorized')
-
-        const study = await db
-            .selectFrom('study')
-            .leftJoin('user', 'user.id', 'study.ideOwnerId')
-            .select(['study.ideOwnerId', 'user.fullName as ownerName'])
-            .where('study.id', '=', studyId)
-            .executeTakeFirst()
-
-        if (!study?.ideOwnerId) {
-            return { isClaimed: false, isOwnedByViewer: false, ownerName: null }
-        }
-
-        return {
-            isClaimed: true,
-            isOwnedByViewer: study.ideOwnerId === session.user.id,
-            ownerName: study.ownerName,
         }
     })
