@@ -4,18 +4,20 @@ import { InfoIcon as SVGIcon, CaretRightIcon } from '@phosphor-icons/react/dist/
 import { ActionIcon, ActionIconProps, useMantineTheme } from '@mantine/core'
 import { forwardRef } from 'react'
 
-type InfoIconProps = ActionIconProps & {
+type InfoIconProps = Omit<ActionIconProps, 'size' | 'color'> & {
     size?: number
+    color?: string
+    'aria-label'?: string
 }
 
-export const InfoIcon = forwardRef<HTMLButtonElement, InfoIconProps>(({ size, ...iconProps }, ref) => {
+export const InfoIcon = forwardRef<HTMLButtonElement, InfoIconProps>(({ size, color, ...iconProps }, ref) => {
     const {
         colors: { blue },
     } = useMantineTheme()
 
     return (
-        <ActionIcon variant="transparent" {...iconProps} ref={ref} aria-label="More information">
-            <SVGIcon color={blue[7]} weight="fill" size={size} />
+        <ActionIcon variant="transparent" aria-label="More information" {...iconProps} ref={ref}>
+            <SVGIcon color={color ?? blue[7]} weight="fill" size={size} />
         </ActionIcon>
     )
 })

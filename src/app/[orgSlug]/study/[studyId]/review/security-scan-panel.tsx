@@ -1,5 +1,6 @@
-import { ActionIcon, Badge, Group, Loader, Text, Tooltip } from '@mantine/core'
-import { InfoIcon, WarningCircleIcon } from '@phosphor-icons/react/dist/ssr'
+import { Badge, Group, Loader, Text, Tooltip } from '@mantine/core'
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr'
+import { InfoIcon } from '@/components/icons'
 import type { JobScanResult } from '@/server/db/queries'
 import { semanticColor } from '@/theme/tokens'
 import { AnalysisPanel, ExpandableDetails } from './analysis-panel'
@@ -52,9 +53,7 @@ function SemgrepScanInfo() {
             multiline
             maw={250}
         >
-            <ActionIcon variant="transparent" size="xs" aria-label="About the Semgrep scan">
-                <InfoIcon size={16} weight="fill" color={semanticColor('text.secondary')} />
-            </ActionIcon>
+            <InfoIcon size={16} color={semanticColor('text.secondary')} aria-label="About the Semgrep scan" />
         </Tooltip>
     )
 }
