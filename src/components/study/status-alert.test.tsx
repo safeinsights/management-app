@@ -9,7 +9,13 @@ import {
     userEvent,
     vi,
 } from '@/tests/unit.helpers'
-import { STATUS_ALERT_SEPARATOR, StatusAlert, statusAlertTitle, type StatusAlertVariant } from './status-alert'
+import {
+    STATUS_ALERT_SEPARATOR,
+    StaticAlert,
+    StatusAlert,
+    statusAlertTitle,
+    type StatusAlertVariant,
+} from './status-alert'
 
 describe('statusAlertTitle', () => {
     it('appends the date after the separator', () => {
@@ -173,5 +179,14 @@ describe('StatusAlert', () => {
         // Mantine's Alert defaults to role="alert", an implicitly assertive region.
         expect(alert).toHaveAttribute('role', 'status')
         expect(alert).toHaveAttribute('aria-atomic', 'true')
+    })
+})
+
+describe('StaticAlert', () => {
+    it('is a note, not an alert that talks over the route-title announcement', () => {
+        renderWithProviders(<StaticAlert title="Code review is closed">No further edits.</StaticAlert>)
+
+        expect(screen.getByRole('note')).toHaveTextContent('No further edits.')
+        expect(screen.queryByRole('alert')).toBeNull()
     })
 })

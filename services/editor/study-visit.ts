@@ -27,6 +27,7 @@ export function audienceForDocument(parsed: ParsedDocumentName): StudySide | nul
         case 'proposal-fields':
         case 'proposal-text':
         case 'proposal-resubmission-note':
+        case 'code-resubmission-note':
         case 'code-submission':
             return 'researcher'
         case 'study-events':

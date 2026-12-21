@@ -1,4 +1,3 @@
-import { CompiledQuery } from 'kysely'
 import {
     db,
     describe,
@@ -15,14 +14,7 @@ import {
 // Relative: this folder's own tsconfig has no @/ alias.
 import { audienceForDocument, editorUserIds, markStudyOpenedByEditors } from './study-visit.ts'
 import type { ParsedDocumentName } from './auth.ts'
-
-// The editor service talks to Postgres through a bare pg-style query; run it on the test database.
-const pgQuery = {
-    async query<T>(text: string, values?: unknown[]) {
-        const result = await db.executeQuery<T>(CompiledQuery.raw(text, values))
-        return { rows: result.rows, rowCount: Number(result.numAffectedRows ?? 0) }
-    },
-}
+import { pgQuery } from './test-helpers.ts'
 
 describe('editorUserIds', () => {
     it('collects each connected user once and skips contexts without a user', () => {
@@ -83,6 +75,7 @@ describe('audienceForDocument', () => {
         [{ kind: 'proposal-fields', studyId }, 'researcher'],
         [{ kind: 'proposal-text', studyId, slug: 'research-questions' }, 'researcher'],
         [{ kind: 'proposal-resubmission-note', studyId, version: 2 }, 'researcher'],
+        [{ kind: 'code-resubmission-note', studyId, version: 2 }, 'researcher'],
         [{ kind: 'code-submission', studyId }, 'researcher'],
         [{ kind: 'study-events', studyId }, null],
     ])('maps %o to %s', (parsed, audience) => {

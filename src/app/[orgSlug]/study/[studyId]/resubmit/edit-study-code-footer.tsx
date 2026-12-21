@@ -128,7 +128,7 @@ export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
     previousStep,
     viewOutputs,
 }) => {
-    const { orgName, noteForm, resubmit, isSaving, isSubmitting } = useEditCodeResubmit()
+    const { orgName, noteForm, resubmit, isSaving, isSubmitting, isAwaitingSavedNote } = useEditCodeResubmit()
 
     const { attemptSubmit, isConfirmOpen, closeConfirm } = useProposalSubmitAttempt({
         isSubmitting,
@@ -152,7 +152,7 @@ export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
     }
 
     const handleConfirmResubmit = () => {
-        resubmit({ mainFileName, fileNames })
+        if (!resubmit({ mainFileName, fileNames })) closeConfirm()
     }
 
     return (
@@ -178,7 +178,7 @@ export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
                         id={RESUBMIT_CODE_BUTTON_ID}
                         size="md"
                         variant="filled"
-                        disabled={isBusy}
+                        disabled={isBusy || isAwaitingSavedNote}
                         loading={isSubmitting}
                         onClick={handleResubmitClick}
                         aria-describedby={SUBMIT_CODE_ERROR_ID}
