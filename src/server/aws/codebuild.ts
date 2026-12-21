@@ -21,7 +21,7 @@ async function buildCodeBuildEnvVars(webhookEndpoint: string, vars: Record<strin
 }
 
 // Exported so tests can verify the inputs without mocking the AWS SDK, which vitest cannot do
-// across its externalised CJS resolution boundary.
+// across its externalized CJS resolution boundary.
 export async function buildTriggerBuildImageCommandInput(
     info: MinimalJobInfo & {
         codeEnvURL: string

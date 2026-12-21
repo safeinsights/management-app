@@ -62,7 +62,7 @@ export default async function StudyCodeUploadRoute(props: { params: Promise<{ st
     }
 
     // Read on the server so the FAQ renders in its final state on first paint rather than popping
-    // open after hydration. getDraftStudyAction has already authorised the view; this only ever
+    // open after hydration. getDraftStudyAction has already authorized the view; this only ever
     // reads the caller's own history.
     const session = await sessionFromClerk()
     const [hasViewedFaq, videoDurationMinutes] = await Promise.all([

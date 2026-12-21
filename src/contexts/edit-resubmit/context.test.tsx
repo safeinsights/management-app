@@ -161,7 +161,7 @@ describe('EditResubmitProvider — proposal resubmission note autosave', () => {
         expect(await noteDraftOf(study.id)).toBeNull()
     })
 
-    it('initialises the form from initialNote, normalized to Lexical JSON, so a draft survives a page reload', () => {
+    it('initializes the form from initialNote, normalized to Lexical JSON, so a draft survives a page reload', () => {
         ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
         const onSaveResult = vi.fn()
 
@@ -175,7 +175,7 @@ describe('EditResubmitProvider — proposal resubmission note autosave', () => {
         expect(screen.getByLabelText('Resubmission note')).toHaveValue(lexicalJson('previously saved draft'))
     })
 
-    it('initialises the form verbatim when the draft is already Lexical JSON', () => {
+    it('initializes the form verbatim when the draft is already Lexical JSON', () => {
         ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
         const draft = lexicalJson('draft saved by the collaborative editor')
 

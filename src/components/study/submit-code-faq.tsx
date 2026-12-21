@@ -93,7 +93,7 @@ const FAQ_ENTRIES: Record<FaqContext, (dataPartnerName: string) => FaqEntry[]> =
 
 const FaqSection: FC<FaqEntry> = ({ question, answer }) => (
     // Keyed on the question so a test can pair a heading with its own answer without walking the
-    // DOM; the two are separate nodes, and the template answer is split by an emphasised span.
+    // DOM; the two are separate nodes, and the template answer is split by an emphasized span.
     <Stack gap={0} data-testid={`faq-section-${question}`}>
         <Text
             fz={SECTION_FONT_SIZE}

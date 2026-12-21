@@ -40,7 +40,7 @@ export const requireStudyAgreementAcknowledged = async (
     const status = await studyAgreementStatusFor(db, { studyId, userId })
 
     if (!status) throw new ActionFailure({ study: 'was not found' })
-    // The key is the label, not a camelCase field: errorToString capitalises it into the message, so
+    // The key is the label, not a camelCase field: errorToString capitalizes it into the message, so
     // 'studyAgreement' reached the user as "StudyAgreement must be...".
     if (status.state === 'none')
         throw new ActionFailure({ [legalDocumentTypeLabels.SLA]: 'has not been signed yet for this study' })
