@@ -1,8 +1,7 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
-import { createHash } from 'node:crypto'
-import { db, createWorkspaceDir, cleanupWorkspaceDirs, mockSessionWithTestData } from '@/tests/unit.helpers'
+import { beforeEach, describe, expect, test } from 'vitest'
+import { createHash, randomUUID } from 'node:crypto'
+import { db, mockSessionWithTestData } from '@/tests/unit.helpers'
+import { studyFileStore } from '@/server/workspace-files'
 import { writeAgentContext } from './context-writer'
 
 const sha256 = (content: string) => createHash('sha256').update(content).digest('hex')
@@ -13,99 +12,74 @@ const seedContext = async (name: 'SYSTEM' | 'PYTHON', content: string) => {
 }
 
 describe('writeAgentContext', () => {
-    const dirs: string[] = []
     const pastDate = new Date('2024-01-01T00:00:00.000Z')
     let orgId: string
+    // Study files are keyed by study, so a fresh id per test keeps them apart without cleanup.
+    let studyId: string
 
     beforeEach(async () => {
         const { org } = await mockSessionWithTestData()
         orgId = org.id
+        studyId = randomUUID()
         await db.deleteFrom('agentContext').execute()
         await seedContext('SYSTEM', 'system context')
         await seedContext('PYTHON', 'python context')
     })
 
-    afterEach(async () => {
-        await cleanupWorkspaceDirs(dirs)
-    })
-
-    const write = (dir: string) => writeAgentContext({ targetDir: dir, language: 'PYTHON', orgId, pastDate })
-    const readContext = (dir: string) => fs.readFile(path.join(dir, 'CLAUDE.md'), 'utf-8')
+    const write = (date = pastDate) => writeAgentContext({ studyId, language: 'PYTHON', orgId, pastDate: date })
+    const read = async (name: string) => (await (await studyFileStore()).read(studyId, name))?.toString('utf-8')
+    const writeFile = async (name: string, content: string) => (await studyFileStore()).write(studyId, name, content)
+    const mtimeOf = async (name: string) =>
+        (await (await studyFileStore()).list(studyId)).find((file) => file.name === name)?.mtime.getTime()
     const expectedContent = 'system context\npython context\nNo data sources provided'
 
     test('writes CLAUDE.md and a hash sentinel when none exists, backdating the mtime', async () => {
-        const dir = await createWorkspaceDir('context-writer')
-        dirs.push(dir)
+        await write()
 
-        await write(dir)
-
-        expect(await readContext(dir)).toBe(expectedContent)
-
-        const sentinel = await fs.readFile(path.join(dir, '.claude-context-hash'), 'utf-8')
-        expect(sentinel.trim()).toBe(sha256(expectedContent))
-
-        const stat = await fs.stat(path.join(dir, 'CLAUDE.md'))
-        expect(stat.mtime.getTime()).toBe(pastDate.getTime())
+        expect(await read('CLAUDE.md')).toBe(expectedContent)
+        expect((await read('.claude-context-hash'))?.trim()).toBe(sha256(expectedContent))
+        expect(await mtimeOf('CLAUDE.md')).toBe(pastDate.getTime())
     })
 
     test('refreshes an untouched CLAUDE.md when DB context changes', async () => {
-        const dir = await createWorkspaceDir('context-writer')
-        dirs.push(dir)
-
-        await write(dir)
+        await write()
 
         await seedContext('SYSTEM', 'updated system context')
-        await write(dir)
+        await write()
 
         const refreshed = 'updated system context\npython context\nNo data sources provided'
-        expect(await readContext(dir)).toBe(refreshed)
-        const sentinel = await fs.readFile(path.join(dir, '.claude-context-hash'), 'utf-8')
-        expect(sentinel.trim()).toBe(sha256(refreshed))
+        expect(await read('CLAUDE.md')).toBe(refreshed)
+        expect((await read('.claude-context-hash'))?.trim()).toBe(sha256(refreshed))
     })
 
     test('preserves a CLAUDE.md the user manually edited', async () => {
-        const dir = await createWorkspaceDir('context-writer')
-        dirs.push(dir)
-
-        await write(dir)
+        await write()
 
         const userEdited = 'my own notes'
-        await fs.writeFile(path.join(dir, 'CLAUDE.md'), userEdited, 'utf-8')
+        await writeFile('CLAUDE.md', userEdited)
 
         await seedContext('SYSTEM', 'updated system context')
-        await write(dir)
+        await write()
 
-        expect(await readContext(dir)).toBe(userEdited)
+        expect(await read('CLAUDE.md')).toBe(userEdited)
     })
 
     test('preserves a pre-existing CLAUDE.md that has no sentinel', async () => {
-        const dir = await createWorkspaceDir('context-writer')
-        dirs.push(dir)
-
         const preExisting = 'legacy context from before the sentinel existed'
-        await fs.writeFile(path.join(dir, 'CLAUDE.md'), preExisting, 'utf-8')
+        await writeFile('CLAUDE.md', preExisting)
 
-        await write(dir)
+        await write()
 
-        expect(await readContext(dir)).toBe(preExisting)
-        await expect(fs.access(path.join(dir, '.claude-context-hash'))).rejects.toThrow()
+        expect(await read('CLAUDE.md')).toBe(preExisting)
+        expect(await read('.claude-context-hash')).toBeUndefined()
     })
 
     test('does not rewrite when content is unchanged', async () => {
-        const dir = await createWorkspaceDir('context-writer')
-        dirs.push(dir)
+        await write()
+        const firstMtime = await mtimeOf('CLAUDE.md')
 
-        await write(dir)
-        const firstMtime = (await fs.stat(path.join(dir, 'CLAUDE.md'))).mtimeMs
+        await write(new Date('2024-02-02T00:00:00.000Z'))
 
-        await writeAgentContext({
-            targetDir: dir,
-            language: 'PYTHON',
-            orgId,
-            pastDate: new Date('2024-02-02T00:00:00.000Z'),
-        })
-        const secondMtime = (await fs.stat(path.join(dir, 'CLAUDE.md'))).mtimeMs
-
-        expect(secondMtime).toBe(firstMtime)
+        expect(await mtimeOf('CLAUDE.md')).toBe(firstMtime)
     })
 })

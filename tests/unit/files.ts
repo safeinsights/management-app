@@ -1,9 +1,9 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { db } from '@/database'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { storeS3File } from '@/server/aws'
+import { studyFileStore } from '@/server/workspace-files'
 
 export const readTestSupportFile = (file: string) => {
     return fs.promises.readFile(path.join(__dirname, '..', 'support', file), 'utf8')
@@ -13,9 +13,13 @@ export const readTestSupportFile = (file: string) => {
 export const testUploadFile = (name: string, type = 'application/zip') =>
     new File([new TextEncoder().encode('boom')], name, { type })
 
+// Study files live in the local S3 the unit-test stack runs, keyed by study, so every test's files
+// are its own. `root` is only a handle the cleanup takes back; the store needs no directory.
+const written = new Map<string, { studyId: string; name: string }[]>()
+
 export const createWorkspaceDir = async (prefix: string) => {
-    const root = await fs.promises.mkdtemp(path.join(os.tmpdir(), `${prefix}-`))
-    process.env.CODER_FILES = root
+    const root = `${prefix}-${crypto.randomUUID()}`
+    written.set(root, [])
     return root
 }
 
@@ -23,19 +27,25 @@ export const writeWorkspaceFiles = async (
     root: string,
     studyId: string,
     files: Record<string, string | Uint8Array>,
+    mtime?: Date,
 ) => {
-    const workspaceDir = path.join(root, studyId)
-    await fs.promises.mkdir(workspaceDir, { recursive: true })
+    const store = await studyFileStore()
     await Promise.all(
-        Object.entries(files).map(([fileName, content]) =>
-            fs.promises.writeFile(path.join(workspaceDir, fileName), content),
-        ),
+        Object.entries(files).map(([name, content]) => {
+            written.get(root)?.push({ studyId, name })
+            return store.write(studyId, name, Buffer.from(content), mtime)
+        }),
     )
 }
 
-export const cleanupWorkspaceDirs = async (dirs: string[]) => {
-    delete process.env.CODER_FILES
-    await Promise.all(dirs.splice(0).map((root) => fs.promises.rm(root, { recursive: true, force: true })))
+export const cleanupWorkspaceDirs = async (roots: string[]) => {
+    const store = await studyFileStore()
+    const files = roots.splice(0).flatMap((root) => {
+        const entries = written.get(root) ?? []
+        written.delete(root)
+        return entries
+    })
+    await Promise.all(files.map(({ studyId, name }) => store.remove(studyId, name)))
 }
 
 // Stored in the local S3 the unit-test stack runs, so the actions that read code files get real bytes.

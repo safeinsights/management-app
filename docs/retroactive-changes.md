@@ -44,5 +44,5 @@ migration, as `1787300000000_code_resubmission_note_rows.ts` does.
 
 - `RESULTS-VIEWED` (OTTER-698) was not backfilled: a research lab that opened released outputs before
   the status existed still sees "Outputs need review" until they open the page again.
-- `main_code_file_name` and `ide_owner_id` are filled on first IDE use; old studies converge on first
-  open, which is acceptable.
+- `main_code_file_name` is filled on first IDE use; old studies converge on first open, which is
+  acceptable.

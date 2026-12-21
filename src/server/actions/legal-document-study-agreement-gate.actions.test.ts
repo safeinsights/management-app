@@ -316,7 +316,6 @@ describe('every act the gate names runs the middleware', () => {
         const result = await submitStudyCodeAction({
             studyId: study.id,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
         })
 
         expect(() => actionResult(result)).toThrow(/must be acknowledged/)
@@ -329,7 +328,6 @@ describe('every act the gate names runs the middleware', () => {
         const result = await submitStudyCodeAction({
             studyId: study.id,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
         })
 
         expect(() => actionResult(result)).toThrow(
@@ -343,7 +341,6 @@ describe('every act the gate names runs the middleware', () => {
         const result = await resubmitStudyCodeAction({
             studyId: study.id,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             resubmissionNote: buildFeedback(10),
         })
 
