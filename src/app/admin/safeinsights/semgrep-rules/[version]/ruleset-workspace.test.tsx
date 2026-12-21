@@ -16,7 +16,8 @@ import {
 import { stubRulesBucket, stubTestRunner, testResponse } from '@/tests/semgrep-rules-s3.helpers'
 import { createVersion } from '@/server/semgrep-rulesets/store'
 import { RulesetWorkspace } from './ruleset-workspace'
-import { useRulesetFiles } from './use-ruleset-workspace'
+import { rulesetFilesSchema } from '@/lib/semgrep-rulesets/schemas'
+import { newFilePathError, useRulesetFiles } from './use-ruleset-workspace'
 
 const rule = `rules:
   - id: hardcoded-token
@@ -171,6 +172,20 @@ describe('RulesetWorkspace', () => {
         await userEvent.click(screen.getByRole('button', { name: 'Add' }))
 
         expect(screen.getByText('Use rules/<name>.yaml for a rule or tests/<path> for a fixture')).toBeInTheDocument()
+    })
+})
+
+describe('newFilePathError', () => {
+    it.each([
+        ['tests/example.R/nested.R', [{ path: 'tests/example.R', content: '' }]],
+        ['tests/example', [{ path: 'tests/example/input.R', content: '' }]],
+    ])('refuses %s, which conflicts with a file of the draft', (path, existing) => {
+        expect(newFilePathError(path, existing)).toBe('A folder in this path is a file, or this path is a folder')
+        expect(rulesetFilesSchema.safeParse([...existing, { path, content: '' }]).success).toBe(false)
+    })
+
+    it('accepts a new file next to the others', () => {
+        expect(newFilePathError('tests/example/other.R', [{ path: 'tests/example/input.R', content: '' }])).toBeNull()
     })
 })
 

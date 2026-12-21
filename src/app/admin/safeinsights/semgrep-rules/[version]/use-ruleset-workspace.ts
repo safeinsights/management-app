@@ -9,7 +9,7 @@ import type { ScratchFile } from '@/lib/semgrep-rulesets/test-run'
 import { semgrepRulesetQueryKeys } from '@/schema/semgrep-ruleset'
 import { createSemgrepRulesetDraftAction, runSemgrepRulesTestAction } from '@/server/actions/semgrep-ruleset.actions'
 import { useRouter } from 'next/navigation'
-import { isRulesetFilePath } from '../../../../../../services/semgrep-runner/protocol'
+import { distinctPaths, isRulesetFilePath } from '../../../../../../services/semgrep-runner/protocol'
 import { runDiagnostics, yamlDiagnostics, type LineDiagnostic } from './ruleset-diagnostics'
 
 const isRuleFilePath = (path: string) => path.startsWith('rules/')
@@ -18,6 +18,8 @@ export function newFilePathError(path: string, files: RulesetDraftFile[]): strin
     if (files.some((file) => file.path === path)) return 'A file with this path already exists'
     if (!isRulesetFilePath(path)) return 'Use rules/<name>.yaml for a rule or tests/<path> for a fixture'
     if (isScratchDirPath(path)) return `${SCRATCH_DIR}/ is kept for test files`
+    // The same check as rulesetFilesSchema, so the editor cannot add a file that a save refuses.
+    if (!distinctPaths([...files, { path }])) return 'A folder in this path is a file, or this path is a folder'
     return null
 }
 
