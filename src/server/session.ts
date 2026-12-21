@@ -1,4 +1,4 @@
-import { fullUserInfo } from '@/lib/clerk'
+import { fullUserInfo, publicMetadata } from '@/lib/clerk'
 import { UserSession } from '@/lib/types'
 import logger from '@/lib/logger'
 import { JwtPayload } from 'jsonwebtoken'
@@ -7,7 +7,8 @@ import { clerkClient } from '@clerk/nextjs/server'
 import { syncUserToDatabaseWithConflictResolution } from './user-sync'
 import { headers } from 'next/headers'
 import { unstable_rethrow } from 'next/navigation'
-import { sessionFromClerk, updateClerkUserMetadata } from './clerk'
+import { isDeepEqual } from 'remeda'
+import { calculateUserPublicMetadata, sessionFromClerk, updateClerkUserMetadata } from './clerk'
 import { sessionUserOrgs } from './db/session-user'
 
 export { subject, type AppAbility } from '@/lib/permissions'
@@ -38,6 +39,12 @@ async function syncAndUpdateUserMetadata(clerkUserId: string): Promise<(UserInfo
     const { id: userId } = await syncUserToDatabaseWithConflictResolution(userAttrs, async (previousUserId) => {
         await updateClerkUserMetadata(previousUserId)
     })
+
+    // The browser's token stays stale for up to a minute, so every request in that time lands here;
+    // writing again each time got Clerk to answer 429 (MANAGEMENT-APP-1HFB).
+    if (isDeepEqual(clerkUser.publicMetadata, publicMetadata({ user: { id: userId } }))) {
+        return await calculateUserPublicMetadata(userId)
+    }
 
     return await updateClerkUserMetadata(userId)
 }

@@ -1,11 +1,12 @@
 'use client'
 
 import { type ReactNode } from 'react'
-import { Alert, Divider, Group, Paper, Radio, Stack, Text, Tooltip, VisuallyHidden } from '@mantine/core'
+import { Divider, Group, Paper, Radio, Stack, Text, Tooltip, VisuallyHidden } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { ArrowSquareOutIcon, InfoIcon } from '@phosphor-icons/react/dist/ssr'
 import { RequiredIndicator } from '@/components/required-indicator'
 import { DecisionRadio } from '@/components/study/decision-radio'
+import { StaticAlert } from '@/components/study/status-alert'
 import { fieldErrorId, FieldErrorBox, radioGroupAria, useWidgetBlur } from '@/components/form-field'
 import { LinkWithHoverCard } from '@/components/link-hover-card/link-with-hover-card'
 import { useCodeReviewFeedbackProvider } from '@/lib/realtime/code-review-feedback-provider-context'
@@ -216,14 +217,14 @@ export function CodeEvaluationSection({
                     <RequiredIndicator fz="xl" fw={fontWeight.bold} />
                 </Group>
                 <Divider />
-                <Alert
+                <StaticAlert
                     bg={semanticColor('info.bg.light')}
                     icon={<InfoIcon size={20} weight="fill" color={semanticColor('info.text')} />}
                     data-testid="code-evaluation-attention"
                 >
                     This checklist is for guidance only. The final decision is yours, based on your professional
                     judgment along with your organization&apos;s data and policies.
-                </Alert>
+                </StaticAlert>
                 <Text fz="md" fw={fontWeight.bold} c={semanticColor('text.primary')}>
                     Evaluation criteria
                 </Text>

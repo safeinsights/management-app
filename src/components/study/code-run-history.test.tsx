@@ -1258,7 +1258,7 @@ describe('CodeRunHistory security key for earlier runs', () => {
         enterHistoryKey(await readTestSupportFile('private_key.pem'))
 
         await waitFor(() => expect(historyKeyPanel()).toBeNull())
-        await waitFor(() => expect(historyTitle()).toHaveFocus())
+        await waitFor(() => expect(rowToggleIn(currentA)).toHaveFocus())
         expect(historyStatus()).toHaveTextContent(
             'Outputs decrypted for 2 previous runs. 1 previous run needs a different key.',
         )
@@ -1276,6 +1276,58 @@ describe('CodeRunHistory security key for earlier runs', () => {
         enterRowKey(oldB, oldKey.privateKeyString)
         expect(await within(oldB).findByText('old-b.csv')).toBeVisible()
         expect(within(rows()[3]).getByText('current-c.csv')).toBeVisible()
+    })
+
+    it('expands the most recent run the key opened and moves focus to it, leaving other rows closed', async () => {
+        await setupMixedHistory()
+        await openHistory()
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        const [currentA, withheld, oldB] = rows()
+        await waitFor(() => expect(rowToggleIn(currentA)).toHaveFocus())
+        expect(rowToggleIn(currentA)).toHaveAttribute('aria-expanded', 'true')
+        expect(await within(currentA).findByText('current-a.csv')).toBeVisible()
+        expect(rowToggleIn(withheld)).toHaveAttribute('aria-expanded', 'false')
+        expect(rowToggleIn(oldB)).toHaveAttribute('aria-expanded', 'false')
+        expect(historyTitle()).not.toHaveFocus()
+    })
+
+    it('scrolls the opened run into view as a click on its toggle does', async () => {
+        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        window.innerHeight = 800
+        await setupMixedHistory()
+        await openHistory()
+        const header = rowToggleIn(rows()[0]).parentElement!
+        header.getBoundingClientRect = () => ({ top: 700, bottom: 740 }) as DOMRect
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        await waitFor(() => expect(rowToggleIn(rows()[0])).toHaveFocus())
+        expect(scrollBy).toHaveBeenCalledWith({ top: 100, behavior: 'smooth' })
+    })
+
+    it('reveals every run when the only run the key opened sits behind View all runs', async () => {
+        const old = await oldResearcherKey()
+        const { priorRuns } = await setupResearcherHistory([
+            { days: 3, files: ['old-a.csv'], wrapFor: old.wrapFor },
+            { days: 6, decision: 'FILES-REJECTED' },
+            { days: 9, files: ['old-b.csv'], wrapFor: old.wrapFor },
+            { days: 12, files: ['current-c.csv'] },
+        ])
+        renderWithProviders(<ResearcherCodeRunHistory runs={priorRuns} withHistoryKey />)
+        await openHistory()
+        expect(rows()).toHaveLength(3)
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        await waitFor(() => expect(rows()).toHaveLength(4))
+        const currentC = rows()[3]
+        await waitFor(() => expect(rowToggleIn(currentC)).toHaveFocus())
+        expect(rowToggleIn(currentC)).toHaveAttribute('aria-expanded', 'true')
+        expect(await within(currentC).findByText('current-c.csv')).toBeVisible()
+        expect(screen.getByRole('button', { name: 'View less' })).toBeVisible()
+        for (const row of rows().slice(0, 3)) expect(rowToggleIn(row)).toHaveAttribute('aria-expanded', 'false')
     })
 
     it('shows every row in exactly one state while the key is tried and once it is accepted', async () => {

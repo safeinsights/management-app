@@ -110,6 +110,10 @@ export const syncEditorProvider = (provider: FakeEditorProvider) => {
 export const syncProposalFieldsDoc = (studyId: string) =>
     syncEditorProvider(latestEditorProvider(proposalFieldsDocName(studyId)))
 
+/** Stands in for a note editor's provider where a test does not mount the editor. */
+export const noteProviderStub = ({ isSynced }: { isSynced: boolean }) =>
+    ({ isSynced, on() {}, off() {} }) as unknown as HocuspocusProvider
+
 /**
  * The live Lexical editor behind a mounted collaborative surface, given its root or any node in it.
  *
