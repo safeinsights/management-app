@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@/tests/unit.helpers'
-import { acceptProblem, proposalBases } from './use-rule-companion'
+import { acceptProblem, proposalBases, startProposalRound } from './use-rule-companion'
 
 const rule = { path: 'rules/shell.yaml', content: 'rules: []\n' }
 
@@ -37,6 +37,22 @@ describe('acceptProblem', () => {
         expect(acceptProblem({ path: added.path, content: 'theirs' }, [rule, added], null)).toBe(
             'tests/shell.r changed after Claude proposed this edit. Ask Claude to propose it again.',
         )
+    })
+})
+
+describe('startProposalRound', () => {
+    it('drops a proposal made from content the admin changed since, and keeps one that still applies', () => {
+        const fixture = { path: 'tests/shell.r', content: 'system("ls")\n' }
+        const proposals = [
+            { path: rule.path, content: 'stale' },
+            { path: fixture.path, content: 'still fine' },
+        ]
+        const bases = { [rule.path]: 'rules: [] # before the admin edited it\n', [fixture.path]: fixture.content }
+
+        expect(startProposalRound(proposals, [rule, fixture], bases)).toEqual({
+            proposedFiles: [{ path: fixture.path, content: 'still fine' }],
+            bases: { [fixture.path]: fixture.content },
+        })
     })
 })
 

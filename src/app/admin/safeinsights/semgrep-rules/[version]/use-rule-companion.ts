@@ -36,6 +36,20 @@ export function proposalBases(
     )
 }
 
+const isStale = (proposal: RulesetDraftFile, files: RulesetDraftFile[], base: string | null | undefined) =>
+    base !== undefined && (files.find((file) => file.path === proposal.path)?.content ?? null) !== base
+
+// A new request starts a proposal round. A proposal made from content the admin has changed since is
+// dropped, so Claude edits the file as it is now and its next proposal takes a new base.
+export function startProposalRound(
+    proposedFiles: RulesetDraftFile[],
+    files: RulesetDraftFile[],
+    bases: ProposalBases,
+): { proposedFiles: RulesetDraftFile[]; bases: ProposalBases } {
+    const fresh = proposedFiles.filter((proposal) => !isStale(proposal, files, bases[proposal.path]))
+    return { proposedFiles: fresh, bases: proposalBases({}, files, fresh) }
+}
+
 // The admin can edit while Claude works, so a proposal is checked again against the files as they are now.
 export function acceptProblem(
     proposal: RulesetDraftFile,
@@ -47,8 +61,7 @@ export function acceptProblem(
     if (!distinctPaths([...others, proposal])) {
         return `${proposal.path} cannot be added: a folder in its path is now a file, or it is now a folder`
     }
-    const current = files.find((file) => file.path === proposal.path)?.content ?? null
-    if (base !== undefined && current !== base) {
+    if (isStale(proposal, files, base)) {
         return `${proposal.path} changed after Claude proposed this edit. Ask Claude to propose it again.`
     }
     return null
@@ -82,8 +95,12 @@ export function useRuleCompanion(draft: EditorDraft, onAccept: (file: RulesetDra
 
     const send = (text: string) => {
         const next = [...messages, request(text)]
+        const round = startProposalRound(proposedFiles, draft.files, bases)
         setMessages(next)
-        advance({ ...draft, messages: next, proposedFiles })
+        setProposedFiles(round.proposedFiles)
+        setBases(round.bases)
+        setAcceptErrors({})
+        advance({ ...draft, messages: next, proposedFiles: round.proposedFiles })
     }
 
     const dropProposal = (path: string) => {
@@ -114,6 +131,9 @@ export function useRuleCompanion(draft: EditorDraft, onAccept: (file: RulesetDra
         retry: () => advance({ ...draft, messages, proposedFiles }),
         newChat: () => {
             setMessages([])
+            setProposedFiles([])
+            setBases({})
+            setAcceptErrors({})
             reset()
         },
         accept,

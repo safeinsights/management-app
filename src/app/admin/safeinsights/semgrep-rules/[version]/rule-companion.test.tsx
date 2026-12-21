@@ -184,6 +184,54 @@ describe('RuleCompanion', () => {
         expect(container.querySelector('img')).toBeNull()
     })
 
+    it('refuses an edit of a file the admin changed, then accepts the edit Claude proposes again', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        stubRulesetEnv({ env: 'dev' })
+        const edit = (old_text: string, new_text: string) =>
+            toolCall('propose_edit', { path: 'tests/secrets.r', old_text, new_text })
+        stubClaude([
+            { content: [edit('token <- "a"', 'token <- "b"')], stop_reason: 'tool_use' },
+            { content: [{ type: 'text', text: 'Proposed.' }] },
+            { content: [edit('', 'token <- "c"\n')], stop_reason: 'tool_use' },
+            { content: [{ type: 'text', text: 'Proposed again.' }] },
+        ])
+        renderWithProviders(<RulesetWorkspace initialFiles={files} canRunTests />)
+
+        await ask('Change the token')
+        expect(await screen.findByText('Proposed.')).toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'Remove tests/secrets.r' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Accept the edit to tests/secrets.r' }))
+
+        expect(screen.getByText(/tests\/secrets.r changed after Claude proposed this edit/)).toBeInTheDocument()
+        expect(screen.getByRole('group', { name: 'Changes to tests/secrets.r' })).toBeInTheDocument()
+
+        await ask('Propose it again')
+        expect(await screen.findByText('Proposed again.')).toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'Accept the edit to tests/secrets.r' }))
+
+        expect(screen.queryByText(/changed after Claude proposed this edit/)).not.toBeInTheDocument()
+        expect(screen.getByLabelText('Edit tests/secrets.r')).toHaveTextContent('token <- "c"')
+    })
+
+    it('clears the pending edits on a new chat', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        stubRulesetEnv({ env: 'dev' })
+        stubClaude([
+            {
+                content: [toolCall('propose_edit', { path: 'tests/new.r', old_text: '', new_text: 'x <- 1\n' })],
+                stop_reason: 'tool_use',
+            },
+            { content: [{ type: 'text', text: 'Proposed.' }] },
+        ])
+        renderWithProviders(<RulesetWorkspace initialFiles={files} canRunTests />)
+
+        await ask('Add a fixture')
+        expect(await screen.findByRole('group', { name: 'Changes to tests/new.r' })).toBeInTheDocument()
+        await userEvent.click(screen.getByRole('button', { name: 'New chat' }))
+
+        expect(screen.queryByRole('group', { name: 'Changes to tests/new.r' })).not.toBeInTheDocument()
+    })
+
     it('shows a failed hop and takes the chat up again', async () => {
         await mockSessionWithTestData({ isSiAdmin: true })
         stubRulesetEnv({ env: 'dev' })
