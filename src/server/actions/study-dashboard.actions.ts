@@ -14,6 +14,7 @@ import { isStudyUnread } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
 import { enclaveOrgIds, labOrgIds } from '@/lib/utils'
+import { outputsReviewTurnOf } from '@/server/db/fusion-outputs'
 import { fetchStudyQuery, studyDeciderIds, studyLabMemberIds } from '@/server/db/queries'
 import { Action, z } from './action'
 
@@ -37,8 +38,12 @@ const ownEditsAtSql = (audience: StudyRole) =>
 // the earliest skips CREATED rows that code submission writes later.
 const PROPOSAL_AUDIT_SKEW = sql`interval '5 seconds'`
 
-function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: string) {
-    return fetchStudyQuery(db, { researcherFacing: audience === 'researcher' })
+function fetchDashboardStudyQuery(
+    db: DBExecutor,
+    audience: StudyRole,
+    { userId, reviewerOrgIds = [] }: { userId: string; reviewerOrgIds?: string[] },
+) {
+    return fetchStudyQuery(db, { researcherFacing: audience === 'researcher', reviewerOrgIds })
         .leftJoin('studyLastOpened', (join) =>
             join.onRef('studyLastOpened.studyId', '=', 'study.id').on('studyLastOpened.userId', '=', userId),
         )
@@ -108,6 +113,9 @@ function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: s
             'studyLastOpened.openedAt as lastOpenedAt',
         ])
         .select(ownEditsAtSql(audience).as('ownEditsAt'))
+        .select((eb) =>
+            outputsReviewTurnOf(eb.ref('study.id'), eb.ref('latestStudyJob.sourceOrgId')).as('outputsReviewTurn'),
+        )
 }
 
 const CODE_SUBMISSION_JOB_STATUSES: readonly StudyJobStatus[] = ['CODE-SUBMITTED']
@@ -159,7 +167,7 @@ const reviewedByOrgs = (orgIds: string[]) => (eb: ExpressionBuilder<DB, 'study'>
     ])
 
 function orgDashboardStudies(db: DBExecutor, orgId: string, orgType: OrgType, userId: string) {
-    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), userId)
+    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), { userId, reviewerOrgIds: [orgId] })
     if (orgType === 'enclave') {
         query = query.where(reviewedByOrgs([orgId])).where('study.status', '!=', 'DRAFT')
     }
@@ -180,7 +188,7 @@ async function researcherMyStudies(db: DBExecutor, userId: string, labIds: strin
     if (labIds.length === 0) {
         return []
     }
-    return fetchDashboardStudyQuery(db, 'researcher', userId)
+    return fetchDashboardStudyQuery(db, 'researcher', { userId })
         .where('study.submittedByOrgId', 'in', labIds)
         .where((eb) => eb(eb.val(userId), 'in', studyLabMemberIds(db, eb.ref('study.id'))))
         .innerJoin('org', 'org.id', 'study.orgId')
@@ -200,7 +208,7 @@ async function reviewerMyStudies(db: DBExecutor, userId: string, reviewerOrgIds:
     }
     // Only studies the user decided on, at any stage of any round; reviewerId covers decisions
     // made before decisions were recorded per stage.
-    return fetchDashboardStudyQuery(db, 'reviewer', userId)
+    return fetchDashboardStudyQuery(db, 'reviewer', { userId, reviewerOrgIds })
         .where(reviewedByOrgs(reviewerOrgIds))
         .where('study.status', '!=', 'DRAFT')
         .where((eb) =>

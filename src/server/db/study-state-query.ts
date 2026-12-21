@@ -1,5 +1,6 @@
-import { jsonArrayFrom, type DBExecutor } from '@/database'
+import { jsonArrayFrom, sql, type DBExecutor } from '@/database'
 import type { RawStudyState } from '@/lib/study-screen'
+import { outputsReviewTurnOf } from '@/server/db/fusion-outputs'
 import type { JobSide } from '@/server/db/latest-job'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
 
@@ -28,6 +29,9 @@ export async function rawStudyStateForStudy(
             'study.additionalNotes',
         ])
         .select(hasStep2CollabDocSql.as('hasStep2CollabDoc'))
+        .select((eb) =>
+            outputsReviewTurnOf(eb.ref('study.id'), sql<string | null>`${sourceOrgId}::uuid`).as('outputsReviewTurn'),
+        )
         .select((eb) => [
             jsonArrayFrom(
                 eb

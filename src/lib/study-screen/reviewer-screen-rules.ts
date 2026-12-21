@@ -1,9 +1,12 @@
 import type { ScreenRuleEntry } from './screen-rules'
-import { awaitingFilesDecisionOnError } from './state'
+import { awaitingFilesDecisionOnError, isOutputsReviewElsewhere } from './state'
 
 // Order = display precedence, first match wins. The live contract is the reviewer table in
 // docs/study-screens-logic.md — extend from there.
 export const REVIEWER_SCREEN_RULES = [
+    // First: a fusion study's outputs, errored or not, while it is another Data Partner's turn.
+    ['reviewer-outputs-waiting', { when: isOutputsReviewElsewhere }],
+
     ['reviewer-outputs-errored', { when: (s) => awaitingFilesDecisionOnError(s) }],
 
     // Keyed on resultsDisplayStatus so routing reads the same fact the screen's own guard checks.

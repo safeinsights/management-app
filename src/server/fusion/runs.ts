@@ -59,7 +59,7 @@ const PROGRESS: readonly JobStatus[] = [
 
 const reached = (status: JobStatus, stage: JobStatus) => PROGRESS.indexOf(status) >= PROGRESS.indexOf(stage)
 
-const fusionMayMove = (from: JobStatus, to: JobStatus) => {
+export const fusionMayMove = (from: JobStatus, to: JobStatus) => {
     const transition = findTransition(from, to)
     return transition?.effect === 'move' && transition.actors.includes('fusion')
 }

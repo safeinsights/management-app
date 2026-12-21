@@ -1,10 +1,12 @@
 import type { PillRuleEntry } from './pill'
-import { isAwaitingOutputsReviewOutcome, isOutputsDecided } from './state'
+import { isAwaitingOutputsReviewOutcome, isOutputsDecided, isOutputsReviewElsewhere } from './state'
 
 // Reviewer pill rules. Order = display precedence. First match wins. The live contract is the
 // reviewer table in docs/study-screens-logic.md.
 
 export const REVIEWER_PILL_RULES = [
+    // Before the errored badge, which asks for feedback this Data Partner cannot give yet.
+    ['outputs-in-review', { when: isOutputsReviewElsewhere }],
     // A failed run stays a failed run once the reviewer shares feedback or logs, as it does for the
     // researcher (OTTER-1100), so only a clean run reads as reviewed.
     ['code-errored', { when: (s) => s.resultsErrored }],

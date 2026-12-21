@@ -10,7 +10,7 @@ import {
 } from '@/lib/study-screen'
 import type { JobSide } from './db/latest-job'
 import { rawStudyStateForStudy } from './db/study-state-query'
-import { fusionSourceOrg, sourcesAwaitingChanges } from './fusion/code'
+import { fusionSourceOrg, fusionSourceOrgs } from './fusion/code'
 
 type GateFailure = Record<string, string>
 
@@ -85,12 +85,24 @@ export const requireUnsubmittedCodeRound = guard(canResearcherSubmitCodeForRevie
 /** /code only: spec rows 8 and 9 let only a launch or an upload open the round, not Submit (OTTER-698). */
 export const requireOpenedCodeRound = guard((s) => s.hasAnyJob, CODE_NOT_STARTED)
 
-// What /resubmit may submit: the study's own code, and each source of a fusion study that asked for changes.
+// The sources whose reviewers asked for changes, or whose round closed with an outputs decision.
+async function resubmittableSources(db: DBExecutor, studyId: string) {
+    const sources = await fusionSourceOrgs(db, studyId)
+    const states = await Promise.all(
+        sources.map((source) => studyCodeStateFor(db, studyId, { sourceOrgId: source.orgId })),
+    )
+    return sources.filter((_, index) => {
+        const state = states[index]
+        return state !== null && canResearcherResubmitCode(state)
+    })
+}
+
+// What /resubmit may submit: the study's own code, and the sources of a fusion study that may be resubmitted.
 export async function resubmittableCode(db: DBExecutor, studyId: string) {
     const state = await studyCodeStateFor(db, studyId)
     return {
         ownCode: state !== null && canResearcherResubmitCode(state),
-        sources: await sourcesAwaitingChanges(db, studyId),
+        sources: await resubmittableSources(db, studyId),
     }
 }
 
@@ -111,7 +123,7 @@ export const requireLaunchableIde =
     async (ctx: Ctx) => {
         const studyId = getStudyId(ctx)
         await lockStudy(ctx.db, studyId)
-        if ((await sourcesAwaitingChanges(ctx.db, studyId)).length > 0) return {}
+        if ((await resubmittableSources(ctx.db, studyId)).length > 0) return {}
         await requireState(ctx.db, studyId, canResearcherChangeCodeFiles, CODE_LOCKED)
         return {}
     }

@@ -34,6 +34,7 @@ const state = (overrides: Partial<StudyState>): StudyState => ({
     runErrored: false,
     resultsDisplayStatus: null,
     resultsViewed: false,
+    outputsReviewTurn: 'open',
     executionStage: null,
     nextCodeRoundInDraft: false,
     hasSavedEdits: false,
@@ -461,6 +462,7 @@ describe('resolveReviewerStepNav — spec pattern invariants', () => {
             'reviewer-outputs-decided',
             'reviewer-outputs-errored',
             'reviewer-outputs-pending',
+            'reviewer-outputs-waiting',
             'reviewer-proposal-feedback',
             'reviewer-proposal-review',
         ])

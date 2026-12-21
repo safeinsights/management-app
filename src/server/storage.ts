@@ -1,3 +1,4 @@
+import { isOutputsReviewStarted } from '@/server/db/fusion-outputs'
 import { deleteS3File, fetchS3File, signedUrlForFile, storeS3File } from './aws'
 import { MinimalJobInfo, MinimalStudyInfo, StudyDocumentType } from '@/lib/types'
 import { pathForStudyDocumentFile, pathForStudyJob, pathForStudyJobCodeFile } from '@/lib/paths'
@@ -41,7 +42,8 @@ export async function roundIsClosed(studyJobId: string, executor: DBExecutor): P
         .where('status', 'in', ROUND_CLOSING_JOB_STATUSES)
         .executeTakeFirst()
 
-    return Boolean(closing)
+    // Every Data Partner of a fusion study has to decide on the same outputs.
+    return Boolean(closing) || (await isOutputsReviewStarted(executor, studyJobId))
 }
 
 // Those keys were wrapped from the ciphertext currently at this path, so replacing that object

@@ -191,6 +191,8 @@ export const publishTunnelKey = (db: DBExecutor, run: PartyRun, blob: KeyBlob): 
         return generation
     })
 
+const REPORT_CLOCK_SKEW_MS = 10 * 60 * 1000
+
 // A Setup App resends a report until its tunnel has been told it arrived, so the same one can come
 // twice and is stored once.
 export async function insertStatusReport(db: DBExecutor, run: PartyRun, report: StatusReport) {
@@ -199,6 +201,9 @@ export async function insertStatusReport(db: DBExecutor, run: PartyRun, report: 
         .select('id')
         .where('legRunId', '=', run.id)
         .where('orgId', '=', run.orgId)
+        // A report cannot arrive before it was written, so only the newest rows are compared, through the
+        // index on received_at. The margin allows for an enclave clock that runs ahead.
+        .where('receivedAt', '>=', new Date(new Date(report.reportedAt).getTime() - REPORT_CLOCK_SKEW_MS))
         .where('report', '=', sql<StatusReport>`${JSON.stringify(report)}::jsonb`)
         .executeTakeFirst()
     if (stored) return

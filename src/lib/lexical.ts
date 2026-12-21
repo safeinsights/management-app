@@ -92,3 +92,35 @@ export function lexicalJson(text: string): string {
         },
     })
 }
+
+type LexicalSection = { title: string; body: unknown }
+
+const titleNode = (text: string) => ({
+    type: 'paragraph',
+    version: 1,
+    format: '',
+    indent: 0,
+    direction: 'ltr',
+    textFormat: 1,
+    textStyle: '',
+    children: [{ type: 'text', version: 1, text, format: 1, mode: 'normal', style: '', detail: 0 }],
+})
+
+const rootChildren = (body: unknown): unknown[] => {
+    const root = asLexicalEnvelope(typeof body === 'string' ? body : JSON.stringify(body ?? null))?.root
+    const children = (root as { children?: unknown } | null | undefined)?.children
+    return Array.isArray(children) ? children : []
+}
+
+/** One document from several, each under a bold title. A section that is not Lexical keeps only its title. */
+export const joinLexicalSections = (sections: LexicalSection[]): string =>
+    JSON.stringify({
+        root: {
+            type: 'root',
+            version: 1,
+            format: '',
+            indent: 0,
+            direction: 'ltr',
+            children: sections.flatMap(({ title, body }) => [titleNode(title), ...rootChildren(body)]),
+        },
+    })

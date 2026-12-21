@@ -25,15 +25,6 @@ const sourceJobs = (db: DBExecutor, studyId: string) =>
         .select(['org.id as orgId', 'org.slug', 'org.name', 'studyJob.id as jobId'])
         .where('studyJob.studyId', '=', studyId)
 
-// The sources whose reviewers asked for changes. The same job carries the resubmission, so a job with
-// this status is always the source's current one.
-export const sourcesAwaitingChanges = (db: DBExecutor, studyId: string) =>
-    sourceJobs(db, studyId)
-        .where('studyJob.currentStatus', '=', 'CODE-CHANGES-REQUESTED')
-        .orderBy('org.name')
-        .orderBy('org.slug')
-        .execute()
-
 // The source a researcher's pages show in place of the study's own code, or null to show the study's own.
 export const researcherFacingSource = async (db: DBExecutor, studyId: string) =>
     (await sourceJobs(db, studyId)
@@ -48,24 +39,23 @@ export type ResearcherFacingSource = Awaited<ReturnType<typeof researcherFacingS
 
 type SideJob = Pick<RoundJob, 'id' | 'created'>
 
+// The caller holds the study lock.
+export async function ensureSourceRoundJob(db: DBExecutor, studyId: string, sourceOrgId: string): Promise<SideJob> {
+    const latest = await latestJobQuery(db, studyId, { sourceOrgId })
+        .select(['studyJob.id', 'studyJob.currentStatus'])
+        .executeTakeFirst()
+    if (latest && !isRoundClosing(latest.currentStatus)) return { id: latest.id, created: false }
+    return { id: (await openStudyJob(db, studyId, { actor: 'system', sourceOrgId })).id, created: true }
+}
+
 // One job per side per code round: the study's own job is the destination's, and each source gets a
 // job that carries its organization. A source job is reused until its round closes, like the study's.
 export async function ensureFusionRoundJobs(db: Kysely<DB>, studyId: string) {
     // Takes the study lock that every job open takes, so two submits cannot both open a side.
     const primary: SideJob = await getOrCreateCurrentRoundJob(db, studyId)
     const sources: Array<{ orgId: string; slug: string; name: string; job: SideJob }> = []
-    for (const org of await fusionSourceOrgs(db, studyId)) {
-        const latest = await latestJobQuery(db, studyId, { sourceOrgId: org.orgId })
-            .select(['studyJob.id', 'studyJob.currentStatus'])
-            .executeTakeFirst()
-        const job =
-            latest && !isRoundClosing(latest.currentStatus)
-                ? { id: latest.id, created: false }
-                : {
-                      id: (await openStudyJob(db, studyId, { actor: 'system', sourceOrgId: org.orgId })).id,
-                      created: true,
-                  }
-        sources.push({ orgId: org.orgId, slug: org.slug, name: org.name, job })
+    for (const { orgId, slug, name } of await fusionSourceOrgs(db, studyId)) {
+        sources.push({ orgId, slug, name, job: await ensureSourceRoundJob(db, studyId, orgId) })
     }
     return { primary, sources }
 }

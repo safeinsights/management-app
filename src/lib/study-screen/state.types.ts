@@ -1,6 +1,10 @@
 import type { Json, StudyJobStatus, StudyStatus } from '@/database/types'
 import type { CodeDecisionStatus, ExecutionStage } from '@/lib/study-job-status'
 
+// Where the outputs review of a fusion study stands for the Data Partner looking at it. 'not-ready': its
+// own side finished before the destination, so there are no outputs yet.
+export type OutputsReviewTurn = 'not-ready' | 'waiting' | 'open' | 'decided'
+
 export type StudyRole = 'researcher' | 'reviewer'
 
 // statusChanges/jobs order is NOT significant: the projection selects the latest job by its stored
@@ -34,6 +38,8 @@ export type RawStudyState = {
     // The draft reached Step 2 even if no flush ever wrote the DraftStep2Fields columns (OTTER-572).
     hasStep2CollabDoc: boolean
     jobs: ReadonlyArray<RawJob>
+    // Absent or null for an ordinary study, whose one Data Partner never waits for another.
+    outputsReviewTurn?: OutputsReviewTurn | null
 } & DraftStep2Fields
 
 // Job-phase facts describe the LATEST job only (highest round, then id).
@@ -65,6 +71,7 @@ export type StudyState = {
     // The research lab has opened the released outputs decision (a RESULTS-VIEWED row on the latest
     // job). The only pill fact the lifecycle statuses cannot carry (OTTER-698).
     resultsViewed: boolean
+    outputsReviewTurn: OutputsReviewTurn
     // Furthest enclave stage the latest job reached, or null before packaging starts. Set-based like
     // every other fact: the status log is append-only, so the furthest stage present is the current one.
     executionStage: ExecutionStage | null

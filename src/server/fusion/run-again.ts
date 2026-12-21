@@ -8,6 +8,7 @@ import { CODE_FILE_TYPES } from '@/lib/file-type-helpers'
 import logger from '@/lib/logger'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import { fetchS3File, storeS3File } from '@/server/aws'
+import { isOutputsReviewStarted } from '@/server/db/fusion-outputs'
 import { assertFusionStillEnabled } from './review'
 import { currentSides, formFusionRuns, lockStudy, unsettledRuns, type Side } from './runs'
 
@@ -28,6 +29,7 @@ async function failedSides(db: DBExecutor, studyId: string): Promise<RanSide[] |
     const destination = sides.find((side) => side.role === 'destination')
     if (destination?.job.currentStatus !== 'JOB-ERRORED') return null
     if ((await unsettledRuns(db, studyId)).length > 0) return null
+    if (await isOutputsReviewStarted(db, destination.job.id)) return null
 
     const failedRuns = await db
         .selectFrom('fusionLegRun')

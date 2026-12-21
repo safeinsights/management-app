@@ -1,6 +1,6 @@
 import { wrapApiOrgAction } from '@/server/api-wrappers'
 import { NextResponse } from 'next/server'
-import { getOrgIdForJobId, getOrgPublicKeysRaw } from '@/server/db/queries'
+import { getOrgIdForJobId, getReviewerPublicKeysForJobRaw } from '@/server/db/queries'
 import { apiRequestingOrg } from '@/server/request-context'
 
 export const GET = wrapApiOrgAction(async (_req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
@@ -11,7 +11,7 @@ export const GET = wrapApiOrgAction(async (_req: Request, { params }: { params: 
         return NextResponse.json({ keys: [] }, { status: 200 })
     }
 
-    const keys = await getOrgPublicKeysRaw(orgId)
+    const keys = await getReviewerPublicKeysForJobRaw(jobId)
     const results = keys.map((k) => ({
         jobId,
         publicKey: k.publicKey,

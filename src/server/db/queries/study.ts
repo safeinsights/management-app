@@ -2,7 +2,7 @@ import { type Expression, sql } from 'kysely'
 import { type DBExecutor, jsonArrayFrom } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
-import { isResearcherFacingJob, researcherFacingRank } from '@/server/db/latest-job'
+import { isResearcherFacingJob, isReviewerFacingJob, researcherFacingRank } from '@/server/db/latest-job'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
 import { StudyJobStatus } from '@/database/types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
@@ -213,7 +213,12 @@ export async function getInfoForStudyId(studyId: string, throwIfNotFound = true)
 // Soft-delete applies to DRAFTs only and is scoped to dashboard listings; direct reads by id stay
 // lifecycle-agnostic, so stale editor tabs and bookmarked URLs remain a known gap.
 // `researcherFacing` follows the source of a fusion study that holds it up, as the researcher's pages do.
-export function fetchStudyQuery(db: DBExecutor, { researcherFacing = false } = {}) {
+// `reviewerOrgIds` follows a source's own job for the Data Partners that are sources of a fusion study.
+export function fetchStudyQuery(
+    db: DBExecutor,
+    { researcherFacing = false, reviewerOrgIds = [] }: { researcherFacing?: boolean; reviewerOrgIds?: string[] } = {},
+) {
+    const isFollowedJob = researcherFacing ? isResearcherFacingJob : isReviewerFacingJob(reviewerOrgIds)
     return db
         .selectFrom('study')
         .where('study.deletedAt', 'is', null)
@@ -224,7 +229,7 @@ export function fetchStudyQuery(db: DBExecutor, { researcherFacing = false } = {
                     .select(['studyJob.studyId', 'studyJob.id as jobId', 'studyJob.createdAt as studyJobCreatedAt'])
                     .select(['studyJob.round as jobRound', 'studyJob.currentStatus as jobCurrentStatus'])
                     .select('studyJob.sourceOrgId')
-                    .where(researcherFacing ? isResearcherFacingJob : sql<boolean>`study_job.source_org_id is null`)
+                    .where(isFollowedJob)
                     .distinctOn('studyId')
                     .orderBy('studyId')
                     .orderBy(researcherFacingRank, 'desc')

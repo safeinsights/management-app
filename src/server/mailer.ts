@@ -1,5 +1,7 @@
 import { getStudyAndOrgDisplayInfo, studyDeciderIds, studyLabMemberIds } from '@/server/db/queries'
+import { isFusionStudy } from '@/server/db/fusion'
 import { findLegalDocument } from '@/server/db/legal-document'
+import { fusionSourceOrgs } from '@/server/fusion/code'
 import { APP_BASE_URL } from './config'
 import { Routes } from '@/lib/routes'
 import { formatInstantAsUtcDayLabel } from '@/lib/dates'
@@ -94,11 +96,20 @@ async function dataPartnerReviewVars(studyId: string, study: StudyInfo) {
 }
 
 // People who have since left the Data Partner are still included.
-async function getStudyDeciders(studyId: string, { withCodeDeciders = false } = {}) {
+// `memberOfOrgId` keeps the deciders of one Data Partner of a fusion study.
+async function getStudyDeciders(
+    studyId: string,
+    { withCodeDeciders = false, memberOfOrgId }: { withCodeDeciders?: boolean; memberOfOrgId?: string } = {},
+) {
     return currentDb()
         .selectFrom('user')
         .select(['email', 'fullName'])
         .where('id', 'in', studyDeciderIds(currentDb(), studyId, { withCodeDeciders, withOutputsDeciders: false }))
+        .$if(memberOfOrgId !== undefined, (qb) =>
+            qb.where((eb) =>
+                eb('id', 'in', eb.selectFrom('orgUser').select('userId').where('orgId', '=', memberOfOrgId!)),
+            ),
+        )
         .where('email', 'is not', null)
         .$narrowType<{ email: string }>()
         .execute()
@@ -220,11 +231,24 @@ export const sendStudyProposalNeedsRevisionEmail = async (studyId: string) => {
 }
 
 // Audience: the Data Partner's deciders on the proposal or code, Trigger: a run completes with outputs
-// to review, unless the job has already errored.
+// to review, unless the job has already errored. The sources of a fusion study review later.
 export const sendDataPartnerOutputsNeedReviewEmail = async (studyId: string) => {
     const study = await getStudyAndOrgDisplayInfo(studyId)
+    const memberOfOrgId = (await isFusionStudy(currentDb(), studyId)) ? study.orgId : undefined
 
-    await deliverToEach(studyId, await getStudyDeciders(studyId, { withCodeDeciders: true }), {
+    await deliverOutputsNeedReview(studyId, study, memberOfOrgId)
+}
+
+// Audience: the deciders of each source of a fusion study, Trigger: the destination approves sharing the outputs.
+export const sendFusionSourcesOutputsNeedReviewEmail = async (studyId: string) => {
+    const study = await getStudyAndOrgDisplayInfo(studyId)
+    for (const { orgId, slug, name } of await fusionSourceOrgs(currentDb(), studyId)) {
+        await deliverOutputsNeedReview(studyId, { ...study, orgId, orgSlug: slug, orgName: name }, orgId)
+    }
+}
+
+async function deliverOutputsNeedReview(studyId: string, study: StudyInfo, memberOfOrgId?: string) {
+    await deliverToEach(studyId, await getStudyDeciders(studyId, { withCodeDeciders: true, memberOfOrgId }), {
         subject: 'Outputs need review',
         template: 'vb - dp - outputs need review',
         vars: await dataPartnerReviewVars(studyId, study),

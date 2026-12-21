@@ -168,6 +168,12 @@ export const PILL_PRESENTATION = {
                 : 'Outputs are now ready for your review.',
         colors: COLORS.yellow,
     },
+    // Fusion studies only: each Data Partner decides on the outputs in turn.
+    'outputs-in-review': {
+        label: 'Outputs in review',
+        tooltip: () => 'Waiting for another Data Partner to decide on this code run.',
+        colors: COLORS.blue,
+    },
     'outputs-reviewed': {
         label: 'Outputs reviewed',
         tooltip: (ctx) =>

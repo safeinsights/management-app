@@ -746,11 +746,16 @@ export async function seedSubmittedFusionCode(studyId: string, { source }: Seede
     await insertSubmittedJob(studyId, ['CODE-SUBMITTED'], { source })
 }
 
-// Both sides approved their code, and the run failed in the source's enclave.
-export async function seedFailedFusionRun(studyId: string, { destination, source }: SeededFusionOrgs) {
-    const ran = ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-READY', 'JOB-RUNNING', 'JOB-ERRORED'] as const
-    const destinationJob = await insertSubmittedJob(studyId, [...ran])
-    const sourceJob = await insertSubmittedJob(studyId, [...ran], { source })
+// Both sides approved their code, and the run is under way or failed in the source's enclave.
+export async function seedFusionRun(
+    studyId: string,
+    { destination, source }: SeededFusionOrgs,
+    status: 'RUNNING' | 'FAILED',
+) {
+    const ran: StudyJobStatus[] = ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-READY', 'JOB-RUNNING']
+    if (status === 'FAILED') ran.push('JOB-ERRORED')
+    const destinationJob = await insertSubmittedJob(studyId, ran)
+    const sourceJob = await insertSubmittedJob(studyId, ran, { source })
     const leg = await db
         .selectFrom('fusionLeg')
         .select('id')
@@ -762,14 +767,15 @@ export async function seedFailedFusionRun(studyId: string, { destination, source
         .values({
             legId: leg.id,
             attempt: 1,
-            status: 'FAILED',
-            failureCode: 'FUSION-PEER-ERRORED',
+            status,
+            failureCode: status === 'FAILED' ? 'FUSION-PEER-ERRORED' : null,
             sourceJobId: sourceJob.id,
             destinationJobId: destinationJob.id,
             relaySessionId: `rs-${randomUUID()}`,
             sessionNonce: randomUUID(),
         })
         .execute()
+    return { destinationJobId: destinationJob.id }
 }
 
 export const fusionRunStatuses = async (studyId: string) =>

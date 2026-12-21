@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { OrgName } from '@/components/study/org-name'
 import { STATUS_ALERT_VARIANT, type StatusAlertVariant } from '@/components/study/status-alert'
 import type { ReviewDecision, StudyStatus } from '@/database/types'
+import { listNames } from '@/lib/utils'
 import type { CodeDecisionStatus } from '@/lib/study-job-status'
 import type { SharedOutputsScreenId } from '@/lib/study-screen'
 
@@ -392,6 +393,50 @@ export function reviewerOutputsDecisionBanner(
             <>
                 Feedback has been shared with <OrgName>{researchLab}</OrgName> without the outputs. We will notify you
                 when they resubmit.
+            </>
+        ),
+    }
+}
+
+type OutputsWaitingParams = {
+    /** The Data Partner reading this has approved sharing the outputs. */
+    hasDecided: boolean
+    resultsErrored: boolean
+    researchLab: string
+    destination: string
+    /** The Data Partners of the fusion study that have not decided. */
+    waitingFor: string[]
+}
+
+// A fusion study's outputs while another Data Partner decides on them: the destination first, then the sources.
+export function outputsWaitingBanner({
+    hasDecided,
+    resultsErrored,
+    researchLab,
+    destination,
+    waitingFor,
+}: OutputsWaitingParams): BannerCopy {
+    if (hasDecided) {
+        return {
+            variant: STATUS_ALERT_VARIANT.informative,
+            title: 'Your decision was submitted',
+            body: (
+                <>
+                    The outputs will be shared with <OrgName>{researchLab}</OrgName> once every Data Partner approves.
+                    Waiting for <OrgName>{listNames(waitingFor)}</OrgName>.
+                </>
+            ),
+        }
+    }
+    const opening = resultsErrored ? 'The study code failed to process. ' : ''
+    return {
+        variant: STATUS_ALERT_VARIANT.informative,
+        title: resultsErrored ? 'Code errored' : 'Outputs are in review',
+        body: (
+            <>
+                {opening}
+                <OrgName>{destination}</OrgName> reviews the outputs first. You can review them once it approves sharing
+                them with <OrgName>{researchLab}</OrgName>.
             </>
         ),
     }

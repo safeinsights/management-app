@@ -5,7 +5,6 @@ import { isOutputsDecided, latestJob, projectStudyState } from '@/lib/study-scre
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { assertDecisionFeedback } from './decision-feedback'
 import { isEncryptedArtifact, isEncryptedLogType } from '@/lib/file-type-helpers'
-import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import {
     hasReviewableOutputs,
     OUTPUTS_FEEDBACK_FIELD_TITLE,
@@ -27,17 +26,33 @@ import {
 import { markStudyOpened, markStudyUpdated } from '@/server/db/mutations'
 import { isStudyReviewStale, studyReviewState } from '@/lib/study-review'
 import {
+    onFusionOutputsReviewed,
     onFusionRunAgain,
     onStudyResultsApproved,
     onStudyResultsRejected,
     onStudyReviewRequested,
 } from '@/server/events'
 import { isSupersededJob } from '@/server/db/latest-job'
+import { isFusionStudy } from '@/server/db/fusion'
+import {
+    closeSourceJobs,
+    deleteOutputsFeedbackDrafts,
+    outputsReviewJobIds,
+    recordFusionOutputsDecision,
+} from '@/server/fusion/outputs'
+import { decidingOrgFor } from '@/server/fusion/review'
 import { runFusionAgain } from '@/server/fusion/run-again'
 import { insertSharedFileKeys } from '@/server/results-sharing'
 import { fetchFileContents } from '@/server/storage'
 import { Action, z } from './action'
-import { loadStudyJob, withReviewerStudyJobSubject, withStudyAccessSubject, withStudyJobSubject } from './study-subject'
+import {
+    loadStudyJob,
+    withOutputsFilesSubject,
+    withOutputsReviewSubject,
+    withReviewerStudyJobSubject,
+    withStudyAccessSubject,
+    withStudyJobSubject,
+} from './study-subject'
 import { requireStudyAgreement } from '@/server/study-agreement'
 import { transitionJob } from '@/server/job-transitions'
 import { refresh } from 'next/cache'
@@ -66,7 +81,8 @@ function assertSharesEveryArtifact(
 export const fetchLabPublicKeysAction = new Action('fetchLabPublicKeysAction')
     .params(z.object({ studyId: z.string() }))
     .middleware(withStudyAccessSubject)
-    .requireAbilityTo('approve', 'Study')
+    // 'review' admits the same people as 'approve', and the sources of a fusion study, who share outputs too.
+    .requireAbilityTo('review', 'Study')
     .handler(async ({ params: { studyId } }) => {
         return await getLabPublicKeysForStudy(studyId)
     })
@@ -87,11 +103,11 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             originTabId: z.string().max(64).optional(),
         }),
     )
-    .middleware(withReviewerStudyJobSubject)
+    .middleware(withOutputsReviewSubject)
     .requireAbilityTo('review', 'Study')
     .middleware(requireStudyAgreement(({ studyId }) => studyId))
     .middleware(loadStudyJob)
-    .handler(async ({ params: { decision, feedback, sharedFiles, originTabId }, studyJob, session, db }) => {
+    .handler(async ({ params: { orgSlug, decision, feedback, sharedFiles, originTabId }, studyJob, session, db }) => {
         const userId = session.user.id
         const studyId = studyJob.studyId
         const studyJobId = studyJob.studyJobId
@@ -133,6 +149,43 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
         }
 
         const round = await outputsDecisionVersion(studyId, db)
+        const submitterFullName = await fetchUserFullName(userId, db)
+        const notifyReviewed = async (jobIds: string[]) => {
+            for (const jobId of jobIds) {
+                await notifyStudyChanged(db, {
+                    studyId,
+                    jobId,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: submitterFullName },
+                    originTabId,
+                })
+            }
+        }
+
+        const isFusion = await isFusionStudy(db, studyId)
+        let body = json
+        if (isFusion) {
+            const { orgId } = await decidingOrgFor(db, { studyId, session, orgSlug })
+            const { feedback: combined, isFirst } = await recordFusionOutputsDecision(db, {
+                studyId,
+                studyJobId,
+                orgId,
+                userId,
+                round,
+                decision: toOutputsReviewDecision(decision),
+                body: json,
+            })
+            if (combined === null) {
+                const ownJobIds = await outputsReviewJobIds(db, studyId, orgId)
+                await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+                await deleteOutputsFeedbackDrafts(db, ownJobIds)
+                await onFusionOutputsReviewed({ studyId, userId, studyJobId, opensReview: isFirst }, db)
+                await notifyReviewed(ownJobIds)
+                refresh()
+                return
+            }
+            body = combined
+        }
 
         try {
             await db
@@ -144,7 +197,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
                     reviewKind: 'RESULTS',
                     entryType: 'DECISION',
                     decision: toOutputsReviewDecision(decision),
-                    body: JSON.parse(json),
+                    body: JSON.parse(body),
                     round,
                 })
                 .executeTakeFirstOrThrow()
@@ -170,12 +223,16 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             userId,
             publish: false,
         })
+        const reviewJobIds = isFusion ? await outputsReviewJobIds(db, studyId) : [studyJobId]
+        if (isFusion) {
+            await closeSourceJobs(db, { studyId, userId, status: shareOutputs ? 'FILES-APPROVED' : 'FILES-REJECTED' })
+        }
 
         await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
 
         // The editor's persist gate refuses writes to a decided job, which is what stops a
         // connected tab recreating the row.
-        await db.deleteFrom('yjsDocument').where('name', '=', outputsReviewFeedbackDocName(studyJobId)).execute()
+        await deleteOutputsFeedbackDrafts(db, reviewJobIds)
 
         // Any JOB-ERRORED on the job, the same check that shows the reviewer the errored-outputs screen.
         const errored = jobStatuses.includes('JOB-ERRORED')
@@ -185,14 +242,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             onStudyResultsRejected({ studyId, userId, studyJobId, errored })
         }
 
-        const submitterFullName = await fetchUserFullName(userId, db)
-        await notifyStudyChanged(db, {
-            studyId,
-            jobId: studyJobId,
-            change: 'outputs-review-submitted',
-            submittedBy: { name: submitterFullName },
-            originTabId,
-        })
+        await notifyReviewed(reviewJobIds)
 
         // Re-renders the decided review page in this response, so the client needs no refresh.
         refresh()
@@ -287,7 +337,7 @@ export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAc
     )
     // Include submittedByOrgId so 'view StudyJob' matches lab researchers fetching their own
     // re-wrapped result files, not just enclave reviewers.
-    .middleware(withStudyJobSubject)
+    .middleware(withOutputsFilesSubject)
     .requireAbilityTo('view', 'StudyJob')
     .middleware(loadStudyJob)
 

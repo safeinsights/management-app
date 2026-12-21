@@ -294,6 +294,7 @@ export const REVIEWER_STEP_NAV: Record<ReviewerScreenId, NavRule> = {
     'reviewer-code-review': reviewerCodeReviewNav,
     'reviewer-code-feedback': reviewerCodeFeedbackNav,
     'reviewer-outputs-pending': reviewerOutputsExitNav,
+    'reviewer-outputs-waiting': reviewerOutputsExitNav,
     'reviewer-outputs-errored': reviewerOutputsDecisionNav,
     'reviewer-outputs-available': reviewerOutputsDecisionNav,
     'reviewer-outputs-decided': reviewerOutputsExitNav,

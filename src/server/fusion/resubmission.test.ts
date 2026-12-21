@@ -157,6 +157,32 @@ describe('resubmitting code a source asked to change', () => {
         )
     })
 
+    it('opens new jobs for every side once the outputs were decided on', async () => {
+        const fusion = await reviewedStudy({ source: 'CODE-APPROVED', destination: 'CODE-APPROVED' })
+        for (const side of [fusion.source, fusion.destination]) {
+            await move(side, 'JOB-READY', 'JOB-RUNNING', 'RUN-COMPLETE', 'FILES-REJECTED')
+        }
+        const { studyJobIds } = actionResult(
+            await resubmitStudyCodeAction({
+                studyId: fusion.studyId,
+                ...ownCode,
+                fusionSources: [sourceCode(fusion.source)],
+                resubmissionNote: NOTE,
+            }),
+        )
+
+        const jobs = await db
+            .selectFrom('studyJob')
+            .select(['id', 'round', 'sourceOrgId'])
+            .where('studyId', '=', fusion.studyId)
+            .where('id', 'not in', [fusion.source.jobId, fusion.destination.jobId])
+            .execute()
+        expect(jobs.map((job) => job.id).sort()).toEqual([...studyJobIds].sort())
+        expect(jobs.map((job) => job.sourceOrgId)).toEqual(expect.arrayContaining([null, fusion.source.org.id]))
+        for (const job of jobs) expect(job.round).toBe(2)
+        expect(await filesOf(fusion.source)).toEqual(['old.R'])
+    })
+
     it('refuses a second resubmission, and a side that did not ask, and changes nothing', async () => {
         const fusion = await reviewedStudy({ source: 'CODE-CHANGES-REQUESTED', destination: 'CODE-APPROVED' })
 

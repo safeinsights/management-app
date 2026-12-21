@@ -8,9 +8,10 @@ import { REVIEW_OUTPUTS_STEP } from '@/components/study/proposal-step-header'
 import { jobErrorDetails, type JobErrorDetails } from '@/lib/job-error-details'
 import { latestStatusAt } from '@/lib/study-job-status'
 import { awaitingFilesDecisionOnError, projectStudyState } from '@/lib/study-screen'
-import { latestRecordedJobFailureReason, latestSubmittedJobForStudy, priorCodeRunsForStudy } from '@/server/db/queries'
+import { latestRecordedJobFailureReason, latestSubmittedJobForStudy } from '@/server/db/queries'
 import { canRunFusionAgain } from '@/server/fusion/run-again'
 import { currentDb } from '@/server/request-context'
+import { priorRunsForReviewer, reviewJobIdFor } from './reviewer-outputs'
 import type { ScreenComponentProps } from './types'
 
 // OTTER-524 names the stage that failed and says plainly when no error log exists. OTTER-769
@@ -48,7 +49,7 @@ export async function ReviewerOutputsErroredScreen({
     // Banner copy and key gate read the same predicate, so the screen cannot promise a key form
     // it does not render (OTTER-524).
     const details = jobErrorDetails(job.statusChanges, job.files ?? [], recordedReason)
-    const priorRuns = await priorCodeRunsForStudy(study.id, job.id)
+    const priorRuns = await priorRunsForReviewer(study, job.id)
     const isRepeatable = study.isFusion && (await canRunFusionAgain(currentDb(), study.id))
 
     return (
@@ -56,6 +57,7 @@ export async function ReviewerOutputsErroredScreen({
             orgSlug={orgSlug}
             studyId={study.id}
             job={job}
+            reviewJobId={reviewJobIdFor(raw, job.id)}
             priorRuns={priorRuns}
             labName={labName}
             header={<StudyPageHeader study={study} step={REVIEW_OUTPUTS_STEP} />}

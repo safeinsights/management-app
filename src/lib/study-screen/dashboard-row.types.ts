@@ -1,4 +1,5 @@
 import type { Json, StudyJobStatus, StudyStatus } from '@/database/types'
+import type { OutputsReviewTurn } from './state.types'
 
 // One dashboard table row. Lives in lib, not with the table, because server actions read it too.
 export type StudyRow = {
@@ -48,6 +49,8 @@ export type StudyRow = {
     codeReviewedAt?: Date | null
     outputsReviewerName?: string | null
     outputsReviewedAt?: Date | null
+    // Fusion studies: whose turn it is to decide on the outputs, seen from the row's Data Partner.
+    outputsReviewTurn?: OutputsReviewTurn | null
     // The viewer's own last visit (OTTER-838); null when they never opened the study.
     lastOpenedAt?: Date | null
 }

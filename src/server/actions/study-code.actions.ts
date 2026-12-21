@@ -24,7 +24,7 @@ import {
     requireUnsubmittedCodeRound,
 } from '@/server/study-code-gate'
 import { isFusionStudy } from '@/server/db/fusion'
-import { ensureFusionRoundJobs } from '@/server/fusion/code'
+import { ensureFusionRoundJobs, ensureSourceRoundJob } from '@/server/fusion/code'
 import { FUSION_MAX_SOURCES } from '@/schema/study-request'
 import {
     attachCodeToJob,
@@ -280,7 +280,7 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
         for (const source of fusionSources ?? []) {
             const side = resubmittable.sources.find(({ slug }) => slug === source.orgSlug)
             if (!side) throw new ActionFailure({ organization: 'has not asked for changes to its code' })
-            code.push({ ...source, studyId, sourceJob: { id: side.jobId, created: false } })
+            code.push({ ...source, studyId, sourceJob: await ensureSourceRoundJob(db, studyId, side.orgId) })
         }
         if (code.length === 0) throw new ActionFailure('No files provided')
 

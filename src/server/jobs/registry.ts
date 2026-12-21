@@ -27,6 +27,7 @@ const studyEmails = [
     'sendStudyCodeNeedsRevisionEmail',
     'sendDataPartnerCodeErroredEmail',
     'sendDataPartnerOutputsNeedReviewEmail',
+    'sendFusionSourcesOutputsNeedReviewEmail',
     'sendLabCodeErroredEmail',
     'sendLabOutputsNeedReviewEmail',
 ] as const

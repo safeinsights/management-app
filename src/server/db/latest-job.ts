@@ -66,3 +66,18 @@ export const isResearcherFacingJob = sql<boolean>`(
 export const researcherFacingRank = sql<number>`(
     (study_job.source_org_id is not null)::int + ${SOURCE_NEEDS_CHANGES}::int
 )`
+
+// The jobs the dashboards of these Data Partners follow: a source's own, unless the viewer also belongs
+// to the destination, whose job is the study's own.
+export const isReviewerFacingJob = (orgIds: string[]) => {
+    const isOwnStudyJob = sql<boolean>`study_job.source_org_id is null`
+    if (orgIds.length === 0) return isOwnStudyJob
+    const ids = sql.join(orgIds.map((id) => sql`${id}::uuid`))
+    return sql<boolean>`(
+        ${isOwnStudyJob}
+        or (
+            study_job.source_org_id in (${ids})
+            and not exists (select 1 from study own_study where own_study.id = study_job.study_id and own_study.org_id in (${ids}))
+        )
+    )`
+}
