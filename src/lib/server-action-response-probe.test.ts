@@ -1,4 +1,4 @@
-import { describe, expect, it, waitFor } from '@/tests/unit.helpers'
+import { describe, expect, it } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
 import { addBreadcrumb } from '@sentry/nextjs'
 import { BODY_READ_DEADLINE_MS, installServerActionResponseProbe, MAX_BODY_BYTES } from './server-action-response-probe'
@@ -22,9 +22,6 @@ const htmlResponse = (body: BodyInit) => new Response(body, { status: 502, heade
 const neverEndingBody = (firstChunk: string) =>
     new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode(firstChunk)) })
 
-const bodyBreadcrumb = () =>
-    vi.mocked(addBreadcrumb).mock.calls.find(([crumb]) => crumb.category === 'server-action.response.body')?.[0]
-
 describe('installServerActionResponseProbe', () => {
     it('records a server action response that is not RSC, before handing it back', async () => {
         const target = probeAnswering(
@@ -46,31 +43,33 @@ describe('installServerActionResponseProbe', () => {
                 data: expect.objectContaining({
                     status: 502,
                     contentType: 'text/html',
+                    title: '502 ERROR',
+                    truncated: false,
                     'x-cache': 'Error from cloudfront',
                     'x-amz-cf-pop': 'IAD89-C1',
                 }),
-            }),
-        )
-        await waitFor(() =>
-            expect(bodyBreadcrumb()?.data).toEqual({
-                bytesRead: expect.any(Number),
-                truncated: false,
-                title: '502 ERROR',
             }),
         )
         // Next still reads the body after the probe does.
         await expect(res.text()).resolves.toContain('502 ERROR')
     })
 
-    it('hands back a response whose body never ends at once, and stops reading it at the deadline', async () => {
+    it('hands back a response whose body never ends at the deadline, with what it read', async () => {
         vi.useFakeTimers()
         const target = probeAnswering(htmlResponse(neverEndingBody('<html><title>Gateway Timeout</title>')))
+        let isHandedBack = false
 
-        await target.fetch('/dashboard', ACTION_INIT)
+        const pending = target.fetch('/dashboard', ACTION_INIT).then(() => (isHandedBack = true))
+        await vi.advanceTimersByTimeAsync(BODY_READ_DEADLINE_MS - 1)
+        expect(isHandedBack).toBe(false)
+        await vi.advanceTimersByTimeAsync(1)
+        await pending
 
-        expect(bodyBreadcrumb()).toBeUndefined()
-        await vi.advanceTimersByTimeAsync(BODY_READ_DEADLINE_MS)
-        expect(bodyBreadcrumb()?.data).toEqual(expect.objectContaining({ truncated: true, title: 'Gateway Timeout' }))
+        expect(addBreadcrumb).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({ truncated: true, title: 'Gateway Timeout' }),
+            }),
+        )
         vi.useRealTimers()
     })
 
@@ -79,8 +78,10 @@ describe('installServerActionResponseProbe', () => {
 
         await target.fetch('/dashboard', ACTION_INIT)
 
-        await waitFor(() =>
-            expect(bodyBreadcrumb()?.data).toEqual({ bytesRead: MAX_BODY_BYTES, truncated: true, title: 'Big' }),
+        expect(addBreadcrumb).toHaveBeenCalledWith(
+            expect.objectContaining({
+                data: expect.objectContaining({ bytesRead: MAX_BODY_BYTES, truncated: true, title: 'Big' }),
+            }),
         )
     })
 

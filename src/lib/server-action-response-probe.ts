@@ -3,7 +3,7 @@ import * as Sentry from '@sentry/nextjs'
 const RSC_CONTENT_TYPE = 'text/x-component'
 const MAX_TITLE_LENGTH = 120
 export const MAX_BODY_BYTES = 16 * 1024
-export const BODY_READ_DEADLINE_MS = 2000
+export const BODY_READ_DEADLINE_MS = 250
 
 // Headers that name the hop that answered: CloudFront, the Lambda URL, or the app.
 const ORIGIN_HEADERS = ['server', 'x-cache', 'x-amz-cf-pop', 'x-amz-cf-id', 'x-amzn-requestid', 'x-amzn-trace-id']
@@ -71,7 +71,7 @@ async function readBodyPrefix(res: Response) {
             bytesRead += step.value.byteLength
         }
     } catch {
-        // A failed read loses only the title: the header breadcrumb is already recorded.
+        // A failed read loses only the title; the breadcrumb still carries the headers.
     } finally {
         clearTimeout(timer)
         reader.cancel().catch(() => {})
@@ -81,18 +81,8 @@ async function readBodyPrefix(res: Response) {
     return { text: new TextDecoder().decode(bytes), bytesRead: bytes.length, truncated: !isComplete }
 }
 
-async function recordBody(res: Response) {
-    const { text, bytesRead, truncated } = await readBodyPrefix(res)
-    Sentry.addBreadcrumb({
-        category: 'server-action.response.body',
-        level: 'warning',
-        message: 'Body of the server action response that is not RSC',
-        data: { bytesRead, truncated, title: pageTitle(text) ?? null },
-    })
-}
-
 // MANAGEMENT-APP-3K1: Next throws "An unexpected response was received from the server" for a server
-// action response that is not RSC, and the error says nothing about that response. These breadcrumbs do.
+// action response that is not RSC, and the error says nothing about that response. This breadcrumb does.
 export function installServerActionResponseProbe(target: Pick<typeof globalThis, 'fetch'> = globalThis) {
     const originalFetch = target.fetch.bind(target)
 
@@ -100,15 +90,15 @@ export function installServerActionResponseProbe(target: Pick<typeof globalThis,
         const res = await originalFetch(input, init)
         if (!isServerActionRequest(init) || isRscResponse(res)) return res
 
-        // The headers go in before Next sees the response, so the error it throws carries them. The
-        // body is read in the background, because the action must never wait on the probe.
+        // Awaited so the breadcrumb is in place before Next throws and the error is captured. The read
+        // is bounded, so this action, which has already failed, waits at most BODY_READ_DEADLINE_MS.
+        const { text, bytesRead, truncated } = await readBodyPrefix(res)
         Sentry.addBreadcrumb({
             category: 'server-action.response',
             level: 'warning',
             message: 'Server action got a response that is not RSC',
-            data: describeHeaders(res),
+            data: { ...describeHeaders(res), bytesRead, truncated, title: pageTitle(text) ?? null },
         })
-        void recordBody(res)
         return res
     }
 }
