@@ -14,13 +14,15 @@ export const POST = createWebhookHandler({
     route: '/api/services/code-env-scan-results',
     schema,
     entityNotFoundMessage: 'code-env-not-found',
+    // An admin can delete a code environment while its scan is still queued (MANAGEMENT-APP-1HZX).
+    entityMayBeDeleted: true,
     handler: async (body) => {
         const executor = currentDb()
         await executor
             .selectFrom('orgCodeEnv')
             .where('orgCodeEnv.id', '=', body.codeEnvId)
             .select('orgCodeEnv.id')
-            .executeTakeFirstOrThrow(throwNotFound('code environment'))
+            .executeTakeFirstOrThrow(throwNotFound(`code environment ${body.codeEnvId}`))
 
         if (body.status === 'SCAN-RUNNING') {
             await executor

@@ -1456,6 +1456,43 @@ describe('Request Study Actions', () => {
             expect((result as { error: string }).error).toContain('Main file not in file list')
         })
 
+        // A main file the code env cannot run only failed later, when the reviewer approved it (MANAGEMENT-APP-FPS).
+        it('rejects a main file whose extension the code environment has no command line for', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-bad-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { 'README.md': '# notes', 'main.R': 'print("main")' })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'README.md',
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('".md"') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
+        it('says a main file without an extension has none, not that ".makefile" files cannot run', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-no-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { Makefile: 'all:', 'main.R': 'print("main")' })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'Makefile',
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('has no file extension') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
         // QA's reproduction: reopening /code after submitting and clicking Submit again completed a
         // second submission and reported success (OTTER-693).
         it('refuses a second submission on a round already under review', async () => {
@@ -2137,6 +2174,31 @@ describe('Request Study Actions', () => {
 
     describe('resubmitStudyCodeAction', () => {
         const wordsString = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(' ')
+
+        it('rejects a main file whose extension the code environment has no command line for', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'CODE-SUBMITTED',
+            })
+            await insertStatus(job.id, 'CODE-CHANGES-REQUESTED')
+            const root = await createWorkspaceDir('resubmit-ide-bad-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { 'analysis.Rmd': 'x', 'main.R': 'print("main")' })
+            vi.mocked(aws.storeS3File).mockClear()
+
+            const result = await resubmitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'analysis.Rmd',
+                resubmissionNote: wordsString(10),
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('".rmd"') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
 
         it('creates a new job, records the resubmission note, clears the draft, and leaves the study APPROVED', async () => {
             const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })

@@ -24,6 +24,7 @@ import {
     triggerCodeScan,
 } from '@/server/study-submission'
 import { notifyStudyChanged } from '@/server/study-events'
+import { requireRunnableMainFile } from '@/server/job-code-approval'
 import type { DBExecutor } from '@/database'
 
 const notifyCodeSubmitted = async (
@@ -52,6 +53,7 @@ async function attachSubmittedCode(
     if (codeFileNames.length === 0) throw new ActionFailure('No files provided')
     const sanitizedMainFileName = sanitizeFileName(mainFileName)
     if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
+    await requireRunnableMainFile(db, studyId, sanitizedMainFileName)
 
     const { studyJobId, discardedScanLogPaths } = await attachCodeToRoundJob(
         db,

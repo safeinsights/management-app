@@ -215,6 +215,7 @@ export const proxy = clerkMiddleware(async (auth, req) => {
             // that the server said no. Without it the page can only infer that from its own client
             // state, which is exactly the state that goes stale and stranded the prompt (OTTER-745).
             signInUrl.searchParams.set(BOUNCE_PARAM, BOUNCE_VALUE)
+            // Expired sessions and unknown paths land here; neither is a fault.
             log.info('attempted to load %s while not logged in, redirecting to %s', pathname, signInUrl.toString())
             return redirectTo(req, signInUrl)
         }

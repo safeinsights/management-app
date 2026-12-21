@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import * as apiHandler from './route'
 import { db } from '@/database'
+import logger from '@/lib/logger'
 import { mockSessionWithTestData, insertTestCodeEnv, BLANK_UUID } from '@/tests/unit.helpers'
 
 const TEST_SECRET = 'test-scan-webhook-secret'
@@ -69,6 +70,15 @@ test('returns 404 for unknown codeEnvId', async () => {
     expect(resp.status).toBe(404)
     const body = await resp.json()
     expect(body).toEqual({ error: 'code-env-not-found' })
+})
+
+// An admin can delete a code environment while its scan is still queued (MANAGEMENT-APP-1HZX).
+test('a scan result for a deleted code env is not reported as an error', async () => {
+    vi.mocked(logger.error).mockClear()
+    const resp = await apiHandler.POST(authedRequest({ codeEnvId: BLANK_UUID, status: 'SCAN-FAILED' }))
+    expect(resp.status).toBe(404)
+    expect(logger.error).not.toHaveBeenCalled()
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining(BLANK_UUID))
 })
 
 test('SCAN-RUNNING inserts a new row', async () => {

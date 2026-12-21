@@ -210,7 +210,7 @@ describe('proxy signin param sanitization', () => {
         const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
         const req = new NextRequest('https://app.test/account/signin?bounce=%3Cx%3E&keep=1', {
             method: 'POST',
-            headers: { 'next-action': '7f3a9c' },
+            headers: { 'next-action': '7f3a9c0000000000000000000000000000000000aa' },
         })
 
         const res = await (proxy as unknown as ProxyHandler)(auth as Mock, req)
@@ -344,6 +344,24 @@ describe('proxy session marshaling failures', () => {
         expect(location).toContain(`${BOUNCE_PARAM}=${BOUNCE_VALUE}`)
     })
 
+    // Expired sessions and scanners probing paths like /openapi.yaml were the project's top Sentry noise.
+    it.each(['/openapi.yaml', '/openstax/study/01a253a0-eefb-7450-a1b5-77579f488c12/review'])(
+        'does not report a signed-out request for %s to Sentry',
+        async (path) => {
+            const { default: logger } = await import('@/lib/logger')
+            const warnSpy = vi.spyOn(logger, 'warn')
+            const errorSpy = vi.spyOn(logger, 'error')
+            const auth = vi.fn().mockResolvedValue({ userId: null, sessionClaims: null })
+
+            const { proxy } = await import('./proxy')
+            const res = await (proxy as unknown as ProxyHandler)(auth, new NextRequest(`https://app.test${path}`))
+
+            expect(res.headers.get('location')).toContain('/account/signin')
+            expect(warnSpy).not.toHaveBeenCalled()
+            expect(errorSpy).not.toHaveBeenCalled()
+        },
+    )
+
     // A fetch follows a 3xx by replaying the POST, and Next throws on the signin HTML it gets back
     // (MANAGEMENT-APP-3K1).
     it('sends a signed-out server action to signin without an HTTP redirect', async () => {
@@ -352,7 +370,7 @@ describe('proxy session marshaling failures', () => {
         const { proxy } = await import('./proxy')
         const req = new NextRequest('https://app.staging.safeinsights.org/dashboard', {
             method: 'POST',
-            headers: { 'next-action': '7f3a9c' },
+            headers: { 'next-action': '7f3a9c0000000000000000000000000000000000aa' },
         })
 
         const res = await (proxy as unknown as ProxyHandler)(auth, req)
