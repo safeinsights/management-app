@@ -44,7 +44,7 @@ describe('OrgsAdminTable', () => {
 
         renderWithProviders(<OrgsAdminTable />)
         await userEvent.click(await screen.findByRole('button', { name: `Delete ${org.name}` }))
-        await userEvent.click(await screen.findByRole('button', { name: /yes/i, hidden: true }))
+        await userEvent.click(await screen.findByRole('button', { name: 'Yes', hidden: true }))
 
         await waitFor(() => {
             expect(notifications.show).toHaveBeenCalledWith(

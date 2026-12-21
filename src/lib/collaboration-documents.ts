@@ -12,6 +12,7 @@ export const CODE_REVIEW_FEEDBACK_PREFIX = 'code-review-feedback-'
 export const OUTPUTS_REVIEW_FEEDBACK_PREFIX = 'outputs-review-feedback-'
 export const PROPOSAL_PREFIX = 'proposal-'
 export const CODE_SUBMISSION_PREFIX = 'code-submission-'
+export const CODE_RESUBMISSION_NOTE_PREFIX = 'code-resubmission-note-'
 export const STUDY_EVENTS_PREFIX = 'study-events-'
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -69,6 +70,13 @@ export const REVIEW_FEEDBACK_ORG_INFIX = '-org-'
 export const REVIEW_FEEDBACK_SUFFIX_RE =
     /^-v([1-9]\d*)(?:-org-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}))?$/i
 
+// Versioned like the proposal note: the version is the count of CODE resubmission notes plus one,
+// so a resubmitted round's tab cannot write into the next round (OTTER-1147).
+export const codeResubmissionNoteDocNameForVersion = (studyId: string, version: number) =>
+    `${CODE_RESUBMISSION_NOTE_PREFIX}${studyId}-v${version}`
+
+const VERSION_SUFFIX_RE = /^-v([1-9]\d*)$/
+
 export const RESUBMISSION_NOTE_SUFFIX_RE = /^resubmission-note-v([1-9]\d*)$/
 
 export const codeReviewFeedbackDocName = (jobId: string) => `${CODE_REVIEW_FEEDBACK_PREFIX}${jobId}`
@@ -88,10 +96,20 @@ export type ParsedDocumentName =
     | { kind: 'proposal-fields'; studyId: string }
     | { kind: 'proposal-text'; studyId: string; fieldKey: ProposalTextFieldKey }
     | { kind: 'proposal-resubmission-note'; studyId: string; version: number }
+    | { kind: 'code-resubmission-note'; studyId: string; version: number }
     | { kind: 'review-feedback'; studyId: string; version: number; orgId?: string }
     | { kind: 'code-review-feedback'; jobId: string }
     | { kind: 'outputs-review-feedback'; jobId: string }
     | { kind: 'study-events'; studyId: string }
+
+export const parseVersionedStudyId = (remainder: string): { studyId: string; version: number } | null => {
+    if (remainder.length < 36) return null
+    const studyId = remainder.slice(0, 36)
+    if (!UUID_RE.test(studyId)) return null
+    const m = VERSION_SUFFIX_RE.exec(remainder.slice(36))
+    if (!m) return null
+    return { studyId, version: Number(m[1]) }
+}
 
 export const parseDocumentName = (name: string): ParsedDocumentName | null => {
     if (name.startsWith(STUDY_EVENTS_PREFIX)) {
@@ -110,6 +128,11 @@ export const parseDocumentName = (name: string): ParsedDocumentName | null => {
         const jobId = name.slice(CODE_REVIEW_FEEDBACK_PREFIX.length)
         if (!UUID_RE.test(jobId)) return null
         return { kind: 'code-review-feedback', jobId }
+    }
+
+    if (name.startsWith(CODE_RESUBMISSION_NOTE_PREFIX)) {
+        const parsed = parseVersionedStudyId(name.slice(CODE_RESUBMISSION_NOTE_PREFIX.length))
+        return parsed ? { kind: 'code-resubmission-note', ...parsed } : null
     }
 
     if (name.startsWith(REVIEW_FEEDBACK_PREFIX)) {

@@ -17,15 +17,15 @@ import { fetchStudiesAwaitingStudyAgreementAction, fetchStudyAgreementsAction } 
 import type { StudyStatus } from '@/database/types'
 
 // Spread the real module: mailer reads SI_EMAIL from it, and a bare `deliver` mock makes that throw.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 
 const deliverMock = deliver as unknown as Mock
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         // Implementations go in vi.fn, not mockResolvedValue: mockReset wipes the latter.

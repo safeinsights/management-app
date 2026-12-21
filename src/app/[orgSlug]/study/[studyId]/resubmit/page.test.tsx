@@ -211,7 +211,8 @@ describe('/resubmit for a fusion study', () => {
 
     it('asks only for the code of the source that wants changes', async () => {
         const { params, source, destination } = await setup('CODE-APPROVED')
-        renderWithProviders(await ResubmitStudyCodePage({ params }))
+        // Without a shared note draft to wait for, so the button can be pressed.
+        renderWithProviders(await ResubmitStudyCodePage({ params }), { singleUserEditing: true })
 
         expect(await screen.findByRole('tab', { name: source.org.name })).toBeInTheDocument()
         expect(screen.queryByTestId('your-files-section')).not.toBeInTheDocument()

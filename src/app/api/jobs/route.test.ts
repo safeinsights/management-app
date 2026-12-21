@@ -5,8 +5,8 @@ import type { AnalysisReport } from '@/server/agents/review-agent/types'
 import { deliver } from '@/server/mailgun'
 import { POST } from './route'
 
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 

@@ -35,8 +35,8 @@ const NAV: StepNav = {
     },
 }
 
-vi.mock('@/server/storage', async () => {
-    const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         fetchFileContents: vi.fn(async () => new Blob(['print("hello from main.R")\n'])),

@@ -32,8 +32,8 @@ import { latestJobForStudy } from '@/server/db/queries'
 import { CodeReviewClient } from './code-review-client'
 
 // A recorded decision emails the lab. Spread the real module: mailer reads SI_EMAIL from it.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 

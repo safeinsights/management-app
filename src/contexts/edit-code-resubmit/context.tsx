@@ -1,11 +1,11 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { type UseFormReturnType } from '@mantine/form'
+import { type HocuspocusProvider, type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { showToast } from '@/components/toast-notifications'
-import { useForm, useMutation, zodResolver } from '@/common'
-import { reportMutationError } from '@/components/errors'
+import { useMutation } from '@/common'
 import {
     CODE_SUBMIT_FAILURE_TITLE,
     CODE_SUBMIT_SUCCESS_TITLE,
@@ -13,15 +13,12 @@ import {
 } from '@/contexts/proposal/hooks/submission-toasts'
 import { queryKeys } from '@/lib/query-keys'
 import { Routes } from '@/lib/routes'
-import {
-    initialResubmitNoteValue,
-    RESUBMIT_CODE_BUTTON_ID,
-    resubmitNoteSchema,
-    type ResubmitNoteValue,
-} from '@/schema/resubmission-note'
+import { RESUBMIT_CODE_BUTTON_ID, type ResubmitNoteValue } from '@/schema/resubmission-note'
 import { resubmitStudyCodeAction, saveCodeResubmissionNoteDraftAction } from '@/server/actions/study-code.actions'
 import { useCodeSubmissionPresence, type CodeSubmissionPresence } from '@/hooks/use-code-submission-presence'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useResubmissionNoteDraft } from '@/hooks/use-resubmission-note-draft'
+import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 /** The main file is absent when only sources of a fusion study are resubmitted. */
@@ -37,9 +34,14 @@ interface EditCodeResubmitContextValue {
     saveDraft: () => Promise<boolean>
     isSaving: boolean
     lastSavedAt: Date | null
-    resubmit: (code: ResubmittedCode) => void
+    /** False when the submit did not start: the note is invalid or not synced with the shared draft. */
+    resubmit: (code: ResubmittedCode) => boolean
     isSubmitting: boolean
+    /** True until the note holds the shared draft; a submit before that would send a stale note. */
+    isAwaitingSavedNote: boolean
+    publishNoteProvider: (provider: HocuspocusProvider | null) => void
     presence: CodeSubmissionPresence
+    websocketProvider: HocuspocusProviderWebsocket | null
 }
 
 const EditCodeResubmitContext = createContext<EditCodeResubmitContextValue | null>(null)
@@ -49,8 +51,6 @@ export function useEditCodeResubmit(): EditCodeResubmitContextValue {
     if (!ctx) throw new Error('useEditCodeResubmit must be used within EditCodeResubmitProvider')
     return ctx
 }
-
-const AUTOSAVE_DEBOUNCE_MS = 800
 
 interface EditCodeResubmitProviderProps {
     children: ReactNode
@@ -64,107 +64,37 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { orgSlug } = useParams<{ orgSlug: string }>()
     const presence = useCodeSubmissionPresence(studyId)
     const { tabId } = useStudyEvents()
-
-    const noteForm = useForm<ResubmitNoteValue>({
-        validate: zodResolver(resubmitNoteSchema),
-        initialValues: { ...initialResubmitNoteValue, resubmissionNote: initialNote },
-    })
-
-    const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
-    const lastSavedValueRef = useRef<string>(initialNote)
-    const pendingValueRef = useRef<string>(initialNote)
-    const savingValueRef = useRef<string | null>(null)
-    const inFlightSaveRef = useRef<Promise<boolean> | null>(null)
-
-    // A Server Action posts to whatever route is current, so an autosave in flight across a
-    // navigation rejects; reporting it would toast on a page the researcher already left.
-    const isMountedRef = useRef(true)
-    useEffect(() => {
-        isMountedRef.current = true
-        return () => {
-            isMountedRef.current = false
-        }
-    }, [])
-
-    const reportSaveError = reportMutationError('Unable to save resubmission note draft')
-    const saveMutation = useMutation({
-        mutationFn: (note: string) => saveCodeResubmissionNoteDraftAction({ studyId, note }),
-        onError: (error: unknown) => {
-            if (!isMountedRef.current) return
-            reportSaveError(error)
-        },
-    })
-
-    const flushSave = useCallback(
-        async (value: string) => {
-            if (value === lastSavedValueRef.current) return true
-
-            if (savingValueRef.current === value && inFlightSaveRef.current) return inFlightSaveRef.current
-
-            if (inFlightSaveRef.current) {
-                await inFlightSaveRef.current
-                if (value === lastSavedValueRef.current) return true
-            }
-
-            savingValueRef.current = value
-            const savePromise = saveMutation
-                .mutateAsync(value)
-                .then(() => {
-                    lastSavedValueRef.current = value
-                    setLastSavedAt(new Date())
-                    return true
-                })
-                .catch(() => false)
-                .finally(() => {
-                    if (savingValueRef.current === value) {
-                        savingValueRef.current = null
-                        inFlightSaveRef.current = null
-                    }
-                })
-            inFlightSaveRef.current = savePromise
-
-            try {
-                return await savePromise
-            } catch {
-                return false
-            }
-        },
-        [saveMutation],
-    )
-
-    const currentNote = noteForm.values.resubmissionNote
-
-    useEffect(() => {
-        pendingValueRef.current = currentNote
-        if (currentNote === lastSavedValueRef.current) return
-        const handle = setTimeout(() => {
-            void flushSave(currentNote)
-        }, AUTOSAVE_DEBOUNCE_MS)
-        return () => clearTimeout(handle)
-    }, [currentNote, flushSave])
-
-    const saveDraft = useCallback(async () => {
-        return flushSave(pendingValueRef.current)
-    }, [flushSave])
+    const websocketProvider = useYjsWebsocket()
+    const {
+        noteForm,
+        saveDraft,
+        isSaving,
+        lastSavedAt,
+        readNote,
+        markNoteSubmitted,
+        isAwaitingSavedNote,
+        canSubmitNote,
+        publishNoteProvider,
+    } = useResubmissionNoteDraft({ studyId, initialNote, saveAction: saveCodeResubmissionNoteDraftAction })
 
     const submitMutation = useMutation({
         mutationFn: (code: ResubmittedCode) =>
             resubmitStudyCodeAction({
                 ...code,
                 studyId,
-                resubmissionNote: pendingValueRef.current,
+                resubmissionNote: readNote(),
                 originTabId: tabId,
             }),
         // The round keeps its job id, so cached previews of its replaced files have to go.
         invalidates: (_, data) =>
             data ? [...data.studyJobIds.map(queryKeys.job), queryKeys.fusionSourceFiles(studyId)] : [],
         onSuccess: () => {
-            lastSavedValueRef.current = pendingValueRef.current
+            markNoteSubmitted()
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
             router.push(Routes.studyView({ orgSlug, studyId }))
         },
         onError: (error: unknown) =>
-            reportSubmissionFailure(error, [flushSave(pendingValueRef.current)], {
+            reportSubmissionFailure(error, [saveDraft()], {
                 title: CODE_SUBMIT_FAILURE_TITLE,
                 buttonId: RESUBMIT_CODE_BUTTON_ID,
             }),
@@ -174,11 +104,12 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
 
     const resubmit = useCallback(
         (code: ResubmittedCode) => {
-            const validation = noteForm.validate()
-            if (validation.hasErrors) return
+            if (!canSubmitNote()) return false
+            if (noteForm.validate().hasErrors) return false
             submitOnce(code)
+            return true
         },
-        [noteForm, submitOnce],
+        [canSubmitNote, noteForm, submitOnce],
     )
 
     const value = useMemo<EditCodeResubmitContextValue>(
@@ -187,13 +118,29 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
             orgName,
             noteForm,
             saveDraft,
-            isSaving: saveMutation.isPending,
+            isSaving,
             lastSavedAt,
             resubmit,
             isSubmitting,
+            isAwaitingSavedNote,
+            publishNoteProvider,
             presence,
+            websocketProvider,
         }),
-        [studyId, orgName, noteForm, saveDraft, saveMutation.isPending, lastSavedAt, resubmit, isSubmitting, presence],
+        [
+            studyId,
+            orgName,
+            noteForm,
+            saveDraft,
+            isSaving,
+            lastSavedAt,
+            resubmit,
+            isSubmitting,
+            isAwaitingSavedNote,
+            publishNoteProvider,
+            presence,
+            websocketProvider,
+        ],
     )
 
     return <EditCodeResubmitContext.Provider value={value}>{children}</EditCodeResubmitContext.Provider>

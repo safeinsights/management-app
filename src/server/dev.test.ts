@@ -9,8 +9,8 @@ describe('initializeDevWorkspaceFiles', () => {
     beforeEach(() => {
         vi.resetModules()
         process.env.CODER_FILES = TEST_CODER_FILES
-        vi.doMock('@/server/config', async (importOriginal) => {
-            const mod = await importOriginal<typeof import('@/server/config')>()
+        vi.doMock(import('@/server/config'), async (importOriginal) => {
+            const mod = await importOriginal()
             return {
                 ...mod,
                 CODER_DISABLED: true,

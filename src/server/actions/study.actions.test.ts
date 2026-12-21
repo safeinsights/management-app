@@ -58,8 +58,8 @@ import { dashboardRawStateFromRow } from '@/lib/study-screen/dashboard-raw-state
 import { NOTHING_UNREAD } from '@/lib/nav/side-nav'
 
 // Spread the real module: mailer reads SI_EMAIL from it, and a bare `deliver` mock makes that throw.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 
@@ -604,6 +604,20 @@ describe('dashboard rows (OTTER-617)', () => {
             asUser(reviewer, enclave)
             const reviewerRows = actionResult(await fetchStudiesForOrgAction({ orgSlug: enclave.slug }))
             expect(reviewerRows.find((row) => row.id === studyId)!.ownEditsAt).toEqual(feedbackDocAt)
+        })
+
+        // OTTER-1147: the collaborative code note no longer writes lab_edited_at while researchers type.
+        it('counts a saved code resubmission note as a researcher edit', async () => {
+            const { lab, studyId, submittedAt } = await submittedStudy()
+            const noteDocAt = secondsAfter(submittedAt, 20)
+            await db
+                .updateTable('study')
+                .set({ labEditedAt: secondsAfter(submittedAt, 10) })
+                .where('id', '=', studyId)
+                .execute()
+            await yjsDoc(studyId, `code-resubmission-note-${studyId}-v1`, noteDocAt)
+
+            expect((await labRow(lab.slug, studyId)).ownEditsAt).toEqual(noteDocAt)
         })
 
         it('does not move backwards when a resubmit deletes the draft documents', async () => {

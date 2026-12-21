@@ -7,8 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { GenerateKeys, postKeyRedirect } from './generate-keys'
 
 // Only generation is faked: the saving actions fingerprint the key with this module's real helpers.
-vi.mock('si-encryption/util/keypair', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('si-encryption/util/keypair')>()),
+vi.mock(import('si-encryption/util/keypair'), async (importOriginal) => ({
+    ...(await importOriginal()),
     generateKeyPair: vi.fn(),
 }))
 

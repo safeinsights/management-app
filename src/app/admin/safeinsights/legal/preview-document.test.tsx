@@ -11,14 +11,14 @@ import {
 import { createLegalDocumentDraftAction } from '@/server/actions/legal-document.actions'
 import { PreviewDocument } from './preview-document'
 
-vi.mock('@/server/aws', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/aws')>()),
+vi.mock(import('@/server/aws'), async (importOriginal) => ({
+    ...(await importOriginal()),
     storeS3File: vi.fn(),
 }))
 
 // Mocking `@/server/aws` does not reach storage's own import of it.
-vi.mock('@/server/storage', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/storage')>()),
+vi.mock(import('@/server/storage'), async (importOriginal) => ({
+    ...(await importOriginal()),
     fetchFileContents: vi.fn(async () => new Blob(['# Terms of Service'])),
 }))
 

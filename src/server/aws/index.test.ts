@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 
-import {
-    buildTriggerBuildImageCommandInput,
-    s3KeyPrefix,
-    withS3Prefix,
-} from '.'
+import { buildTriggerBuildImageCommandInput, s3KeyPrefix, withS3Prefix } from '.'
 
 // The pure builders are tested directly: vitest cannot intercept `@aws-sdk/*` across the
 // externalised CJS boundary. Same reason CODEBUILD_WEBHOOK_SECRET is set in env.

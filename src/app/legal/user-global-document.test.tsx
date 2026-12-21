@@ -16,8 +16,8 @@ import {
 import { EMPTY_CELL } from '@/lib/dates'
 import { UserGlobalDocument } from './user-global-document'
 
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async () => 'https://mock-signed-url.example.com/file'),
@@ -25,8 +25,8 @@ vi.mock('@/server/aws', async (importOriginal) => {
     }
 })
 
-vi.mock('@/server/storage', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/storage')>()),
+vi.mock(import('@/server/storage'), async (importOriginal) => ({
+    ...(await importOriginal()),
     fetchFileContents: vi.fn(async () => new Blob(['## These are the terms'])),
 }))
 

@@ -9,13 +9,14 @@ import { IdeLaunchAction } from '@/components/study/launch-ide-control'
 import { showsLaunchIdeControl } from '@/components/study/study-code-files'
 import { YourFilesSection } from '@/components/study/your-files-section'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
-import { ResubmissionNoteSection } from '@/components/study/resubmission-note-section'
+import { CollaborativeResubmissionNoteSection } from '@/components/study/collaborative-resubmission-note-section'
 import { CodeSubmissionPresence } from '@/components/study/code-submission-presence'
 import { FusionSourceCodeSection } from '@/components/study/fusion-source-code-section'
 import { useFusionSourceCode, type FusionSourceCode } from '@/hooks/use-fusion-source-code'
 import type { CodeReviewFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
 import type { NavAction } from '@/lib/study-screen'
+import { codeResubmissionNoteDocNameForVersion } from '@/lib/collaboration-documents'
 import { EditStudyCodeFooter } from './edit-study-code-footer'
 
 const FILES_DESCRIPTION = 'View and manage your code files. You can update files, delete them, or upload new ones.'
@@ -60,6 +61,8 @@ interface EditStudyCodeViewProps {
     includesOwnCode: boolean
     sourceSlugs: string[]
     studyHasCodeEnv: boolean
+    /** Version the CODE resubmission note will take on submit. */
+    noteVersion: number
     previousStep: NavAction
     viewOutputs?: NavAction
 }
@@ -71,12 +74,21 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     includesOwnCode,
     sourceSlugs,
     studyHasCodeEnv,
+    noteVersion,
     previousStep,
     viewOutputs,
 }) => {
     const ide = useIDEFiles({ studyId })
     const fusion = useFusionSourceCode({ studyId, isFusion: sourceSlugs.length > 0, onlySlugs: sourceSlugs })
-    const { orgName: resubmittedTo, noteForm, isSaving, lastSavedAt, presence } = useEditCodeResubmit()
+    const {
+        orgName: resubmittedTo,
+        noteForm,
+        isSaving,
+        lastSavedAt,
+        presence,
+        websocketProvider,
+        publishNoteProvider,
+    } = useEditCodeResubmit()
     const [submitAttempted, setSubmitAttempted] = useState(false)
 
     const ownBlockedReason = includesOwnCode ? resubmitBlockedReason(ide) : null
@@ -128,10 +140,15 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
                 />
             ))}
 
-            <ResubmissionNoteSection
+            <CollaborativeResubmissionNoteSection
+                studyId={studyId}
+                docName={codeResubmissionNoteDocNameForVersion(studyId, noteVersion)}
                 noteForm={noteForm}
                 orgName={resubmittedTo}
+                initialNote={noteForm.getInitialValues().resubmissionNote}
+                websocketProvider={websocketProvider}
                 autosaveStatus={{ isSaving, lastSavedAt }}
+                onProviderReady={publishNoteProvider}
             />
 
             <EditStudyCodeFooter

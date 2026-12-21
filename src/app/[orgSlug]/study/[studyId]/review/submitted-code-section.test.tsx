@@ -28,8 +28,8 @@ import { latestCodeSubmittedAt } from '@/lib/study-job-status'
 import { JobAnalysisPanels, splitPreviewBlocks } from './submitted-code-interactive'
 import { fetchFileContents } from '@/server/storage'
 
-vi.mock('@/server/storage', async () => {
-    const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         fetchFileContents: vi.fn(async () => new Blob(['print("hello from main.R")\n'])),
@@ -729,12 +729,36 @@ describe('SubmittedCodeSection — Security scan results', () => {
             const scan = screen.getByTestId('security-scan-results')
             const summary = screen.getByTestId('ai-summary')
             expect(scan.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-            if (status === 'PASSED') expect(within(scan).getByLabelText('Passed')).toBeInTheDocument()
-            if (status === 'FAILED') expect(within(scan).getByLabelText('Failed')).toBeInTheDocument()
+            if (status === 'PASSED') expect(within(scan).getByRole('status')).toHaveTextContent(/^Passed$/)
+            if (status === 'FAILED') expect(within(scan).getByRole('status')).toHaveTextContent(/^Needs review$/)
             if (status === 'INDETERMINATE') expect(scan).toHaveTextContent('indeterminate')
             if (status === 'NOT-RUN') expect(scan).toHaveTextContent('did not run')
         },
     )
+
+    it('labels the result row as the Semgrep scan under the security scan log heading', async () => {
+        const fixture = await setupBaseFixture()
+        await renderSection(fixture, scanResult('PASSED'))
+        const scan = screen.getByTestId('security-scan-results')
+        expect(scan).toHaveTextContent('Security scan log')
+        expect(scan).toHaveTextContent('Not a substitute for independent review.')
+        expect(within(scan).getByText('Semgrep scan')).toBeInTheDocument()
+    })
+
+    it('explains what the Semgrep scan covers when its info button is hovered or focused', async () => {
+        const fixture = await setupBaseFixture()
+        await renderSection(fixture, scanResult('PASSED'))
+        const info = within(screen.getByTestId('security-scan-results')).getByRole('button', {
+            name: 'About the Semgrep scan',
+        })
+
+        await userEvent.setup().hover(info)
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(
+            'Scans R and Python code for risky patterns and security issues like hard-coded credentials or injection risks.',
+        )
+        expect(info).toHaveAccessibleDescription(/Scans R and Python code/)
+    })
 
     it('names the ruleset the scan ran with', async () => {
         const fixture = await setupBaseFixture()
@@ -835,7 +859,7 @@ describe('SubmittedCodeSection — Analysis polling', () => {
         await waitFor(() => expect(polls.started).toBeGreaterThan(1))
         expect(screen.getByText('Security scan pending')).toBeInTheDocument()
         await insertScanLog(fixture.job.id, 'findings found')
-        await waitFor(() => expect(screen.getByTestId('security-scan-results')).toHaveTextContent('Semgrep: Failed'))
+        await waitFor(() => expect(screen.getByTestId('security-scan-results')).toHaveTextContent('Needs review'))
         await expectPollingStopped(polls)
     })
 

@@ -4,11 +4,13 @@
 // network keys. `services/editor/server.ts` wires these into the runtime.
 
 import {
+    CODE_RESUBMISSION_NOTE_PREFIX,
     CODE_REVIEW_FEEDBACK_PREFIX,
     CODE_SUBMISSION_PREFIX,
     OUTPUTS_REVIEW_FEEDBACK_PREFIX,
     PROPOSAL_PREFIX,
     PROPOSAL_TEXT_SLUGS,
+    parseVersionedStudyId,
     RESUBMISSION_NOTE_SUFFIX_RE,
     REVIEW_FEEDBACK_PREFIX,
     REVIEW_FEEDBACK_SUFFIX_RE,
@@ -33,6 +35,7 @@ export type ParsedDocumentName =
     | { kind: 'proposal-fields'; studyId: string }
     | { kind: 'proposal-text'; studyId: string; slug: ProposalTextSlug }
     | { kind: 'proposal-resubmission-note'; studyId: string; version: number }
+    | { kind: 'code-resubmission-note'; studyId: string; version: number }
     | { kind: 'code-submission'; studyId: string }
     | { kind: 'study-events'; studyId: string }
 
@@ -65,6 +68,11 @@ export function parseDocumentName(name: string): ParsedDocumentName | null {
     if (name.startsWith(CODE_SUBMISSION_PREFIX)) {
         const studyId = name.slice(CODE_SUBMISSION_PREFIX.length)
         return UUID_RE.test(studyId) ? { kind: 'code-submission', studyId } : null
+    }
+
+    if (name.startsWith(CODE_RESUBMISSION_NOTE_PREFIX)) {
+        const parsed = parseVersionedStudyId(name.slice(CODE_RESUBMISSION_NOTE_PREFIX.length))
+        return parsed ? { kind: 'code-resubmission-note', ...parsed } : null
     }
 
     if (name.startsWith(REVIEW_FEEDBACK_PREFIX)) {
@@ -151,6 +159,9 @@ export function isDocumentEditable(parsed: ParsedDocumentName, snap: StudyEditab
         // No note exists during DRAFT — only while answering a change request.
         case 'proposal-resubmission-note':
             return snap.status === 'CHANGE-REQUESTED'
+        // The status stays APPROVED through the code rounds; isCodeResubmissionNoteRoundOpen checks the round.
+        case 'code-resubmission-note':
+            return snap.status === 'APPROVED'
         case 'code-review-feedback':
         case 'outputs-review-feedback':
         case 'code-submission':
@@ -188,7 +199,26 @@ export async function shouldPersistDocument(parsed: ParsedDocumentName, db: Pick
     const status = row.rows[0]?.status
     if (!status) return false
 
-    return isDocumentEditable(parsed, { status })
+    if (!isDocumentEditable(parsed, { status })) return false
+    if (parsed.kind === 'code-resubmission-note') {
+        return isCodeResubmissionNoteRoundOpen(parsed.studyId, parsed.version, db)
+    }
+    return true
+}
+
+// The note's version is the CODE resubmission note it will become; once that row exists the round is
+// closed. Mirrors upcomingCodeResubmissionNoteVersion in src/server/db/queries/study.ts.
+export async function isCodeResubmissionNoteRoundOpen(
+    studyId: string,
+    version: number,
+    db: Pick<DbQuery, 'query'>,
+): Promise<boolean> {
+    const row = await db.query<{ count: number }>(
+        `SELECT count(*)::int AS count FROM study_review_comment
+          WHERE study_id = $1 AND review_kind = 'CODE' AND entry_type = 'RESUBMISSION-NOTE'`,
+        [studyId],
+    )
+    return (row.rows[0]?.count ?? 0) + 1 === version
 }
 
 // True once the job carries a terminal files decision.
@@ -360,6 +390,12 @@ export async function authenticate(
     // into a different round's persisted state.
     if (!isDocumentEditable(parsed, { status: study.status })) {
         throw new AuthFailureError('STUDY_NOT_EDITABLE', `study is not editable (status: ${study.status})`)
+    }
+    if (
+        parsed.kind === 'code-resubmission-note' &&
+        !(await isCodeResubmissionNoteRoundOpen(parsed.studyId, parsed.version, deps.db))
+    ) {
+        throw new AuthFailureError('STUDY_NOT_EDITABLE', `resubmission note round closed (version ${parsed.version})`)
     }
 
     return { user: { id: internalUserId, clerkId: clerkUserId }, studyId }

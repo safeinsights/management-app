@@ -5,8 +5,8 @@ import { createTestProposalDraft, mockSessionWithTestData, setTestStudyStatus } 
 import { insertTestFusionStudy } from '@/tests/fusion.helpers'
 
 // The route only reads the DB row for auth; stub the signed-URL helper so no S3 is needed.
-vi.mock('@/server/storage', async () => {
-    const actual = await vi.importActual<typeof import('@/server/storage')>('@/server/storage')
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, urlForStudyDocumentFile: vi.fn(async () => 'https://signed.example/description.pdf') }
 })
 
