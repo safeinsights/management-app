@@ -1293,6 +1293,20 @@ describe('CodeRunHistory security key for earlier runs', () => {
         expect(historyTitle()).not.toHaveFocus()
     })
 
+    it('scrolls the opened run into view as a click on its toggle does', async () => {
+        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        window.innerHeight = 800
+        await setupMixedHistory()
+        await openHistory()
+        const header = rowToggleIn(rows()[0]).parentElement!
+        header.getBoundingClientRect = () => ({ top: 700, bottom: 740 }) as DOMRect
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        await waitFor(() => expect(rowToggleIn(rows()[0])).toHaveFocus())
+        expect(scrollBy).toHaveBeenCalledWith({ top: 100, behavior: 'smooth' })
+    })
+
     it('reveals every run when the only run the key opened sits behind View all runs', async () => {
         const old = await oldResearcherKey()
         const { priorRuns } = await setupResearcherHistory([

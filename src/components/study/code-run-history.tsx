@@ -270,8 +270,8 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
     const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
     const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
     const [historyKeyDraft, setHistoryKeyDraft] = useState('')
-    const [historyKeyAccepted, setHistoryKeyAccepted] = useState(false)
     const [historyKeyOpenedId, setHistoryKeyOpenedId] = useState<string | null>(null)
+    const historyKeyAccepted = historyKeyOpenedId !== null
     const [announcement, announce] = useAnnouncement()
     // The row whose own key just opened it, so its table takes focus once. Any later toggle clears
     // it: a table remounted by reopening its row must not take it.
@@ -296,12 +296,15 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
     }, [showAll, runs, reduceMotion])
 
     // The accepted key's input unmounts under the user, so focus goes to the most recent run it opened.
+    // focus() alone can leave the opened outputs below the fold, so the row is scrolled as a click does.
     useEffect(() => {
-        if (!historyKeyAccepted) return
-        const toggle = historyKeyOpenedId ? toggleRefs.current.get(historyKeyOpenedId) : undefined
-        if (toggle) toggle.focus()
-        else titleRef.current?.focus()
-    }, [historyKeyAccepted, historyKeyOpenedId])
+        if (!historyKeyOpenedId) return
+        const toggle = toggleRefs.current.get(historyKeyOpenedId)
+        if (toggle) {
+            toggle.focus({ preventScroll: true })
+            revealRow(toggle.parentElement, true, reduceMotion)
+        } else titleRef.current?.focus()
+    }, [historyKeyOpenedId, reduceMotion])
 
     return {
         isOpen,
@@ -332,7 +335,6 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
             setExpandedIds((current) => new Set(current).add(openedId))
             if (openedIndex >= VISIBLE_RUNS) setShowAll(true)
             setHistoryKeyOpenedId(openedId)
-            setHistoryKeyAccepted(true)
             setHistoryKeyDraft('')
             announce(historyKeySummary(Object.values(results)))
             return outcome
