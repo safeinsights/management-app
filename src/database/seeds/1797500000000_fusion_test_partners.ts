@@ -61,7 +61,11 @@ const CODE_ENVS: Pick<
     },
 ]
 
-const REVIEWER_EMAILS = TEST_USERS.filter((user) => user.role === 'reviewer').map((user) => user.email.toLowerCase())
+// The test admins too: a fusion decision needs membership of the Data Partner, which an SI admin's
+// wider access does not stand in for.
+const REVIEWER_EMAILS = TEST_USERS.filter((user) => user.role === 'reviewer' || user.role === 'admin').map((user) =>
+    user.email.toLowerCase(),
+)
 
 async function seedCodeEnvs(db: Kysely<DB>, orgId: string) {
     const existing = await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).executeTakeFirst()

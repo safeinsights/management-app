@@ -31,7 +31,8 @@ describe('fusion test partners seed', () => {
         expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual(['dp-a', 'dp-b'])
         for (const { id: orgId } of orgs) {
             expect(await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
-            expect(await db.selectFrom('orgUser').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
+            // The two test reviewers and the two test admins.
+            expect(await db.selectFrom('orgUser').select('id').where('orgId', '=', orgId).execute()).toHaveLength(4)
         }
         const lab = await db.selectFrom('org').select('id').where('slug', '=', 'openstax-lab').executeTakeFirstOrThrow()
         expect(await isFusionEnabledOrg(db, lab.id)).toBe(true)
