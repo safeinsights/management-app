@@ -298,6 +298,7 @@ const eslintConfig = [
             'src/instrumentation-client.ts',
             'src/database/seeds/1743608138837_test_users.ts',
             'src/database/seeds/1793200000000_sample_studies.ts',
+            'src/database/seeds/1797500000000_fusion_test_partners.ts',
         ],
         rules: {
             'no-restricted-syntax': [

@@ -1,0 +1,72 @@
+import { afterEach, db, describe, expect, it } from '@/tests/unit.helpers'
+import { fusionEnabledEnclaves, isFusionEnabledOrg, setOrgFusionEnabled } from '@/server/db/fusion-flags'
+import { seed as seedTestUsers } from './seeds/1743608138837_test_users'
+import { HARNESS_ENCLAVES, seed } from './seeds/1797500000000_fusion_test_partners'
+
+// Lives outside src/database/seeds because the deploy pipeline bundles every *.ts file there as a seed.
+describe('fusion test partners seed', () => {
+    afterEach(() => {
+        delete process.env.ALLOW_TESTING_DATA
+        delete process.env.ENVIRONMENT_ID
+    })
+
+    const partners = () =>
+        db
+            .selectFrom('org')
+            .select(['id', 'slug', 'settings'])
+            .where('slug', 'in', ['dp-a', 'dp-b'])
+            .orderBy('slug')
+            .execute()
+
+    it('adds two enclaves a fusion study can be proposed to, each with a key, code and a reviewer', async () => {
+        process.env.ALLOW_TESTING_DATA = 'TRUE'
+        await seedTestUsers(db)
+        await seed(db)
+        await seed(db)
+
+        const orgs = await partners()
+        expect(orgs.map((org) => org.settings)).toEqual(
+            HARNESS_ENCLAVES.map(({ publicKey }) => ({ publicKey, fusionEnabled: true })),
+        )
+        expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual(['dp-a', 'dp-b'])
+        for (const { id: orgId } of orgs) {
+            expect(await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
+            expect(await db.selectFrom('orgUser').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
+        }
+        const lab = await db.selectFrom('org').select('id').where('slug', '=', 'openstax-lab').executeTakeFirstOrThrow()
+        expect(await isFusionEnabledOrg(db, lab.id)).toBe(true)
+    })
+
+    it('restores the key and leaves fusion off where a tester switched it off', async () => {
+        process.env.ALLOW_TESTING_DATA = 'TRUE'
+        await seedTestUsers(db)
+        await seed(db)
+        const [first] = await partners()
+        await setOrgFusionEnabled(db, { orgId: first.id, enabled: false })
+        await db
+            .updateTable('org')
+            .set({ settings: { publicKey: 'other', fusionEnabled: false } })
+            .where('id', '=', first.id)
+            .execute()
+
+        await seed(db)
+
+        expect((await partners())[0].settings).toEqual({
+            publicKey: HARNESS_ENCLAVES[0].publicKey,
+            fusionEnabled: false,
+        })
+    })
+
+    it.each([
+        ['without the opt-in', undefined, 'qa'],
+        ['in production', 'TRUE', 'production'],
+        ['in prod', 'TRUE', 'PROD'],
+    ])('writes nothing %s', async (_name, allow, environment) => {
+        if (allow) process.env.ALLOW_TESTING_DATA = allow
+        process.env.ENVIRONMENT_ID = environment
+
+        await seed(db)
+
+        expect(await partners()).toEqual([])
+    })
+})
