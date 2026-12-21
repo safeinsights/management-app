@@ -1,6 +1,5 @@
 import type { LegalDocumentType } from '@/database/types'
 import type { MinimalCodeEnvInfo, MinimalJobInfo, MinimalStudyInfo, StudyDocumentType } from '@/lib/types'
-import type { AgentId, BuildId, CoderUsername, WorkspaceId } from '@/server/coder/types'
 import { sanitizeFileName } from './utils'
 
 export const pathForStudy = (parts: MinimalStudyInfo) => `studies/${parts.orgSlug}/${parts.studyId}`
@@ -55,28 +54,9 @@ export const legalDocumentDownloadURL = (versionId: string) => `${DOWNLOAD_PREFI
 // Content-Disposition and as the in-app viewer's title — is supplied here rather than by storage.
 export const SCAN_LOG_FILE_NAME = 'security-scan-log.txt'
 
-export const coderUserActivatePath = (username: CoderUsername) => `/api/v2/users/${username}/status/activate`
-export const coderUsersPath = () => `/api/v2/users`
-export const coderOrgsPath = () => `/api/v2/organizations`
-export const coderTemplateId = () => `/api/v2/templates`
-export const coderWorkspaceCreatePath = (organization: string, username: CoderUsername) =>
-    `/api/v2/organizations/${organization}/members/${username}/workspaces`
-export const coderWorkspacePath = (username: CoderUsername, workspaceName: string) =>
-    `/@${username}/${workspaceName}.main/apps/code-server`
-export const coderWorkspaceDataPath = (username: CoderUsername, workspaceName: string) =>
-    `/api/v2/users/${username}/workspace/${workspaceName}`
-export const coderWorkspaceBuildPath = (workspaceId: WorkspaceId) => `/api/v2/workspaces/${workspaceId}/builds`
-export const coderWorkspaceBuildByIdPath = (buildId: BuildId) => `/api/v2/workspacebuilds/${buildId}`
-
-// Coder log endpoints accept an `after` log id to fetch only newer lines.
-const withAfter = (path: string, after?: number | null) => (after != null ? `${path}?after=${after}` : path)
-export const coderWorkspaceBuildLogsPath = (buildId: BuildId, after?: number | null) =>
-    withAfter(`/api/v2/workspacebuilds/${buildId}/logs`, after)
-export const coderWorkspaceAgentLogsPath = (agentId: AgentId, after?: number | null) =>
-    withAfter(`/api/v2/workspaceagents/${agentId}/logs`, after)
-
 // '404' is Routes.notFound: without it the proxy's org-membership guard reads `/404` as an org
-// slug and redirects the not-found page to the dashboard for everyone but SI admins.
+// slug and redirects the not-found page to the dashboard for everyone but SI admins. 'ide' is the
+// MicroVM IDE launch route (src/app/ide), whose actions check study access themselves.
 const NON_ORG_PREFIXES = [
     'about',
     'account',
@@ -91,6 +71,7 @@ const NON_ORG_PREFIXES = [
     'support',
     'admin',
     '404',
+    'ide',
 ]
 export function extractOrgSlugFromPath(pathname: string) {
     const parts = pathname.split('/').slice(1)

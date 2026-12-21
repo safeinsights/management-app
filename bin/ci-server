@@ -4,7 +4,6 @@ set -e
 
 export ASSETS_PREFIX=/
 export PORT=4100
-export CODER_FILES=./coder-files
 
 # E2E runs against the in-app Clerk fake (src/lib/clerk-fake): no real Clerk server, no
 # editor-service. E2E_FAKE_CLERK must be set for `pnpm run build` so the fake is aliased in
@@ -27,7 +26,6 @@ fi
 pnpm run build > $LOG 2>&1
 
 cp -r public .next/standalone/
-mkdir -p .next/standalone/coder-files
 cp -r .next/static .next/standalone/.next/
 
 node .next/standalone/server.js >> $LOG 2>&1 &

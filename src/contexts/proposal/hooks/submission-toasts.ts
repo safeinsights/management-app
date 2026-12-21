@@ -10,6 +10,15 @@ export const SUBMIT_FAILURE_MESSAGE = 'Your work is saved. Try again.'
 // Replaces SUBMIT_FAILURE_MESSAGE when the recovery save also fails: this path must never claim
 // the user's work is safe when it is not.
 export const SUBMIT_FAILURE_UNSAVED_MESSAGE = 'We could not save your work. Keep this tab open and try again.'
+export const IDE_CHANGES_MISSING_TITLE = 'Some IDE changes may not be in this submission'
+export const IDE_CHANGES_MISSING_MESSAGE =
+    'The IDE did not send its latest changes in time. Check the submitted files before the review.'
+
+// Submit does not wait longer than a few seconds for the IDE, so a researcher whose IDE did not sync
+// learns that the submitted files can be older than the IDE's.
+export function showIdeChangesMissing() {
+    showToast({ category: 'warning', title: IDE_CHANGES_MISSING_TITLE, message: IDE_CHANGES_MISSING_MESSAGE })
+}
 
 interface SubmissionFailureOptions {
     title?: string

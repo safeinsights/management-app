@@ -201,8 +201,8 @@ test('Researcher uploads code via file upload', async ({ browser, studyFeatures 
     })
 })
 
-// NOTE: "Code upload via IDE" was removed — the IDE flow provisions a Coder workspace
-// via an external service that the e2e stack does not run. Coder is out of scope here.
+// NOTE: "Code upload via IDE" was removed — the IDE runs in a Lambda MicroVM, which only deployed
+// environments have. The IDE launch is out of scope here.
 
 // Owns the reviewer approve-code surface. Seeds CODE-SUBMITTED.
 test('Reviewer approves submitted code', async ({ browser, studyFeatures }) => {

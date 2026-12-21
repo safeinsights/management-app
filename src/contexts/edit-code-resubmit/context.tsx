@@ -10,6 +10,7 @@ import {
     CODE_SUBMIT_FAILURE_TITLE,
     CODE_SUBMIT_SUCCESS_TITLE,
     reportSubmissionFailure,
+    showIdeChangesMissing,
 } from '@/contexts/proposal/hooks/submission-toasts'
 import { queryKeys } from '@/lib/query-keys'
 import { Routes } from '@/lib/routes'
@@ -29,7 +30,7 @@ interface EditCodeResubmitContextValue {
     isSaving: boolean
     lastSavedAt: Date | null
     /** False when the submit did not start: the note is invalid or not synced with the shared draft. */
-    resubmit: (args: { mainFileName: string; fileNames: string[] }) => boolean
+    resubmit: (args: { mainFileName: string }) => boolean
     isSubmitting: boolean
     /** True until the note holds the shared draft; a submit before that would send a stale note. */
     isAwaitingSavedNote: boolean
@@ -72,19 +73,19 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     } = useResubmissionNoteDraft({ studyId, initialNote, saveAction: saveCodeResubmissionNoteDraftAction })
 
     const submitMutation = useMutation({
-        mutationFn: (args: { mainFileName: string; fileNames: string[] }) =>
+        mutationFn: (args: { mainFileName: string }) =>
             resubmitStudyCodeAction({
                 studyId,
                 mainFileName: args.mainFileName,
-                fileNames: args.fileNames,
                 resubmissionNote: readNote(),
                 originTabId: tabId,
             }),
         // The round keeps its job id, so cached previews of its replaced files have to go.
         invalidates: (_, data) => (data ? [queryKeys.job(data.studyJobId)] : []),
-        onSuccess: () => {
+        onSuccess: ({ ideChangesMayBeMissing }) => {
             markNoteSubmitted()
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
+            if (ideChangesMayBeMissing) showIdeChangesMissing()
             router.push(Routes.studyView({ orgSlug, studyId }))
         },
         onError: (error: unknown) =>
@@ -97,7 +98,7 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
-        (args: { mainFileName: string; fileNames: string[] }) => {
+        (args: { mainFileName: string }) => {
             if (!canSubmitNote()) return false
             if (noteForm.validate().hasErrors) return false
             submitOnce(args)

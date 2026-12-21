@@ -61,11 +61,7 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     const headerAction = (
         <Group gap="md">
             <CodeSubmissionPresence provider={presence.provider} />
-            <IdeLaunchAction
-                ide={ide}
-                isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })}
-                showLockHelper={false}
-            />
+            <IdeLaunchAction ide={ide} isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })} />
         </Group>
     )
 
@@ -99,7 +95,6 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
 
             <EditStudyCodeFooter
                 mainFileName={ide.mainFile}
-                fileNames={ide.files}
                 blockedReason={blockedReason}
                 onSubmitAttempt={() => setSubmitAttempted(true)}
                 filesEdited={ide.userEditedFiles}

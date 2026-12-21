@@ -175,27 +175,6 @@ vi.mock(import('@/server/clerk'), async (importOriginal) => {
     }
 })
 
-// Coder's network calls, real until stubCoder() stubs them for a test.
-vi.mock(import('@/server/coder'), async (importOriginal) => {
-    const actual = await importOriginal()
-    return {
-        ...actual,
-        createUserAndWorkspace: vi.fn(actual.createUserAndWorkspace),
-        getCoderWorkspaceLaunchStatus: vi.fn(actual.getCoderWorkspaceLaunchStatus),
-    }
-})
-
-// Coder is off in every unit test, wherever it runs, until stubCoder() turns it on for one test through this env var.
-vi.mock(import('@/server/config'), async (importOriginal) => {
-    const actual = await importOriginal()
-    return {
-        ...actual,
-        get CODER_DISABLED() {
-            return process.env.UNIT_CODER_STUBBED !== 't'
-        },
-    }
-})
-
 vi.mock('@mantine/notifications', () => ({
     notifications: {
         show: vi.fn(),
