@@ -105,8 +105,9 @@ export async function waitForMessage(inbox: Inbox, predicate: (message: Message)
         try {
             for (const summary of await listMessages(inbox)) {
                 if (seen.has(summary.id)) continue
-                seen.add(summary.id)
                 const message = await getMessage(inbox, summary.id)
+                // Only after the fetch: a message whose fetch failed is fetched again on the next poll.
+                seen.add(summary.id)
                 if (predicate(message)) return message
             }
         } catch {

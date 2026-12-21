@@ -8,6 +8,7 @@ import { STAGE_TEST_TIMEOUT } from '../config'
 import { expect, forgetStudy, rememberStudy, test } from '../fixtures'
 import {
     DEPLOYED_FIXTURES,
+    SCAN_FLAGGED,
     dataPartnerName,
     expandScanDetails,
     labSlug,
@@ -54,7 +55,7 @@ test('the insecure files are submitted', async ({ roleContext }) => {
 test('the scanner fails the code and names the findings', async ({ roleContext }) => {
     test.setTimeout(STAGE_TEST_TIMEOUT * 2)
     const { page } = await roleContext('reviewer')
-    await waitForScanVerdict(page, state.studyId, /Semgrep: Failed/)
+    await waitForScanVerdict(page, state.studyId, SCAN_FLAGGED)
     const details = await expandScanDetails(page)
     for (const file of VULNERABLE_FILES) await expect(details).toContainText(file)
 })

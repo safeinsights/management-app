@@ -9,8 +9,8 @@
 #         -F 'client_payload[expected_release]=v1.2.3'
 #     For a CodePipeline test action instead, see buildspec.e2e-deployed.yml.
 #
-# One run per target at a time: the three shared accounts and the enclave cannot be driven by two
-# runs. The credential file is one repository secret, E2E_DEPLOYED_ENV, holding the contents of
+# One run per set of accounts at a time: the three shared accounts and the enclave cannot be driven by
+# two runs. The credential file is one repository secret, E2E_DEPLOYED_ENV, holding the contents of
 # .env.deployed (tests/deployed/env.deployed.sample); bin/e2e-deployed writes it to disk and never
 # prints it. It is never exposed to pull_request-triggered code: this workflow has no pull_request
 # trigger and PR previews are reached through dispatches only.
@@ -43,8 +43,11 @@ on:
 
 permissions: {}
 
+# Keyed on the accounts, not the target: a PR preview drives Dev's (`qa`) accounts, so it takes the
+# `qa` lock. buildspec.e2e-deployed.yml (CodeBuild) takes no lock, so never start it on Dev while
+# this workflow runs against Dev or a PR preview.
 concurrency:
-    group: e2e-deployed-${{ inputs.target || github.event.client_payload.target || 'qa' }}
+    group: e2e-deployed-${{ startsWith(inputs.target || github.event.client_payload.target || 'qa', 'pr') && 'qa' || (inputs.target || github.event.client_payload.target || 'qa') }}
     cancel-in-progress: false
 
 jobs:
@@ -55,7 +58,7 @@ jobs:
             contents: read
         env:
             E2E_TARGET: ${{ inputs.target || github.event.client_payload.target || 'qa' }}
-            E2E_PROJECT: ${{ inputs.project || github.event.client_payload.project || 'full' }}
+            E2E_PROJECT: ${{ inputs.project || github.event.client_payload.project || 'smoke' }}
             E2E_EXPECTED_RELEASE: ${{ inputs.expected_release || github.event.client_payload.expected_release || '' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

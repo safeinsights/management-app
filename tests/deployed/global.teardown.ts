@@ -14,7 +14,7 @@ export default async function globalTeardown() {
     if (missingCredentials(target.accountsEnv).length) return
 
     const browser = await chromium.launch()
-    const context = await browser.newContext({ storageState: authFileFor(target, 'admin') })
+    const context = await browser.newContext({ storageState: authFileFor(target, 'admin'), baseURL: target.baseURL })
     const page = await context.newPage()
     const request = await playwrightRequest.newContext({ baseURL: target.baseURL })
     try {

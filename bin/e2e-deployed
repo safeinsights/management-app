@@ -42,8 +42,15 @@ if [ ! -f .env.deployed ]; then
     fi
 fi
 
-# A base URL for the preflight, from the same resolution the config uses.
-if ! BASE_URL=$(pnpm exec tsx -e "import { resolveTarget } from './tests/deployed/config'; console.log(resolveTarget().baseURL)" | tail -1); then
+# A base URL for the preflight, from the same file and resolution playwright.deployed.config.ts uses.
+# The credential file holds QA_BASE_URL and the stable targets' URLs, so it is loaded first.
+RESOLVE_BASE_URL="
+import dotenv from 'dotenv'
+import { resolveTarget } from './tests/deployed/config'
+dotenv.config({ path: process.env.E2E_DEPLOYED_ENV_FILE ?? '.env.deployed', quiet: true })
+console.log(resolveTarget().baseURL)
+"
+if ! BASE_URL=$(pnpm exec tsx -e "$RESOLVE_BASE_URL" | tail -1); then
     echo "e2e-deployed: cannot resolve target $E2E_TARGET (see the error above)" >&2
     exit 2
 fi

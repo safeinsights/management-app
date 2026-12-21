@@ -52,6 +52,16 @@ export async function openReview(page: Page, studyId: string) {
 
 export const scanStatus = (page: Page) => page.getByTestId('security-scan-results').getByRole('status')
 
+// The scan panel's verdict pills (security-scan-panel.tsx).
+export const SCAN_PASSED = /^Passed$/
+export const SCAN_FLAGGED = /^Needs review$/
+export const SCAN_ANY_VERDICT = /^(Passed|Needs review)$/
+
+// The containerizer has finished once the job is JOB-READY, which the pill shows as "Code queued".
+// The later pills count too, since the enclave can pick the job up between two dashboard reads.
+// "Preparing code" (JOB-PACKAGING) does not: packaging may still never finish.
+export const CODE_READY_PILL = /Code queued|Code running|Awaiting outputs|Outputs need review/
+
 // The scanner reports through CodeBuild and the panel polls for it; the pending state going away
 // is the signal, within the scan's own budget.
 export async function waitForScanVerdict(page: Page, studyId: string, verdict: RegExp) {

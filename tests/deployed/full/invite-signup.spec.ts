@@ -14,7 +14,6 @@ test(
     async ({ browser, qaApi, roleContext, target }) => {
         test.setTimeout(STAGE_TEST_TIMEOUT * 2)
         const inbox = await createInbox(await activeDomain())
-        let userId = ''
         try {
             const { page } = await roleContext('admin')
             await page.goto(Routes.adminTeam({ orgSlug: labSlug() }), { waitUntil: 'domcontentloaded' })
@@ -39,16 +38,17 @@ test(
             const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
             try {
                 const signup = await completeSignup(await context.newPage(), url)
-                userId = signup.userId
-                expect(userId).toBeTruthy()
+                expect(signup.userId).toBeTruthy()
             } finally {
                 await context.close()
             }
         } finally {
-            if (userId) {
-                const deleted = await qaApi.deleteUser(userId)
-                expect([200, 404], await deleted.text()).toContain(deleted.status())
-            }
+            // By address, not by the id signup returns: a failure after Clerk created the account
+            // but before signup finished must still remove it. A 404 means nothing was created.
+            const deleted = await qaApi.deleteUser(inbox.address)
+            expect([200, 404], await deleted.text()).toContain(deleted.status())
+            const invite = await qaApi.deleteInvite(inbox.address)
+            expect([200, 404], await invite.text()).toContain(invite.status())
             await deleteInbox(inbox)
         }
     },

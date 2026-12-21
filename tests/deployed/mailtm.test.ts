@@ -1,5 +1,29 @@
-import { describe, expect, it } from 'vitest'
-import { extractSignupUrl, randomToken, type Message } from './mailtm'
+import { describe, expect, it, vi } from 'vitest'
+import { extractSignupUrl, randomToken, waitForMessage, type Message } from './mailtm'
+
+describe('waitForMessage', () => {
+    it('fetches a message again on the next poll when its fetch failed', async () => {
+        vi.useFakeTimers()
+        let messageFetches = 0
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (url: string) => {
+                if (url.endsWith('/messages')) return Response.json({ 'hydra:member': [{ id: 'm1' }] })
+                messageFetches++
+                if (messageFetches === 1) return new Response('boom', { status: 500 })
+                return Response.json({ id: 'm1', subject: 'Invitation', from: { address: 'a@b.c' }, text: 'hi' })
+            }),
+        )
+
+        const found = waitForMessage({ id: 'i', address: 'qa-x@b.c', token: 't' }, () => true)
+        await vi.advanceTimersByTimeAsync(5_000)
+
+        await expect(found).resolves.toMatchObject({ id: 'm1', subject: 'Invitation' })
+        expect(messageFetches).toBe(2)
+        vi.unstubAllGlobals()
+        vi.useRealTimers()
+    })
+})
 
 const message = (overrides: Partial<Message>): Message => ({
     id: 'm1',

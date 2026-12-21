@@ -6,11 +6,13 @@ import { fillAndSubmitProposal, fillStep1, confirmStep1 } from '../../flows/prop
 import { electMainFile, submitCodeForReview, uploadAndExpectFiles } from '../../flows/code.flows'
 import { approveOpenCodeReview, openCodeReviewEditor, reviewerApprovesProposal } from '../../flows/review.flows'
 import { decryptOpenOutputs, reviewerSharesOutputs } from '../../flows/outputs.flows'
-import { CONTAINERIZER_TIMEOUT, ENCLAVE_RUN_TIMEOUT, STAGE_TEST_TIMEOUT } from '../config'
+import { CONTAINERIZER_TIMEOUT, ENCLAVE_RUN_TIMEOUT, SECRET_TAG, STAGE_TEST_TIMEOUT } from '../config'
 import { expect, forgetStudy, rememberStudy, test } from '../fixtures'
 import {
+    CODE_READY_PILL,
     CODE_SAMPLES,
     DEPLOYED_FIXTURES,
+    SCAN_PASSED,
     acknowledgeStudyAgreementIfShown,
     dataPartnerName,
     downloadOutput,
@@ -81,8 +83,8 @@ test('the researcher uploads and submits code', async ({ roleContext }) => {
 test('the scanner passes the code', async ({ roleContext }) => {
     test.setTimeout(STAGE_TEST_TIMEOUT * 2)
     const { page } = await roleContext('reviewer')
-    await waitForScanVerdict(page, state.studyId, /Semgrep: Passed/)
-    await expect(scanStatus(page)).toContainText('Semgrep: Passed')
+    await waitForScanVerdict(page, state.studyId, SCAN_PASSED)
+    await expect(scanStatus(page)).toHaveText(SCAN_PASSED)
     await expandScanDetails(page)
 })
 
@@ -99,8 +101,7 @@ test('the reviewer approves the code and the containerizer readies it', async ({
     await acknowledgeStudyAgreementIfShown(page)
     await approveOpenCodeReview(page, orgs())
 
-    // Packaging, then queued: the containerizer's two webhooks.
-    await waitForReviewerPill(page, state.title, /Preparing code|Code queued|Code running/, CONTAINERIZER_TIMEOUT)
+    await waitForReviewerPill(page, state.title, CODE_READY_PILL, CONTAINERIZER_TIMEOUT)
 })
 
 test('the enclave runs the job', async ({ roleContext, target }) => {
@@ -119,29 +120,33 @@ test("a PR preview takes the enclave's part", async ({ qaApi, target }) => {
     expect(response.status(), await response.text()).toBe(200)
 })
 
-test('the reviewer decrypts, downloads and shares the outputs', async ({ accounts, roleContext }) => {
-    const key = accounts.reviewer.resultsPrivateKey
-    test.skip(!key, 'REVIEWER_RESULTS_PRIVATE_KEY_<ENV> is not set')
-    const { page } = await roleContext('reviewer')
-    await openReview(page, state.studyId)
-    await decryptOpenOutputs(page, key!)
-    await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
-    await downloadOutput(page, RESULTS_FILE)
-    await reviewerSharesOutputs(page, 'Reviewed on the deployed environment: no sensitive data present.')
-    await expect(page.getByText(/outputs and feedback shared/i)).toBeVisible()
-})
+test.describe('with a real results key', { tag: SECRET_TAG }, () => {
+    test('the reviewer decrypts, downloads and shares the outputs', async ({ accounts, roleContext }) => {
+        const key = accounts.reviewer.resultsPrivateKey
+        test.skip(!key, 'REVIEWER_RESULTS_PRIVATE_KEY_<ENV> is not set')
+        const { page } = await roleContext('reviewer')
+        await openReview(page, state.studyId)
+        await decryptOpenOutputs(page, key!)
+        await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
+        await downloadOutput(page, RESULTS_FILE)
+        await reviewerSharesOutputs(page, 'Reviewed on the deployed environment: no sensitive data present.')
+        await expect(page.getByText(/outputs and feedback shared/i)).toBeVisible()
+    })
 
-test('the researcher opens the shared outputs with their own key', async ({ accounts, roleContext }) => {
-    const key = accounts.researcher.resultsPrivateKey
-    test.skip(!key, 'RESEARCHER_RESULTS_PRIVATE_KEY_<ENV> is not set')
-    const { page } = await roleContext('researcher')
-    await page.goto(Routes.studyView({ orgSlug: labSlug(), studyId: state.studyId }), { waitUntil: 'domcontentloaded' })
-    await acknowledgeStudyAgreementIfShown(page)
-    await expect(page.getByText(/Decrypt to view your outputs/i)).toBeVisible()
-    await decryptOpenOutputs(page, key!)
-    await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
-    await expect(page.getByText(/Outputs and feedback available/i)).toBeVisible()
-    await expect(page.getByTestId('security-key-form')).toHaveCount(0)
+    test('the researcher opens the shared outputs with their own key', async ({ accounts, roleContext }) => {
+        const key = accounts.researcher.resultsPrivateKey
+        test.skip(!key, 'RESEARCHER_RESULTS_PRIVATE_KEY_<ENV> is not set')
+        const { page } = await roleContext('researcher')
+        await page.goto(Routes.studyView({ orgSlug: labSlug(), studyId: state.studyId }), {
+            waitUntil: 'domcontentloaded',
+        })
+        await acknowledgeStudyAgreementIfShown(page)
+        await expect(page.getByText(/Decrypt to view your outputs/i)).toBeVisible()
+        await decryptOpenOutputs(page, key!)
+        await expect(page.getByRole('button', { name: RESULTS_FILE, exact: true })).toBeVisible()
+        await expect(page.getByText(/Outputs and feedback available/i)).toBeVisible()
+        await expect(page.getByTestId('security-key-form')).toHaveCount(0)
+    })
 })
 
 test('the study is deleted', async ({ qaApi }) => {

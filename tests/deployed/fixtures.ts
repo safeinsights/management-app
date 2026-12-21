@@ -4,7 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { createQaClient, type QaClient } from '../api/qa-client'
-import { resolveTarget, type Target } from './config'
+import { resolveTarget, SECRET_TAG, type Target } from './config'
 import { accountFor, missingCredentials, type Account, type DeployedRole } from './env'
 import { sessionToken } from './auth'
 
@@ -34,7 +34,8 @@ function writeManifest(ids: string[]) {
 }
 
 // For a lifecycle spread over several serial tests: remembered in stage one, forgotten by the
-// stage that deletes it, swept by global teardown if the run never gets there.
+// stage that deletes it, deleted by global teardown if the run never gets there. A run killed before
+// its teardown leaves its studies behind (tests/deployed/README.md).
 export function rememberStudy(studyId: string) {
     writeManifest([...new Set([...readManifest(), studyId])])
 }
@@ -43,10 +44,15 @@ export function forgetStudy(studyId: string) {
     writeManifest(readManifest().filter((id) => id !== studyId))
 }
 
+export const isFullOnProdLike = (projectName: string, target: Pick<Target, 'isProdLike'>) =>
+    projectName === 'full' && target.isProdLike
+
 export type StudyTracker = { track(studyId: string): void }
 
 type DeployedFixtures = {
     target: Target
+    // `full` creates studies, sends invites and publishes agreements, so it never runs on production or demo.
+    offProdLike: void
     // Skips the test with the missing variable names when the target's accounts are not configured.
     requireCredentials: void
     accounts: Record<DeployedRole, Account>
@@ -61,6 +67,13 @@ export const test = base.extend<DeployedFixtures>({
     target: async ({}, provide) => {
         await provide(resolveTarget())
     },
+    offProdLike: [
+        async ({ target }, provide, testInfo) => {
+            test.skip(isFullOnProdLike(testInfo.project.name, target), `full writes real data; not on ${target.name}`)
+            await provide()
+        },
+        { auto: true },
+    ],
     requireCredentials: async ({ target }, provide) => {
         const missing = missingCredentials(target.accountsEnv)
         test.skip(missing.length > 0, `needs credentials for ${target.name}: ${missing.join(', ')}`)
@@ -73,14 +86,34 @@ export const test = base.extend<DeployedFixtures>({
             reviewer: accountFor('reviewer', target.accountsEnv),
         })
     },
-    roleContext: async ({ browser, target, requireCredentials: _ }, provide) => {
-        const opened: BrowserContext[] = []
+    // Where a project turns Playwright's own recording off (NO_AUTO_RECORDING in config.ts), this records
+    // per test instead: a trace and a screenshot of each page, kept for a failed test without SECRET_TAG.
+    roleContext: async ({ browser, target, requireCredentials: _ }, provide, testInfo) => {
+        const isRecorded = testInfo.project.use.trace === 'off' && !testInfo.tags.includes(SECRET_TAG)
+        const opened: { role: DeployedRole; context: BrowserContext; page: Page }[] = []
         await provide(async (role) => {
             const context = await browser.newContext({ storageState: authFileFor(target, role) })
-            opened.push(context)
-            return { context, page: await context.newPage() }
+            if (isRecorded) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
+            const page = await context.newPage()
+            opened.push({ role, context, page })
+            return { context, page }
         })
-        for (const context of opened) await context.close()
+        const isKept = isRecorded && testInfo.status !== testInfo.expectedStatus
+        for (const [index, { role, context, page }] of opened.entries()) {
+            if (isKept) {
+                const screenshot = testInfo.outputPath(`failure-${index}-${role}.png`)
+                await page.screenshot({ path: screenshot }).catch(() => {})
+                await testInfo
+                    .attach(`screenshot (${role})`, { path: screenshot, contentType: 'image/png' })
+                    .catch(() => {})
+                const trace = testInfo.outputPath(`trace-${index}-${role}.zip`)
+                await context.tracing.stop({ path: trace })
+                await testInfo.attach(`trace (${role})`, { path: trace, contentType: 'application/zip' })
+            } else if (isRecorded) {
+                await context.tracing.stop()
+            }
+            await context.close()
+        }
     },
     qaApi: async ({ browser, request, target, requireCredentials: _ }, provide) => {
         const context = await browser.newContext({ storageState: authFileFor(target, 'admin') })

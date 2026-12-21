@@ -59,6 +59,9 @@ queued image: there is no known-good Python script for the enclave's data access
 `scan-findings.spec.ts` (deliberately insecure R and Python files the scanner must fail). The R script
 is qa-review's known-good single-query `tests/fixtures/deployed/main.r`, which writes `results.csv`.
 
+`full` creates studies, sends invites, publishes a Study Agreement and launches Coder, so it skips
+every test on production and demo (the `offProdLike` fixture in `fixtures.ts`).
+
 The other components have a spec each:
 
 - `coder.spec.ts`: an approved study's Launch IDE provisions a Coder workspace, Coder's OIDC sends the
@@ -81,7 +84,7 @@ The other components have a spec each:
 ## CI
 
 `.github/workflows/e2e-deployed.yml` runs the suite on GitHub Actions: on demand from the Actions
-tab (any target, smoke or full), nightly (full against Dev), and on a `repository_dispatch` of type
+tab (any target, smoke or full) and on a `repository_dispatch` of type
 `deployed-e2e`, which is how whatever deploys an environment asks for the run afterwards:
 
 ```bash
@@ -91,8 +94,10 @@ gh api repos/safeinsights/management-app/dispatches -f event_type=deployed-e2e \
 
 The credentials are one repository secret, `E2E_DEPLOYED_ENV`, holding the contents of
 `.env.deployed`; `bin/e2e-deployed` writes it to disk and never prints it. The workflow has no
-`pull_request` trigger, so PR-controlled code never runs with the secret in scope. One run per
-target at a time, since the accounts and the enclave are shared.
+`pull_request` trigger, so PR-controlled code never runs with the secret in scope. A dispatch with no
+`project` runs `smoke`. One run per set of accounts at a time, since the accounts and the enclave are
+shared: a PR preview uses Dev's accounts, so it waits for a Dev run. The CodeBuild path below takes no
+such lock, so do not start it on Dev while the workflow runs against Dev or a PR preview.
 
 `buildspec.e2e-deployed.yml` is the same run as an AWS CodePipeline test action: a CodeBuild
 project reading the dotenv file from a Secrets Manager secret, with `E2E_TARGET`, `E2E_PROJECT`
@@ -105,5 +110,12 @@ and `E2E_EXPECTED_RELEASE` as the action's variable overrides, and the JUnit fil
   (`tests/no-inline-deployed-timeouts.mjs` enforces it). Tune them from measured runs.
 - Every study a test creates goes through the `studyTracker` fixture, which deletes it through the
   QA API; `global.teardown.ts` deletes what a crashed test left in `test-results/deployed/run-manifest.json`.
+  A run killed before its teardown (a `timeout-minutes` stop, a lost runner) leaves its studies;
+  their titles start with `E2E `, so delete those by hand.
+- Nothing records a real password or results key, because CI uploads the artifacts for 30 days.
+  The `setup` and `full` projects turn Playwright's trace, video and screenshot off
+  (`NO_AUTO_RECORDING` in `config.ts`). In `full`, the `roleContext` fixture keeps a trace and a
+  screenshot of a failed test instead, except for a test tagged `@secret`. Tag every new test that
+  types a secret.
 - Page flows come from `tests/flows/*` and are shared with the hermetic suite; nothing here imports
   `tests/e2e.helpers.ts` (it carries the fake Clerk) or `tests/e2e.seed.ts` (it needs the database).

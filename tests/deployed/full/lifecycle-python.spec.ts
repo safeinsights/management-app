@@ -7,7 +7,9 @@ import { approveOpenCodeReview, openCodeReviewEditor, reviewerApprovesProposal }
 import { CONTAINERIZER_TIMEOUT, STAGE_TEST_TIMEOUT } from '../config'
 import { expect, forgetStudy, rememberStudy, test } from '../fixtures'
 import {
+    CODE_READY_PILL,
     CODE_SAMPLES,
+    SCAN_ANY_VERDICT,
     acknowledgeStudyAgreementIfShown,
     dataPartnerName,
     labSlug,
@@ -54,7 +56,7 @@ test('the researcher uploads and submits Python code', async ({ roleContext }) =
 test('the scanner and the AI review handle Python', async ({ roleContext }) => {
     test.setTimeout(STAGE_TEST_TIMEOUT * 3)
     const { page } = await roleContext('reviewer')
-    await waitForScanVerdict(page, state.studyId, /Semgrep: (Passed|Failed)/)
+    await waitForScanVerdict(page, state.studyId, SCAN_ANY_VERDICT)
     await waitForAiSummary(page, state.studyId)
 })
 
@@ -64,7 +66,7 @@ test('the containerizer readies the Python image', async ({ roleContext }) => {
     await openCodeReviewEditor(page, orgs(), state.title)
     await acknowledgeStudyAgreementIfShown(page)
     await approveOpenCodeReview(page, orgs())
-    await waitForReviewerPill(page, state.title, /Preparing code|Code queued|Code running/, CONTAINERIZER_TIMEOUT)
+    await waitForReviewerPill(page, state.title, CODE_READY_PILL, CONTAINERIZER_TIMEOUT)
 })
 
 test('the Python study is deleted', async ({ qaApi }) => {

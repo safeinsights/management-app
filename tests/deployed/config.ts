@@ -15,8 +15,13 @@ export const ENCLAVE_RUN_TIMEOUT = 25 * 60_000
 export const CODER_LAUNCH_TIMEOUT = 8 * 60_000
 export const INVITE_EMAIL_TIMEOUT = 3 * 60_000
 export const POLL_INTERVAL = 15_000
-// Studies this suite created and failed to delete are swept when older than this.
-export const STALE_STUDY_AFTER_MS = 3 * 60 * 60_000
+
+// A trace keeps every fill() value and the DOM, a video and a screenshot keep the screen, and CI
+// uploads them for 30 days, so nothing may record a real password or results key. Playwright sets
+// these per project, not per test: the projects that type secrets turn them off, and in `full` the
+// roleContext fixture (fixtures.ts) records instead, for every test without SECRET_TAG.
+export const NO_AUTO_RECORDING = { trace: 'off', video: 'off', screenshot: 'off' } as const
+export const SECRET_TAG = '@secret'
 
 export const STABLE_TARGETS = ['qa', 'staging', 'production', 'demo'] as const
 export type StableTarget = (typeof STABLE_TARGETS)[number]

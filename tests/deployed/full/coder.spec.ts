@@ -2,7 +2,7 @@ import { Routes } from '@/lib/routes/definitions'
 import { onStudyPage } from '../../flows/page'
 import { fillAndSubmitProposal, fillStep1, confirmStep1 } from '../../flows/proposal.flows'
 import { reviewerApprovesProposal } from '../../flows/review.flows'
-import { CODER_LAUNCH_TIMEOUT, STAGE_TEST_TIMEOUT } from '../config'
+import { CODER_LAUNCH_TIMEOUT, SECRET_TAG, STAGE_TEST_TIMEOUT } from '../config'
 import { currentCode, type Account } from '../env'
 import { expect, forgetStudy, rememberStudy, test, type Page } from '../fixtures'
 import { dataPartnerName, labSlug, openCodePage, orgs } from '../lifecycle'
@@ -57,35 +57,38 @@ test('an approved study is ready for its IDE', async ({ roleContext, target }) =
     await reviewerApprovesProposal(reviewer.page, orgs(), state.title)
 })
 
-test('the IDE launches, signs in and renders the workspace', async ({ accounts, roleContext }) => {
-    test.setTimeout(CODER_LAUNCH_TIMEOUT + STAGE_TEST_TIMEOUT)
-    const { page } = await roleContext('researcher')
-    await openCodePage(page, state.studyId)
-    const launch = page.getByRole('button', { name: 'Launch IDE' }).first()
-    await expect(launch).toBeEnabled()
-    // The app opens the workspace with window.open once Coder reports it ready; kept in this tab
-    // so the OIDC hops that follow can be driven.
-    await page.evaluate(() => {
-        window.open = (url?: string | URL) => {
-            if (url) window.location.assign(String(url))
-            return window
-        }
-    })
-    await launch.click()
+// Coder's sign-in types the researcher's real password.
+test.describe('with a real password', { tag: SECRET_TAG }, () => {
+    test('the IDE launches, signs in and renders the workspace', async ({ accounts, roleContext }) => {
+        test.setTimeout(CODER_LAUNCH_TIMEOUT + STAGE_TEST_TIMEOUT)
+        const { page } = await roleContext('researcher')
+        await openCodePage(page, state.studyId)
+        const launch = page.getByRole('button', { name: 'Launch IDE' }).first()
+        await expect(launch).toBeEnabled()
+        // The app opens the workspace with window.open once Coder reports it ready; kept in this tab
+        // so the OIDC hops that follow can be driven.
+        await page.evaluate(() => {
+            window.open = (url?: string | URL) => {
+                if (url) window.location.assign(String(url))
+                return window
+            }
+        })
+        await launch.click()
 
-    // A cold workspace is built first, which takes minutes; Coder's OIDC then asks to continue.
-    const continueControl = page
-        .getByRole('link', { name: /Continue to launch IDE/i })
-        .or(page.getByRole('button', { name: /Continue to launch IDE/i }))
-        .first()
-    const workbench = page.locator('.monaco-workbench').first()
-    const signIn = page.getByLabel(/Email address/i).first()
-    await expect(continueControl.or(workbench).or(signIn).first()).toBeVisible({ timeout: CODER_LAUNCH_TIMEOUT })
-    if (await continueControl.isVisible()) await continueControl.click()
-    await signInToCoder(page, accounts.researcher)
-    await expect(workbench).toBeVisible({ timeout: CODER_LAUNCH_TIMEOUT })
-    // The workspace was seeded from the code environment's starter: its entry point is in the Explorer.
-    await expect(page.getByRole('treeitem', { name: /^main\.(r|py)$/i }).first()).toBeVisible()
+        // A cold workspace is built first, which takes minutes; Coder's OIDC then asks to continue.
+        const continueControl = page
+            .getByRole('link', { name: /Continue to launch IDE/i })
+            .or(page.getByRole('button', { name: /Continue to launch IDE/i }))
+            .first()
+        const workbench = page.locator('.monaco-workbench').first()
+        const signIn = page.getByLabel(/Email address/i).first()
+        await expect(continueControl.or(workbench).or(signIn).first()).toBeVisible({ timeout: CODER_LAUNCH_TIMEOUT })
+        if (await continueControl.isVisible()) await continueControl.click()
+        await signInToCoder(page, accounts.researcher)
+        await expect(workbench).toBeVisible({ timeout: CODER_LAUNCH_TIMEOUT })
+        // The workspace was seeded from the code environment's starter: its entry point is in the Explorer.
+        await expect(page.getByRole('treeitem', { name: /^main\.(r|py)$/i }).first()).toBeVisible()
+    })
 })
 
 test('the app lists the workspace files', async ({ roleContext }) => {

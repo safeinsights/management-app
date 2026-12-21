@@ -4,6 +4,7 @@ import {
     DEPLOYED_ACTION_TIMEOUT,
     DEPLOYED_EXPECT_TIMEOUT,
     DEPLOYED_NAV_TIMEOUT,
+    NO_AUTO_RECORDING,
     SMOKE_TEST_TIMEOUT,
     STAGE_TEST_TIMEOUT,
     resolveTarget,
@@ -33,7 +34,7 @@ export default defineConfig({
     workers: process.env.PLAYWRIGHT_WORKERS ? Number(process.env.PLAYWRIGHT_WORKERS) : 1,
     // Same rule as the hermetic suite: a test that passes only on retry is a bug. The external
     // systems vary in latency, which the bounded polls in tests/deployed/config.ts absorb.
-    retries: Number(process.env.DEPLOYED_RETRIES ?? 0),
+    retries: 0,
     forbidOnly: !!process.env.CI,
     timeout: STAGE_TEST_TIMEOUT,
     expect: { timeout: DEPLOYED_EXPECT_TIMEOUT },
@@ -50,10 +51,12 @@ export default defineConfig({
     },
     projects: [
         // Signs every role in once and saves the sessions. A project rather than globalSetup so a
-        // failing real sign-in, the likeliest failure on a new environment, leaves a trace.
-        { name: 'setup', testMatch: /auth\.setup\.ts/, timeout: SMOKE_TEST_TIMEOUT },
+        // failing real sign-in, the likeliest failure on a new environment, is reported on its own.
+        // Records nothing: sign-in types each real password.
+        { name: 'setup', testMatch: /auth\.setup\.ts/, timeout: SMOKE_TEST_TIMEOUT, use: NO_AUTO_RECORDING },
         { name: 'smoke', testMatch: /smoke\/.*\.spec\.ts/, dependencies: ['setup'], timeout: SMOKE_TEST_TIMEOUT },
-        { name: 'full', testMatch: /full\/.*\.spec\.ts/, dependencies: ['setup'] },
+        // Some stages type a real password or results key; see NO_AUTO_RECORDING.
+        { name: 'full', testMatch: /full\/.*\.spec\.ts/, dependencies: ['setup'], use: NO_AUTO_RECORDING },
     ],
     globalTeardown: './tests/deployed/global.teardown.ts',
 })
