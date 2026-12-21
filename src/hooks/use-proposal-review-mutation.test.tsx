@@ -28,10 +28,10 @@ import { useStudyEvents } from '@/hooks/use-study-events'
 import { STATUS_CHECK_FAILURE_TITLE, StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import { captureException } from '@sentry/nextjs'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@sentry/nextjs')>()
-    return { ...actual, captureException: vi.fn() }
-})
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    captureException: vi.fn(),
+}))
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1

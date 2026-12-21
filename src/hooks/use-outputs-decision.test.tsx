@@ -39,10 +39,10 @@ import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import { useOutputsDecision } from './use-outputs-decision'
 import { captureException } from '@sentry/nextjs'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@sentry/nextjs')>()
-    return { ...actual, captureException: vi.fn() }
-})
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    captureException: vi.fn(),
+}))
 
 const LAB = 'Rice Lab'
 
