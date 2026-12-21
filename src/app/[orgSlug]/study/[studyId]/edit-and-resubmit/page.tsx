@@ -8,6 +8,8 @@ import { isSessionOrgMember } from '@/lib/utils'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { EditResubmitProvider } from '@/contexts/edit-resubmit'
+import { Routes } from '@/lib/routes'
+import { researcherPageGuard } from '../researcher-page-guard'
 import { EditResubmitForm } from './form'
 
 export const metadata: Metadata = { title: EDIT_PROPOSAL_STEP.heading }
@@ -15,15 +17,21 @@ export const metadata: Metadata = { title: EDIT_PROPOSAL_STEP.heading }
 export default async function StudyEditAndResubmitRoute(props: {
     params: Promise<{ studyId: string; orgSlug: string }>
 }) {
-    const { studyId } = await props.params
+    const { studyId, orgSlug } = await props.params
 
-    const study = await getStudyAction({ studyId })
+    const guard = await researcherPageGuard(
+        await getStudyAction({ studyId }),
+        orgSlug,
+        studyId,
+        Routes.studyEditAndResubmit,
+    )
+    if (!guard.ok) return guard.render
+    const { study } = guard
 
-    if ('error' in study) return notFound()
     if (study.status !== 'CHANGE-REQUESTED') return notFound()
 
-    // OTTER-497: gate on lab membership, not authorship. getStudyAction only requires `view
-    // Study`, which reviewer-org users also hold.
+    // OTTER-497: gate on lab membership, not authorship. The guard also lets in an SI admin, on
+    // `manage all`.
     const session = await sessionFromClerk()
     if (!session) return notFound()
     if (!isSessionOrgMember(session, study.submittedByOrgId)) return notFound()

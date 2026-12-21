@@ -116,7 +116,7 @@ export const resubmitProposalAction = new Action('resubmitProposalAction', { per
             .where('name', 'like', `proposal-${studyId}-%`)
             .execute()
 
-        await markStudyOpened(db, { studyId, userId, seenAt: resubmittedAt })
+        await markStudyOpened(db, { studyId, userId, audience: 'researcher', seenAt: resubmittedAt })
 
         const submitterFullName = await fetchUserFullName(userId, db)
         await notifyStudyChanged(db, {
@@ -162,7 +162,7 @@ export const saveProposalResubmissionNoteDraftAction = new Action('saveProposalR
         if (!saved) {
             throw new ActionFailure({ submission: 'Study is not editable or you do not have access' })
         }
-        await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher', seenAt: editedAt })
 
         return { studyId, savedAt: new Date().toISOString() }
     })

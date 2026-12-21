@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
-import { StudyNavSearchParams } from '@/lib/routes'
+import { Routes, StudyNavSearchParams } from '@/lib/routes'
 import { AlertNotFound } from '@/components/errors'
 import { isSubmittedStudy } from '@/schema/study'
 import { renderScreenById } from '../_screens/render-screen'
@@ -21,7 +21,9 @@ export default async function StudySubmittedRoute(props: {
     const { studyId, orgSlug } = await props.params
     const { from } = StudyNavSearchParams.parse(await props.searchParams)
 
-    const guard = await researcherPageGuard(await getStudyAction({ studyId }), studyId)
+    const guard = await researcherPageGuard(await getStudyAction({ studyId }), orgSlug, studyId, (params) =>
+        Routes.studySubmitted({ ...params, from }),
+    )
     if (!guard.ok) return guard.render
     const { study } = guard
 

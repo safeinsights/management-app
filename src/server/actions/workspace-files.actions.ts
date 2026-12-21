@@ -23,7 +23,7 @@ import {
 const stampLabEdit = async (db: DBExecutor, studyId: string, userId: string) => {
     const editedAt = new Date()
     await db.updateTable('study').set({ labEditedAt: editedAt }).where('id', '=', studyId).execute()
-    await markStudyOpened(db, { studyId, userId, seenAt: editedAt })
+    await markStudyOpened(db, { studyId, userId, audience: 'researcher', seenAt: editedAt })
 }
 
 // OTTER-1126: a tab loaded before CLAUDE.md was hidden still shows its row, so the actions refuse it.
@@ -116,7 +116,7 @@ export const setMainCodeFileAction = new Action('setMainCodeFileAction', { perfo
             .set({ mainCodeFileName: studyCodeFileNameOrFail(fileName), labEditedAt: editedAt })
             .where('id', '=', studyId)
             .execute()
-        await markStudyOpened(db, { studyId, userId: session.user.id, seenAt: editedAt })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher', seenAt: editedAt })
     })
 
 export const getMainCodeFileAction = new Action('getMainCodeFileAction', {})

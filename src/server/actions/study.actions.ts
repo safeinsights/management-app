@@ -6,16 +6,31 @@ import { markStudyOpened } from '@/server/db/mutations'
 import { toRecord } from '@/lib/permissions'
 import { Action, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
-import { fetchStudyQuery } from '@/server/db/queries'
+import { fetchStudyQuery, findOrgIdBySlug } from '@/server/db/queries'
+import type { StudyRole } from '@/lib/study-screen/state.types'
+
+// The route's org names the side the visit was for (OTTER-1078). A slug that is neither org of the
+// study stamps nothing: guessing a side would clear the wrong dot, while a lost stamp only leaves one.
+function audienceForVisit(
+    slugOrgId: string | undefined,
+    { orgId, submittedByOrgId }: { orgId: string; submittedByOrgId: string },
+): StudyRole | null {
+    if (slugOrgId === orgId) return 'reviewer'
+    if (slugOrgId === submittedByOrgId) return 'researcher'
+    return null
+}
 
 // Recorded from the client on entering and leaving a study, not during its render: a render-time
 // write would fire on link prefetch. Viewing is not a change, so Last updated is left alone.
 export const markStudyOpenedAction = new Action('markStudyOpenedAction', { performsMutations: true })
-    .params(z.object({ studyId: z.uuid() }))
+    .params(z.object({ studyId: z.uuid(), orgSlug: z.string() }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ params: { studyId }, session, db }) => {
-        await markStudyOpened(db, { studyId, userId: session.user.id })
+    .handler(async ({ params: { studyId, orgSlug }, session, db, orgId, submittedByOrgId }) => {
+        const slugOrg = await findOrgIdBySlug(db, orgSlug, false)
+        const audience = audienceForVisit(slugOrg?.orgId, { orgId, submittedByOrgId })
+        if (!audience) return
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience })
     })
 
 export const getStudyAction = new Action('getStudyAction')

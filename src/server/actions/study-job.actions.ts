@@ -159,7 +159,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             publish: false,
         })
 
-        await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+        await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
 
         // The editor's persist gate refuses writes to a decided job, which is what stops a
         // connected tab recreating the row.
@@ -347,5 +347,5 @@ export const markOutputsDecisionViewedAction = new Action('markOutputsDecisionVi
         const job = latestJob(raw.jobs)
         if (!job) return
         await transitionJob(db, job.id, 'RESULTS-VIEWED', { actor: 'researcher', userId: session.user.id, originTabId })
-        await markStudyOpened(db, { studyId, userId: session.user.id })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher' })
     })

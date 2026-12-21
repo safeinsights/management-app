@@ -24,8 +24,21 @@ beforeEach(() => {
     })
 })
 
-const guardFor = (study: { id: string; orgId: string; submittedByOrgId: string }, orgSlug: string) =>
-    researcherPageGuard({ orgId: study.orgId, orgSlug, submittedByOrgId: study.submittedByOrgId }, study.id)
+const guardFor = (
+    study: { id: string; orgId: string; submittedByOrgId: string },
+    { enclave, lab, urlSlug = lab.slug }: { enclave: { slug: string }; lab: { slug: string }; urlSlug?: string },
+) =>
+    researcherPageGuard(
+        {
+            orgId: study.orgId,
+            orgSlug: enclave.slug,
+            submittedByOrgId: study.submittedByOrgId,
+            submittedByOrgSlug: lab.slug,
+        },
+        urlSlug,
+        study.id,
+        Routes.studyViewCode,
+    )
 
 const passed = (study: { orgId: string; submittedByOrgId: string }) => ({
     ok: true,
@@ -46,14 +59,14 @@ describe('researcherPageGuard', () => {
             studyStatus: 'PENDING-REVIEW',
         })
 
-        await expect(guardFor(study, enclave.slug)).resolves.toEqual(passed(study))
+        await expect(guardFor(study, { enclave, lab })).resolves.toEqual(passed(study))
         expect(mockRedirect).not.toHaveBeenCalled()
     })
 
     it('sends a Data Partner member to the review page of the study', async () => {
-        const { enclave, study } = await mockDataPartnerSessionWithLabStudy({ studyStatus: 'PENDING-REVIEW' })
+        const { enclave, lab, study } = await mockDataPartnerSessionWithLabStudy({ studyStatus: 'PENDING-REVIEW' })
 
-        await expect(guardFor(study, enclave.slug)).rejects.toThrow('NEXT_REDIRECT')
+        await expect(guardFor(study, { enclave, lab, urlSlug: enclave.slug })).rejects.toThrow('NEXT_REDIRECT')
         expect(mockRedirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id }))
     })
 
@@ -66,8 +79,24 @@ describe('researcherPageGuard', () => {
             studyStatus: 'PENDING-REVIEW',
         })
 
-        await expect(guardFor(study, enclaveOrg.slug)).resolves.toEqual(passed(study))
+        await expect(guardFor(study, { enclave: enclaveOrg, lab: labOrg })).resolves.toEqual(passed(study))
         expect(mockRedirect).not.toHaveBeenCalled()
+    })
+
+    // Keeping the Data Partner's slug would clear that side's unread dot from a lab page (OTTER-1078).
+    it("moves a dual-role user from the Data Partner's slug to the same page under the lab's", async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyJobData({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            studyStatus: 'PENDING-REVIEW',
+        })
+
+        await expect(guardFor(study, { enclave: enclaveOrg, lab: labOrg, urlSlug: enclaveOrg.slug })).rejects.toThrow(
+            'NEXT_REDIRECT',
+        )
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyViewCode({ orgSlug: labOrg.slug, studyId: study.id }))
     })
 
     it('lets in an SI admin who belongs to neither org', async () => {
@@ -80,7 +109,7 @@ describe('researcherPageGuard', () => {
             studyStatus: 'PENDING-REVIEW',
         })
 
-        await expect(guardFor(study, enclave.slug)).resolves.toEqual(passed(study))
+        await expect(guardFor(study, { enclave, lab })).resolves.toEqual(passed(study))
         expect(mockRedirect).not.toHaveBeenCalled()
     })
 
@@ -94,7 +123,7 @@ describe('researcherPageGuard', () => {
             studyStatus: 'PENDING-REVIEW',
         })
 
-        const result = await guardFor(study, enclave.slug)
+        const result = await guardFor(study, { enclave, lab: otherLab })
 
         expect(result.ok).toBe(false)
         expect(mockRedirect).not.toHaveBeenCalled()
@@ -105,7 +134,12 @@ describe('researcherPageGuard', () => {
     it('shows not found for an action error, so each page need not check it first', async () => {
         await mockSessionWithTestData({ orgType: 'lab' })
 
-        const result = await researcherPageGuard({ error: { permission_denied: 'denied' } }, faker.string.uuid())
+        const result = await researcherPageGuard(
+            { error: { permission_denied: 'denied' } },
+            faker.string.alpha(10),
+            faker.string.uuid(),
+            Routes.studyView,
+        )
 
         expect(result.ok).toBe(false)
         expect(mockRedirect).not.toHaveBeenCalled()
@@ -123,7 +157,7 @@ describe('researcherPageGuard', () => {
         })
         mockClerkSession(null)
 
-        const result = await guardFor(study, enclave.slug)
+        const result = await guardFor(study, { enclave, lab })
 
         expect(result.ok).toBe(false)
         expect(mockRedirect).not.toHaveBeenCalled()
