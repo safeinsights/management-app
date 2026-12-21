@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { FileType } from '@/database/types'
 import { lockJobState } from '@/database/job-status-writer'
-import { throwNotFound } from '@/lib/errors'
+import { NotFoundError, throwNotFound } from '@/lib/errors'
 import logger from '@/lib/logger'
 import { pathForJobScanArtifacts, pathForStudyJobCode } from '@/lib/paths'
 import type { MinimalJobInfo } from '@/lib/types'
@@ -155,7 +155,15 @@ async function scanSubmission(job: ScanJob): Promise<ScanOutcome> {
  * advisory, so a scan that could not run is still recorded, as one that did not complete.
  */
 export async function runSemgrepScan({ studyJobId, round }: SemgrepScanPayload): Promise<void> {
-    const job = await findScanJob(studyJobId)
+    let job: ScanJob
+    try {
+        job = await findScanJob(studyJobId)
+    } catch (error) {
+        if (!(error instanceof NotFoundError)) throw error
+        // Deleted after the scan was queued (OTTER-1184). A throw would only have SQS deliver it again.
+        logger.info(`skipping semgrep scan of round ${round}: study job ${studyJobId} no longer exists`)
+        return
+    }
     // A resubmit replaced this round's code and queued its own scan.
     if (job.round !== round) return
 

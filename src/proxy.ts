@@ -54,6 +54,16 @@ export function isScannerProbe(rawPathname: string): boolean {
     return hasDotSegment || PROBE_EXTENSION_RE.test(pathname)
 }
 
+// Next only makes 42-character hex action ids. Scanners for the server-action RCE (CVE-2025-55182)
+// send `Next-Action: x`, also to /api paths, and Next reports each as an error (OTTER-1131, OTTER-1132).
+const SERVER_ACTION_ID_RE = /^[0-9a-f]{42}$/i
+
+export function isServerActionProbe(req: NextRequest): boolean {
+    const actionId = req.headers.get('next-action')
+    if (actionId === null) return false
+    return !SERVER_ACTION_ID_RE.test(actionId) || req.nextUrl.pathname.startsWith('/api/')
+}
+
 function isClerkRateLimit(error: unknown): boolean {
     return isClerkAPIResponseError(error) && error.status === 429
 }
@@ -156,7 +166,7 @@ export function continueWithNonce(req: NextRequest): NextResponse {
 export const proxy = clerkMiddleware(async (auth, req) => {
     const pathname = req.nextUrl.pathname
 
-    if (isScannerProbe(pathname)) return new NextResponse(null, { status: 404 })
+    if (isScannerProbe(pathname) || isServerActionProbe(req)) return new NextResponse(null, { status: 404 })
 
     const redirectSanitized = sanitizeRedirectParam(req)
     if (redirectSanitized) return redirectSanitized
@@ -250,5 +260,7 @@ export const config = {
         // node env. robots.txt is exempt by exact path: ANON_ROUTES only covers signed-out requests,
         // and the org guard would read it as an org slug and redirect signed-in non-members.
         '/((?!_next|api|robots\\.txt$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+        // The app posts no server action to /api, so only a probe sends one there.
+        { source: '/api/:path*', has: [{ type: 'header', key: 'next-action' }] },
     ],
 }

@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import logger from '@/lib/logger'
 import { db } from '@/database'
 import type { StudyStatus } from '@/database/types'
-import { isActionError } from '@/lib/errors'
 import {
     actionResult,
     buildFeedback,
@@ -134,13 +134,26 @@ describe('fetchStudyAgreementStatusAction', () => {
         })
     })
 
-    // Denied rather than 'none', so an outsider does not learn whether the study has an agreement.
-    it('denies a member of neither org', async () => {
+    // notAParty rather than 'none', so an outsider does not learn whether the study has an agreement,
+    // and not a refusal, which logged a Sentry warning on each study page view (MANAGEMENT-APP-1JWR).
+    it('reports notAParty to a member of neither org, without a warning', async () => {
         const { study } = await insertStudyWithDistinctOrgs()
         await insertTestStudyAgreement({ studyId: study.id })
         await mockSessionWithTestData({ orgType: 'lab' })
+        const warn = vi.spyOn(logger, 'warn')
 
-        expect(isActionError(await fetchStudyAgreementStatusAction({ studyId: study.id }))).toBe(true)
+        expect(actionResult(await fetchStudyAgreementStatusAction({ studyId: study.id }))).toEqual({
+            state: 'notAParty',
+        })
+        expect(warn).not.toHaveBeenCalled()
+    })
+
+    it('reports notAParty for a study that does not exist', async () => {
+        await mockSessionWithTestData({ orgType: 'lab' })
+
+        expect(actionResult(await fetchStudyAgreementStatusAction({ studyId: crypto.randomUUID() }))).toEqual({
+            state: 'notAParty',
+        })
     })
 })
 

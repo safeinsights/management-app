@@ -98,6 +98,31 @@ describe('proxy scanner probes', () => {
         const { isScannerProbe } = await import('./proxy')
         expect(isScannerProbe(path)).toBe(false)
     })
+
+    // OTTER-1131, OTTER-1132: the headers of the scanner events.
+    it.each(['/account/signin', '/api/trpc'])('returns 404 for a malformed Next-Action on %s', async (path) => {
+        const { proxy } = await import('./proxy')
+        const auth = vi.fn()
+        const req = new NextRequest(`https://app.test${path}`, {
+            method: 'POST',
+            headers: { 'next-action': 'x', 'next-router-state-tree': '%5B%22%22%5D' },
+        })
+
+        const res = await (proxy as unknown as ProxyHandler)(auth as Mock, req)
+
+        expect(res.status).toBe(404)
+        expect(auth).not.toHaveBeenCalled()
+    })
+
+    it('lets a server action with a real-format id through', async () => {
+        const { isServerActionProbe } = await import('./proxy')
+        const req = new NextRequest('https://app.test/account/signin', {
+            method: 'POST',
+            headers: { 'next-action': '7fe6736c39324608ac35704012ad1625fb55402da1' },
+        })
+
+        expect(isServerActionProbe(req)).toBe(false)
+    })
 })
 
 describe('proxy redirect_url sanitization', () => {
@@ -369,7 +394,7 @@ describe('proxy second-factor check', () => {
         return (proxy as unknown as ProxyHandler)(auth, new NextRequest(`https://app.test${path}`, { headers }))
     }
 
-    const serverAction = { 'next-action': '7f3a9c' }
+    const serverAction = { 'next-action': '7f3a9c0000000000000000000000000000000000aa' }
 
     it('sends a page request from a session that never passed a second factor to MFA setup', async () => {
         const res = await runProxy('/dashboard', [0, -1])

@@ -38,6 +38,10 @@ export const ABILITY_CHECK_EXCEPTIONS: Record<string, AbilityCheckException> = {
         kind: 'public',
         reason: 'Readable without a session: the invitation signup form renders these before an account exists.',
     },
+    'src/server/actions/legal-acknowledgement.actions.ts#fetchStudyAgreementStatusAction': {
+        kind: 'checked-in-handler',
+        reason: 'Every study page asks; the acknowledge check is inline so an outsider reads notAParty, not a logged refusal.',
+    },
     'src/server/actions/participation-agreement.actions.ts#fetchParticipationAgreementFromInviteIdAction': {
         kind: 'public',
         reason: 'Unauthenticated by necessity: the signup form has only the invite id.',

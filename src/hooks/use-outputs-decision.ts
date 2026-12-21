@@ -109,17 +109,18 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onMutate: hideOutputsDecisionFailure,
         onError: async (error) => {
-            // Not reportMutationError: that appends a Sentry reference to copy the card specifies
-            // exactly, and an action id is not something the reviewer can act on.
-            captureException(error)
             setConfirming(null)
 
             // A peer may have decided while this submit was in flight, which closes the round for
             // everyone and makes a retry impossible. Reconcile against the job before blaming the
             // submit, and never replay the mutation. Quiet, because this screen answers a failed
             // check with its own wording below, which names what a reload costs the reviewer.
+            // That refusal is expected, so it does not go to Sentry.
             if (await triggerKickOut({ reportFailure: false })) return
 
+            // Not reportMutationError: that appends a Sentry reference to copy the card specifies
+            // exactly, and an action id is not something the reviewer can act on.
+            captureException(error)
             showOutputsDecisionFailure({ error, isSaved: isFeedbackSaved() })
         },
         onSuccess: () => {

@@ -15,8 +15,10 @@ const CSP_REPORT_GROUP = 'csp-report'
 
 // Also sent from next.config.ts, for responses the proxy skips. Where both set the header, Next keeps
 // only the proxy's, so the nonce policy must repeat these (SIINFOSEC-1460/1461, ZAP-10055).
+const FRAME_ANCESTORS_DIRECTIVE = "frame-ancestors 'none'"
+
 export const STATIC_CSP_DIRECTIVES = [
-    "frame-ancestors 'none'",
+    FRAME_ANCESTORS_DIRECTIVE,
     "form-action 'self'",
     "base-uri 'self'",
     "object-src 'none'",
@@ -60,9 +62,13 @@ export function cspHeaderValue(nonce: string, reportUrl?: string): string {
         "worker-src 'self' blob:",
         ...STATIC_CSP_DIRECTIVES,
     ]
-    if (reportUrl) {
-        // report-uri is kept for browsers without the Reporting API.
-        directives.push(`report-uri ${reportUrl}`, `report-to ${CSP_REPORT_GROUP}`)
-    }
-    return directives.join('; ')
+    if (!reportUrl) return directives.join('; ')
+
+    // A blocked frame is the clickjacking defence working, so frame-ancestors moves to a second,
+    // unreported policy (OTTER-1186). It goes last, so script-src still opens a `;` segment, which is
+    // where Next looks for the nonce.
+    const reported = directives.filter((directive) => directive !== FRAME_ANCESTORS_DIRECTIVE)
+    // report-uri is kept for browsers without the Reporting API.
+    reported.push(`report-uri ${reportUrl}`, `report-to ${CSP_REPORT_GROUP}`)
+    return `${reported.join('; ')}, ${FRAME_ANCESTORS_DIRECTIVE}`
 }

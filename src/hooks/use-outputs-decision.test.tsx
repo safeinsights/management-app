@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from 'react'
 import * as Y from 'yjs'
+import { vi } from 'vitest'
 import {
     act,
     createTestQueryWrapper,
@@ -12,7 +13,6 @@ import {
     it,
     mockSessionWithTestData,
     renderHook,
-    vi,
     waitFor,
     waitForPendingMutations,
 } from '@/tests/unit.helpers'
@@ -37,6 +37,12 @@ import {
 import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 import { useOutputsDecision } from './use-outputs-decision'
+import { captureException } from '@sentry/nextjs'
+
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    captureException: vi.fn(),
+}))
 
 const LAB = 'Rice Lab'
 
@@ -223,6 +229,7 @@ describe('useOutputsDecision after a refused submit', () => {
         expect(result.current.confirming).toBeNull()
         // The round was not decided, so the backstop must not have redirected.
         expect(memoryRouter.asPath).toBe('/start')
+        expect(captureException).toHaveBeenCalledTimes(1)
         // Each confirmed attempt first takes down the notice an earlier one left.
         const failureShown = Math.min(...vi.mocked(notifications.show).mock.invocationCallOrder)
         expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
