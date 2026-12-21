@@ -362,6 +362,22 @@ describe('generateAndStoreStudyReview', () => {
         expect(stored?.summaryFailedAt).toBeInstanceOf(Date)
     })
 
+    // MANAGEMENT-APP-1DV1: a QA cleanup deleted the job mid-run, and recording the failure threw.
+    it('drops the run quietly when the study job is deleted mid-run', async () => {
+        const job = await setupJobWithCode()
+        generateAnalysisMock.mockImplementationOnce(async () => {
+            // As qa-cleanup deletes a study's jobs.
+            // eslint-disable-next-line custom/noJobStatusWrites -- the job itself is deleted below
+            await db.deleteFrom('jobStatusChange').where('studyJobId', '=', job.id).execute()
+            await db.deleteFrom('studyJobFile').where('studyJobId', '=', job.id).execute()
+            // eslint-disable-next-line custom/noJobStatusWrites -- simulates the cleanup's delete
+            await db.deleteFrom('studyJob').where('id', '=', job.id).execute()
+            throw new Error('model exploded')
+        })
+
+        await expect(generateAndStoreStudyReview(job.id, 1)).resolves.toBeUndefined()
+    })
+
     it('claims the round with a pending row before the model call starts', async () => {
         const job = await setupJobWithCode()
 

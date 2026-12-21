@@ -185,6 +185,20 @@ describe('StudyEditPage', () => {
         expect(screen.getByRole('button', { name: 'Next step' })).toBeInTheDocument()
     })
 
+    it("moves a dual-role user to the lab's slug", async () => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyJobData({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            studyStatus: 'PENDING-REVIEW',
+        })
+
+        await expect(renderRoute(enclaveOrg.slug, study.id)).rejects.toThrow('NEXT_REDIRECT')
+
+        expect(mockRedirect).toHaveBeenCalledWith(Routes.studyEdit({ orgSlug: labOrg.slug, studyId: study.id }))
+    })
+
     // Idiom carried over from agreements/researcher: SI admins pass on `manage all`, as they do
     // everywhere else in the app.
     it('renders Step 1 for an SI admin who is not a member of the submitting lab', async () => {

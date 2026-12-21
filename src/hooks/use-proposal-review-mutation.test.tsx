@@ -26,6 +26,12 @@ import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { STATUS_CHECK_FAILURE_TITLE, StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
+import { captureException } from '@sentry/nextjs'
+
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
+    captureException: vi.fn(),
+}))
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
@@ -333,6 +339,7 @@ describe('useProposalReviewMutation', () => {
         )
         expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id }))
         expect(events.events).toEqual([])
+        expect(captureException).not.toHaveBeenCalled()
     })
 
     it('a failure while the proposal round is open still offers Try again', async () => {
@@ -356,6 +363,7 @@ describe('useProposalReviewMutation', () => {
         )
         expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
         expect(memoryRouter.asPath).toBe('/start')
+        expect(captureException).toHaveBeenCalledTimes(1)
     })
 
     it('a failed status check after a failed proposal submit shows one generic failure and stays', async () => {

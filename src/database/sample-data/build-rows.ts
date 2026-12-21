@@ -385,13 +385,14 @@ export function buildStudyRows(spec: StudySpec, ctx: BuildContext): StudyRows {
     }
 }
 
-// Every member of a side in openedBy has opened the study. A member of both orgs keeps the dot while
-// a side that lists the study (the reviewer does not list drafts) has not opened it.
+// Every member of a side in openedBy has opened the study on that side. A member of both orgs gets each
+// side's stamp on its own, so their other side keeps its dot (OTTER-1078).
 function buildLastOpened(spec: StudySpec, ctx: BuildContext): Insertable<DB['studyLastOpened']>[] {
-    const opened = new Set(spec.openedBy)
     const listing: Side[] = spec.expectedPills.reviewer ? ['researcher', 'reviewer'] : ['researcher']
-    const users = new Set(listing.flatMap((side) => ctx.members[side]))
-    return [...users]
-        .filter((userId) => listing.every((side) => opened.has(side) || !ctx.members[side].includes(userId)))
-        .map((userId) => ({ studyId: studyId(spec.n), userId, openedAt: ctx.now }))
+    return listing
+        .filter((side) => spec.openedBy.includes(side))
+        .flatMap((side) => {
+            const orgId = side === 'reviewer' ? ctx.refs.enclave.id : ctx.refs.lab.id
+            return ctx.members[side].map((userId) => ({ studyId: studyId(spec.n), userId, orgId, openedAt: ctx.now }))
+        })
 }

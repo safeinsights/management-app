@@ -19,7 +19,10 @@ import { AccessDeniedAlert, AlertNotFound } from '@/components/errors'
 import { OutputsReviewPanel } from '@/components/study/outputs-review-panel'
 import { writeJobStatus } from '@/database/job-status-writer'
 import { insertTestFusionStudy, type FusionFixture } from '@/tests/fusion.helpers'
+import { Routes } from '@/lib/routes'
 import StudyReviewPage from './page'
+import StudyReviewCodePage from './code/page'
+import ReviewProposalPage from './proposal/page'
 import { ProposalReviewView } from './proposal-review-view'
 import { PostFeedbackView } from './post-feedback-view'
 import { CodeReview } from './code-review'
@@ -94,6 +97,26 @@ describe('StudyReviewPage', () => {
 
         expect(page?.type).toBe(ProposalReviewView)
         expect(mockRedirect).not.toHaveBeenCalled()
+    })
+
+    // Keeping the lab slug would clear the lab's unread dot from the Data Partner's screen (OTTER-1078).
+    it.each([
+        { name: '/review', Page: StudyReviewPage, route: Routes.studyReview },
+        { name: '/review/code', Page: StudyReviewCodePage, route: Routes.studyReviewCode },
+        { name: '/review/proposal', Page: ReviewProposalPage, route: Routes.studyReviewProposal },
+    ])("moves a dual-role user on $name from the lab's slug to the Data Partner's", async ({ Page, route }) => {
+        const { user, labOrg, enclaveOrg } = await mockDualRoleSessionWithTestData()
+        const { study } = await insertTestStudyJobData({
+            org: enclaveOrg,
+            submittedByOrg: labOrg,
+            researcherId: user.id,
+            studyStatus: 'PENDING-REVIEW',
+        })
+
+        await expect(Page({ params: Promise.resolve({ orgSlug: labOrg.slug, studyId: study.id }) })).rejects.toThrow(
+            'NEXT_REDIRECT',
+        )
+        expect(mockRedirect).toHaveBeenCalledWith(route({ orgSlug: enclaveOrg.slug, studyId: study.id }))
     })
 
     it('does not let a non-member, non-SI user reach the review flow for another org', async () => {

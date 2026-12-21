@@ -52,7 +52,7 @@ describe('resubmitProposalAction', () => {
         )
 
         expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
-        expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+        expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
     })
 
     it('transitions a CHANGE-REQUESTED study to PENDING-REVIEW and writes a RESUBMISSION-NOTE comment', async () => {
@@ -563,8 +563,10 @@ describe('saveProposalResubmissionNoteDraftAction', () => {
             .select('labEditedAt')
             .where('id', '=', study.id)
             .executeTakeFirstOrThrow()
-        expect((await studyOpenedAt(study.id, user.id))!.getTime()).toBeGreaterThanOrEqual(labEditedAt!.getTime())
-        expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+        expect((await studyOpenedAt(study.id, user.id, 'researcher'))!.getTime()).toBeGreaterThanOrEqual(
+            labEditedAt!.getTime(),
+        )
+        expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
     })
 
     it('lets a lab co-author overwrite the draft (last-write-wins)', async () => {

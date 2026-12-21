@@ -95,16 +95,12 @@ export const EditStudyCodeView: FC<EditStudyCodeViewProps> = ({
     const blockedReason = ownBlockedReason ?? sourcesBlockedReason(fusion, sourceSlugs)
     // Derived rather than snapshotted at click time, so fixing the problem clears the message.
     const submitError = submitAttempted ? blockedReason : null
-    const ownCode = includesOwnCode ? { mainFileName: ide.mainFile, fileNames: ide.files } : {}
+    const ownCode = includesOwnCode ? { mainFileName: ide.mainFile } : {}
 
     const headerAction = (
         <Group gap="md">
             <CodeSubmissionPresence provider={presence.provider} />
-            <IdeLaunchAction
-                ide={ide}
-                isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })}
-                showLockHelper={false}
-            />
+            <IdeLaunchAction ide={ide} isVisible={showsLaunchIdeControl({ ide, showLaunchIde: studyHasCodeEnv })} />
         </Group>
     )
 

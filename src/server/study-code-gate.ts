@@ -30,12 +30,10 @@ export const studyCodeStateFor = async (
     return raw ? projectStudyState(raw) : null
 }
 
-// The handler's own executor, so a performsMutations action gates on the snapshot it is
-// about to write against. The study row lock serializes co-authors for the rest of that
-// transaction: the second submit waits, then reads the state the first one committed and
-// stops here, before it touches the first one's files in S3.
-const lockStudy = (db: DBExecutor, studyId: string) =>
-    db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().execute()
+/** Held until db's transaction ends. Every writer of a study's code files takes it, the IDE sync too. */
+export const lockStudyRow = async (db: DBExecutor, studyId: string) => {
+    await db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().execute()
+}
 
 type Allows = (s: StudyState) => boolean
 type Failure = GateFailure | ((s: StudyState) => GateFailure)
@@ -51,7 +49,7 @@ const guard =
     <Ctx extends { db: DBExecutor }>(getStudyId: (ctx: Ctx) => string) =>
     async (ctx: Ctx) => {
         const studyId = getStudyId(ctx)
-        await lockStudy(ctx.db, studyId)
+        await lockStudyRow(ctx.db, studyId)
         await requireState(ctx.db, studyId, allows, failure)
         return {}
     }
@@ -62,7 +60,7 @@ const sourceGuard =
     <Ctx extends { db: DBExecutor }>(getSource: (ctx: Ctx) => { studyId: string; orgSlug: string }) =>
     async (ctx: Ctx) => {
         const { studyId, orgSlug } = getSource(ctx)
-        await lockStudy(ctx.db, studyId)
+        await lockStudyRow(ctx.db, studyId)
         const sourceOrg = await fusionSourceOrg(ctx.db, studyId, orgSlug)
         await requireState(ctx.db, studyId, allows, failure, { sourceOrgId: sourceOrg.orgId })
         return { sourceOrg }
@@ -111,19 +109,8 @@ export const requireResubmittableCode =
     <Ctx extends { db: DBExecutor }>(getStudyId: (ctx: Ctx) => string) =>
     async (ctx: Ctx) => {
         const studyId = getStudyId(ctx)
-        await lockStudy(ctx.db, studyId)
+        await lockStudyRow(ctx.db, studyId)
         const resubmittable = await resubmittableCode(ctx.db, studyId)
         if (!resubmittable.ownCode && resubmittable.sources.length === 0) throw new ActionFailure(CODE_LOCKED)
         return { resubmittable }
-    }
-
-/** Launch IDE: the workspace holds every side's files, so it opens while any of them may change. */
-export const requireLaunchableIde =
-    <Ctx extends { db: DBExecutor }>(getStudyId: (ctx: Ctx) => string) =>
-    async (ctx: Ctx) => {
-        const studyId = getStudyId(ctx)
-        await lockStudy(ctx.db, studyId)
-        if ((await resubmittableSources(ctx.db, studyId)).length > 0) return {}
-        await requireState(ctx.db, studyId, canResearcherChangeCodeFiles, CODE_LOCKED)
-        return {}
     }

@@ -165,12 +165,18 @@ async function claimRound(studyJobId: string, round: number): Promise<Date | nul
     return claimed == null ? null : startedAt
 }
 
+// Null for a job deleted (a study removed, a QA cleanup) after its review was queued.
+async function currentRound(studyJobId: string): Promise<number | null> {
+    const job = await currentDb().selectFrom('studyJob').select('round').where('id', '=', studyJobId).executeTakeFirst()
+    return job?.round ?? null
+}
+
 export async function generateAndStoreStudyReview(studyJobId: string, round: number): Promise<void> {
     logger.info(`Generating study review`, { studyJobId, round })
 
     // Generation takes minutes, so the code it was started for can already have been replaced.
     // Checked again before each write, since the resubmit can also land mid-run (OTTER-779).
-    if ((await jobRound(studyJobId, currentDb())) !== round) {
+    if ((await currentRound(studyJobId)) !== round) {
         logger.info(`Study review round is no longer current, skipping`, { studyJobId, round })
         return
     }
@@ -184,6 +190,12 @@ export async function generateAndStoreStudyReview(studyJobId: string, round: num
     try {
         await runStudyReview(studyJobId, round, claimedAt)
     } catch (error) {
+        // A job deleted mid-run took its review with it, so the failure has nothing to report or
+        // record, and its lookup used to throw "study job was not found" (MANAGEMENT-APP-1DV1).
+        if ((await currentRound(studyJobId)) === null) {
+            logger.info(`Study job was deleted during its review run, dropping the run`, { studyJobId, round })
+            return
+        }
         // Lets the reviewer-side poll tell "failed" from "still generating"; re-thrown so the
         // caller still reports it.
         await persistFailure(studyJobId, round, claimedAt)

@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import {
     actionResult,
     afterEach,
@@ -17,10 +15,12 @@ import {
     screen,
     userEvent,
     waitFor,
+    writeWorkspaceFiles,
 } from '@/tests/unit.helpers'
 import { disabledReasonOf, mainFileOf, uploadRefusalOf, useFusionSourceCode } from '@/hooks/use-fusion-source-code'
 import { onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
+import { fusionSourceFilesId } from '@/server/workspace-files'
 import { FusionSourceCodeSection } from './fusion-source-code-section'
 
 const workspaceRoots: string[] = []
@@ -55,10 +55,7 @@ const setup = async () => {
 
     const root = await createWorkspaceDir('fusion-section')
     workspaceRoots.push(root)
-    const dir = path.join(root, studyId, 'fusion', source.slug)
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(path.join(dir, 'first.R'), 'a')
-    await fs.writeFile(path.join(dir, 'second.R'), 'b')
+    await writeWorkspaceFiles(root, fusionSourceFilesId(studyId, source.slug), { 'first.R': 'a', 'second.R': 'b' })
     return { studyId, source, destination }
 }
 

@@ -4,6 +4,7 @@ import { getUsersForOrgId, hasUserViewed } from '@/server/db/queries'
 import { sessionFromClerk } from '@/server/clerk'
 import { notFound, redirect } from 'next/navigation'
 import { Routes } from '@/lib/routes'
+import { researcherPageGuard } from '../researcher-page-guard'
 import { ProposalForm } from './form'
 import { ProposalProvider } from '@/contexts/proposal'
 import { StudyPageHeader } from '@/components/study/study-page-header'
@@ -36,6 +37,9 @@ export default async function StudyProposalRoute(props: { params: Promise<{ stud
     if (result.status === 'CHANGE-REQUESTED') {
         redirect(Routes.studyEditAndResubmit({ orgSlug, studyId }))
     }
+
+    const guard = await researcherPageGuard(result, orgSlug, studyId, Routes.studyProposal)
+    if (!guard.ok) return guard.render
 
     // Step 2 has no title field, so a blank or over-cap title can only be fixed on Step 1
     // (OTTER-690, OTTER-737).

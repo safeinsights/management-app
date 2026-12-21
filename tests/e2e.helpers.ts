@@ -152,8 +152,10 @@ export const e2eSignOut = async (page: Page, { notifyClient = false } = {}) => {
 }
 
 // The fake's session is only the role cookie, so restoring it is what signing in again does.
+// The origin, not page.url(): Playwright scopes the cookie to the URL's directory, and a signed-out tab
+// may already be on /account/signin, where the cookie would never reach /dashboard.
 export const e2eRestoreSession = async (page: Page, role: TestingRole) => {
-    await page.context().addCookies([{ name: E2E_ROLE_COOKIE, value: role, url: page.url() }])
+    await page.context().addCookies([{ name: E2E_ROLE_COOKIE, value: role, url: new URL(page.url()).origin }])
 }
 
 type ClerkSignInParams = {

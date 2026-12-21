@@ -574,7 +574,7 @@ describe('Study Job Actions', () => {
             actionResult(await markOutputsDecisionViewedAction({ studyId: fixture.study.id, decrypted: true }))
 
             expect(await isUnreadOnOrgDashboard(fixture.lab.slug, fixture.study.id, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(fixture.study.id, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(fixture.study.id, coAuthor.id, 'researcher')).toEqual(earlier)
         })
 
         test('writes nothing while the reviewer has not decided', async () => {
@@ -630,7 +630,8 @@ describe('Study Job Actions', () => {
                 )
 
                 expect(await isUnreadOnOrgDashboard(enclave.slug, study.id, 'reviewer')).toBe(false)
-                expect(await studyOpenedAt(study.id, otherReviewer.id)).toEqual(earlier)
+                expect(await studyOpenedAt(study.id, otherReviewer.id, 'reviewer')).toEqual(earlier)
+                expect(await studyOpenedAt(study.id, reviewer.id, 'researcher')).toEqual(earlier)
             },
         )
 

@@ -7,8 +7,6 @@ import { BUTTON_SIZES } from '@/components/ui/theme-components'
 import type { StudyCodeIDE } from '@/hooks/use-ide-files'
 import { AlreadyHaveCodeSection } from './already-have-code-section'
 import { FileDropOverlay } from './file-drop-overlay'
-import { IdeLaunchFailedModal } from './ide-launch-failed-modal'
-import { IdeLaunchProgressModal } from './ide-launch-progress-modal'
 import { ReplaceFileModal } from './replace-file-modal'
 import { SubmitCodeError } from './submit-code-error'
 import { StudyCodeEmptyView } from './study-code-empty-view'
@@ -49,8 +47,6 @@ const FilesBody: FC<FilesBodyProps> = ({
             templateFileNames={ide.templateFileNames}
             dataPartnerName={dataPartnerName}
             isEditable={isEditable}
-            canEditInIde={ide.canEditInIde}
-            ideOwnerName={ide.ideOwnerName}
             onSelectMain={ide.setMainFile}
             onView={ide.viewFile}
             onEdit={ide.editFileInIde}
@@ -68,17 +64,10 @@ const FilesBody: FC<FilesBodyProps> = ({
             <StudyCodeEmptyView
                 isEditable={isEditable}
                 launchWorkspace={ide.launchWorkspace}
-                isLaunching={ide.isLaunching}
-                launchLastUpdatedAt={ide.launchLastUpdatedAt}
-                launchBuildLog={ide.launchBuildLog}
-                launchAgentLog={ide.launchAgentLog}
                 uploadFiles={ide.uploadFiles}
                 isUploading={ide.isUploading}
                 starterFiles={ide.starterFiles}
                 showLaunchIde={showLaunchIde}
-                isIdeClaimed={ide.isIdeClaimed}
-                canEditInIde={ide.canEditInIde}
-                ideOwnerName={ide.ideOwnerName}
             />
         )
     }
@@ -161,7 +150,6 @@ const SectionLayout: FC<SectionLayoutProps> = ({ isVisible, layout, description,
     return (
         <Paper p="xxl" data-testid="your-files-section">
             <Group justify="space-between" wrap="nowrap" align="flex-start">
-                {/* Centres the title on Launch IDE, not on the lock helper under it. */}
                 <SectionHeading description={description} fz="lg" mih={BUTTON_SIZES.md.height} />
                 {launchControl}
             </Group>
@@ -212,11 +200,7 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
     // header row and renders its own, so building one here would risk a second on screen.
     const launchControl =
         layout === 'nested' ? null : (
-            <IdeLaunchAction
-                ide={ide}
-                isVisible={showsLaunchIdeControl({ ide, isEditable, showLaunchIde, layout })}
-                helperPlacement={layout === 'explore' ? 'beside' : 'below'}
-            />
+            <IdeLaunchAction ide={ide} isVisible={showsLaunchIdeControl({ ide, isEditable, showLaunchIde, layout })} />
         )
 
     const body = (
@@ -244,24 +228,6 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
             <FileOrImagePreviewModal file={ide.viewingFile} onClose={ide.closeFileViewer} />
 
             <ReplaceFileModal file={ide.pendingDuplicate} onResolve={ide.resolveDuplicate} />
-
-            <IdeLaunchProgressModal
-                isOpen={ide.isLaunching}
-                onAbandon={ide.abandonLaunch}
-                dataPartnerName={dataPartnerName}
-                buildLog={ide.launchBuildLog}
-                agentLog={ide.launchAgentLog}
-            />
-
-            {/* Retry re-launches rather than just dismissing: clearing the error alone would leave
-                the researcher looking at an unchanged card with no sign of what to do next. */}
-            <IdeLaunchFailedModal
-                isOpen={Boolean(ide.launchError)}
-                onClose={ide.clearLaunchError}
-                onRetry={ide.launchWorkspace}
-                supportRef={ide.launchErrorEventId}
-                reason={ide.launchFailureReason}
-            />
         </>
     )
 }

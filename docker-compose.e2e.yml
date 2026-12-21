@@ -27,7 +27,6 @@ x-runner: &runner
         # Set, so a bind-mounted .env.test cannot point Playwright at an app other than this one.
         - E2E_BASE_URL=http://localhost:4100
         - ASSETS_PREFIX=/
-        - CODER_FILES=./coder-files
         - NODE_OPTIONS=--max-old-space-size=4096
         # bin/seed-environment.ts imports dotenv/config; keep it off the host .env.
         - DOTENV_CONFIG_PATH=/dev/null

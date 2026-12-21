@@ -7,6 +7,7 @@ import { ResultsReader, ResultsIntegrityError, type DecryptedEntry } from 'si-en
 import { CURRENT_CIPHER, unwrapAesKey } from 'si-encryption/job-results/crypto'
 import { fingerprintPublicKeyFromPrivateKey, pemToArrayBuffer, privateKeyFromBuffer } from 'si-encryption/util'
 import type { FileType } from '@/database/types'
+import * as Sentry from '@sentry/nextjs'
 
 // `recipientKeys` is set only for lab researchers, who are not manifest recipients, and is empty
 // for enclave reviewers, who decrypt with their own key.
@@ -22,7 +23,29 @@ class KeyParseError extends Error {}
 class DecryptionError extends Error {}
 class WrongKeyError extends Error {}
 
-export class ArchiveIntegrityError extends Error {}
+// Enough to tell a job id mismatch from a bad key wrap or a damaged body (OTTER-1185). No key material.
+// `failedEntryIndex` and `keyUnwraps` are null when the failure came before any entry was read.
+type ArchiveDiagnostics = {
+    jobId: string
+    manifestJobId: string | null
+    cipher: string | null
+    fileType: FileType
+    studyJobFileId: string
+    byteLength: number
+    manifestEntryCount: number
+    failedEntryIndex: number | null
+    keyUnwraps: boolean | null
+}
+
+export class ArchiveIntegrityError extends Error {
+    constructor(
+        message: string,
+        options?: ErrorOptions,
+        readonly diagnostics?: ArchiveDiagnostics,
+    ) {
+        super(message, options)
+    }
+}
 
 export const ARCHIVE_INTEGRITY_MESSAGE =
     'These results failed verification and may have been altered. Contact your administrator.'
@@ -42,10 +65,16 @@ async function readArchive(
         // refused outright.
         { jobId, requireAuthenticatedCipher: true },
     )
+    // Captured so approval can re-wrap each key per researcher.
+    const entries: DecryptedEntry[] = []
+    let readingEntries = false
     try {
         await proveKey(reader, privateKey, fingerprint, artifact.recipientKeys)
-        // Captured so approval can re-wrap each key per researcher.
-        return await reader.extractFilesWithKeys()
+        readingEntries = true
+        for await (const { path, contents, rawAesKey } of reader.entries()) {
+            entries.push({ path, contents, rawAesKey })
+        }
+        return entries
     } catch (err) {
         if (err instanceof WrongKeyError) throw err
 
@@ -54,9 +83,37 @@ async function readArchive(
         const authenticated = reader.manifest.cipher === CURRENT_CIPHER
 
         if (err instanceof ResultsIntegrityError || authenticated) {
-            throw new ArchiveIntegrityError(ARCHIVE_INTEGRITY_MESSAGE, { cause: err })
+            const diagnostics: ArchiveDiagnostics = {
+                jobId,
+                manifestJobId: reader.manifest.jobId ?? null,
+                cipher: reader.manifest.cipher ?? null,
+                fileType: artifact.fileType,
+                studyJobFileId: artifact.studyJobFileId,
+                byteLength: artifact.encryptedBody.byteLength,
+                manifestEntryCount: Object.keys(reader.manifest.files).length,
+                failedEntryIndex: readingEntries ? entries.length : null,
+                keyUnwraps: readingEntries ? await allWrapsUnwrap(reader, privateKey, fingerprint) : null,
+            }
+            // A breadcrumb, so it reaches whichever caller captures the error.
+            Sentry.addBreadcrumb({ category: 'results-archive', level: 'error', data: diagnostics })
+            throw new ArchiveIntegrityError(ARCHIVE_INTEGRITY_MESSAGE, { cause: err }, diagnostics)
         }
         throw err
+    }
+}
+
+// proveKey skips the unwrap for a reviewer, so a bad wrap and a damaged body fail the read with the
+// same error. Unwrapping again here tells them apart.
+async function allWrapsUnwrap(reader: ResultsReader, privateKey: ArrayBuffer, fingerprint: string) {
+    try {
+        for (const file of Object.values(reader.manifest.files)) {
+            const crypt = file.keys[fingerprint]?.crypt
+            if (!crypt) return false
+            await unwrapAesKey(crypt, privateKey, CURRENT_CIPHER)
+        }
+        return true
+    } catch {
+        return false
     }
 }
 

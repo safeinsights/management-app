@@ -3,6 +3,7 @@ import { clerkOrgSyncEnabled } from '@/server/config'
 import type { createClerkOrgSync } from '@/lib/clerk-org-sync-core'
 import { throwNotFound } from '@/lib/errors'
 import type { DB } from '@/database/types'
+import type { StudyRole } from '@/lib/study-screen/state.types'
 import { sql, type Kysely, type Updateable } from 'kysely'
 import { isRoundClosing } from '@/lib/job-status-rules'
 import { openStudyJob } from '@/database/job-status-writer'
@@ -168,18 +169,27 @@ export function nextVersionForStudyComment({ studyId, increment }: { studyId: st
     return increment ? sql<number>`${current} + 1` : current
 }
 
-// Opening a study and making any change to it count as having seen it (OTTER-838, OTTER-937). The stamp
-// never moves back, and `seenAt` covers an edit time taken from the app clock rather than the DB's.
+// Opening a study and making any change to it count as having seen it (OTTER-838, OTTER-937), on the
+// audience's side only (OTTER-1078). The stamp never moves back, and `seenAt` covers an edit time taken
+// from the app clock rather than the DB's.
 export async function markStudyOpened(
     db: Kysely<DB>,
-    { studyId, userId, seenAt }: { studyId: string; userId: string; seenAt?: Date },
+    { studyId, userId, audience, seenAt }: { studyId: string; userId: string; audience: StudyRole; seenAt?: Date },
 ) {
     const openedAt = seenAt ? sql<Date>`greatest(clock_timestamp(), ${seenAt})` : sql<Date>`clock_timestamp()`
     await db
         .insertInto('studyLastOpened')
-        .values({ studyId, userId, openedAt })
+        .values((eb) => ({
+            studyId,
+            userId,
+            orgId: eb
+                .selectFrom('study')
+                .select(audience === 'reviewer' ? 'study.orgId' : 'study.submittedByOrgId')
+                .where('study.id', '=', studyId),
+            openedAt,
+        }))
         .onConflict((oc) =>
-            oc.columns(['userId', 'studyId']).doUpdateSet((eb) => ({
+            oc.columns(['userId', 'studyId', 'orgId']).doUpdateSet((eb) => ({
                 openedAt: eb.fn('greatest', [eb.ref('studyLastOpened.openedAt'), eb.ref('excluded.openedAt')]),
             })),
         )
@@ -189,7 +199,12 @@ export async function markStudyOpened(
 // Moves Last updated and stamps the actor's visit together, so their own change never reads as unread (OTTER-937).
 export async function markStudyUpdated(
     db: Kysely<DB>,
-    { studyId, userId, set = {} }: { studyId: string; userId: string; set?: Updateable<DB['study']> },
+    {
+        studyId,
+        userId,
+        audience,
+        set = {},
+    }: { studyId: string; userId: string; audience: StudyRole; set?: Updateable<DB['study']> },
 ) {
     const updatedAt = new Date()
     await db
@@ -197,5 +212,5 @@ export async function markStudyUpdated(
         .set({ ...set, lastUpdatedAt: updatedAt })
         .where('id', '=', studyId)
         .execute()
-    await markStudyOpened(db, { studyId, userId, seenAt: updatedAt })
+    await markStudyOpened(db, { studyId, userId, audience, seenAt: updatedAt })
 }

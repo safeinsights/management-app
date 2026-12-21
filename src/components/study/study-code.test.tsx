@@ -17,7 +17,6 @@ import {
     mockSessionWithTestData,
     renderWithProviders,
     screen,
-    stubCoder,
     userEvent,
     waitFor,
     waitForPendingQueries,
@@ -33,14 +32,10 @@ import { Routes } from '@/lib/routes'
 import type { Route } from 'next'
 import { vi } from 'vitest'
 import { signedUrlForFile, storeS3File } from '@/server/aws'
-import { createUserAndWorkspace, getCoderWorkspaceLaunchStatus } from '@/server/coder'
-import { describeLaunchFailure } from '@/server/coder/launch-failure'
-import { ActionFailure } from '@/lib/errors'
 import { s3Available } from '@/tests/s3.helpers'
 import { MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
 import { listWorkspaceFilesAction } from '@/server/actions/workspaces.actions'
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
+import { uploadWorkspaceFileAction } from '@/server/actions/workspace-files.actions'
 
 vi.mock('@/server/aws', async () => {
     const actual = await vi.importActual('@/server/aws')
@@ -53,18 +48,10 @@ vi.mock('@/server/aws', async () => {
     }
 })
 
-const launchStatus = (overrides: Record<string, unknown> = {}) => ({
-    buildStatus: 'running',
-    buildLogLines: [],
-    agentStatus: null,
-    agentLogLines: [],
-    ready: true,
-    failed: false,
-    reason: 'test workspace ready',
-    failureMessage: null,
-    cursors: { build: null, agent: null },
-    url: 'https://coder.test.example/workspace',
-    ...overrides,
+// A spy over the real action, so a test can make one named upload fail and let the rest through.
+vi.mock(import('@/server/actions/workspace-files.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
+    return { ...actual, uploadWorkspaceFileAction: vi.fn(actual.uploadWorkspaceFileAction) }
 })
 
 const workspaceRoots: string[] = []
@@ -179,9 +166,7 @@ const openSubmitConfirmation = async (user: ReturnType<typeof userEvent.setup>) 
 
 describe('StudyCode component', () => {
     beforeEach(() => {
-        delete process.env.CODER_FILES
         vi.mocked(signedUrlForFile).mockResolvedValue('https://mock-s3-url.example.com/starter.R')
-        stubCoder(launchStatus() as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>)
     })
 
     afterEach(async () => {
@@ -450,8 +435,8 @@ describe('StudyCode component', () => {
         it('renders the copy exactly', async () => {
             await renderIDE()
 
-            // toHaveTextContent normalises whitespace, which is what lets this assert the copy as
-            // one sentence run across the emphasised span the design calls for.
+            // toHaveTextContent normalizes whitespace, which is what lets this assert the copy as
+            // one sentence run across the emphasized span the design calls for.
             expect(await screen.findByTestId('submit-code-intro')).toHaveTextContent(
                 'Develop and test code in the SafeInsights IDE (Integrated Development Environment) with ' +
                     `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and newly created ` +
@@ -766,167 +751,17 @@ describe('StudyCode component', () => {
         })
     })
 
-    describe('IDE ownership (OTTER-693)', () => {
-        const FILES = { 'main.R': 'print("main")', 'spare.R': 'print("spare")' }
-
-        const claimIdeFor = async (studyId: string, userId: string) =>
-            db.updateTable('study').set({ ideOwnerId: userId }).where('id', '=', studyId).execute()
-
-        it('leaves the pencil enabled while nobody has claimed the IDE', async () => {
-            await renderIDE('openstax-lab', FILES)
-
-            await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Edit main.R in IDE' })).toBeEnabled()
-            })
-        })
-
-        const ideOwnerId = async (studyId: string) => {
-            const row = await db
-                .selectFrom('study')
-                .select('ideOwnerId')
-                .where('id', '=', studyId)
-                .executeTakeFirstOrThrow()
-            return row.ideOwnerId
-        }
-
-        it('claims the IDE for whoever launches it first', async () => {
-            const { study } = await renderIDE('openstax-lab', FILES)
-
-            await waitFor(() => expect(screen.getByText('spare.R')).toBeInTheDocument())
-            await userEvent.setup().click(screen.getByRole('button', { name: 'Edit main.R in IDE' }))
-
-            // The pencil launches the workspace, which is what takes ownership.
-            await waitFor(async () => {
-                expect(await ideOwnerId(study.id)).not.toBeNull()
-            })
-            // The launch only enters flight once the claim lands, so settle after asserting it.
-            await waitForPendingMutations()
-        })
-
-        it('does not claim the IDE when the launch fails', async () => {
-            vi.mocked(createUserAndWorkspace).mockRejectedValueOnce(new Error('coder unreachable'))
-            const { study } = await renderIDE('openstax-lab', FILES)
-
-            await waitFor(() => expect(screen.getByText('spare.R')).toBeInTheDocument())
-            await userEvent.setup().click(screen.getByRole('button', { name: 'Edit main.R in IDE' }))
-
-            // The claim shares the launch action's transaction on purpose: a study that locked
-            // itself to a failed launch could only be freed by support.
-            // Wait on the failure surfacing, not on the button re-enabling: the pencil is briefly
-            // enabled again before the launch mutation even starts, so the claim would be read
-            // before the rollback it is meant to prove.
-            await screen.findByText('IDE failed to launch')
-            await waitForPendingMutations()
-            expect(await ideOwnerId(study.id)).toBeNull()
-        })
-
-        it('keeps the pencil enabled for the researcher who owns it', async () => {
-            const { org, user } = await mockSessionWithTestData({ orgSlug: 'openstax-lab', orgType: 'lab' })
-            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
-            await claimIdeFor(study.id, user.id)
-            await insertTestBaselineJob(study.id, { createdAt: new Date(Date.now() - 1000) })
-            const root = await createWorkspaceDir('study-code')
-            workspaceRoots.push(root)
-            await writeWorkspaceFiles(root, study.id, FILES)
-
-            renderWithProviders(
-                <StudyCode
-                    studyId={study.id}
-                    dataPartnerName={DATA_PARTNER}
-                    isFirstVisit={false}
-                    videoDurationMinutes={null}
-                    isEditable
-                    nav={backNav('/test')}
-                />,
-            )
-
-            await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Edit main.R in IDE' })).toBeEnabled()
-            })
-        })
-
-        it('disables the pencil and names the owner once someone else holds the IDE', async () => {
-            const { org, user } = await mockSessionWithTestData({ orgSlug: 'openstax-lab', orgType: 'lab' })
-            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
-
-            const owner = await db
-                .insertInto('user')
-                .values({ clerkId: 'clerk-ide-owner', firstName: 'Ada', lastName: 'Lovelace' })
-                .returning(['id', 'fullName'])
-                .executeTakeFirstOrThrow()
-            await claimIdeFor(study.id, owner.id)
-
-            await insertTestBaselineJob(study.id, { createdAt: new Date(Date.now() - 1000) })
-            const root = await createWorkspaceDir('study-code')
-            workspaceRoots.push(root)
-            await writeWorkspaceFiles(root, study.id, FILES)
-
-            renderWithProviders(
-                <StudyCode
-                    studyId={study.id}
-                    dataPartnerName={DATA_PARTNER}
-                    isFirstVisit={false}
-                    videoDurationMinutes={null}
-                    isEditable
-                    nav={backNav('/test')}
-                />,
-            )
-
-            await waitFor(() => {
-                expect(screen.getByRole('button', { name: 'Edit main.R in IDE' })).toBeDisabled()
-            })
-            expect(screen.getByRole('button', { name: 'Edit spare.R in IDE' })).toBeDisabled()
-            // Download and delete are unaffected: the lock is on IDE editing, not the whole row.
-            expect(screen.getByRole('button', { name: 'Download main.R' })).toBeEnabled()
-        })
-    })
-
     describe('Launch IDE button (OTTER-693)', () => {
-        const FILES = { 'main.R': 'print(1)' }
         const launchButton = () => screen.getByRole('button', { name: /launch ide/i })
 
-        /**
-         * `owner` resolves after the session exists, so 'viewer' genuinely means the signed-in
-         * researcher holds the IDE rather than a second user who merely looks like them.
-         */
-        const renderWithOwner = async (owner: 'none' | 'viewer' | 'other') => {
-            const { org, user } = await mockSessionWithTestData({ orgSlug: 'openstax-lab', orgType: 'lab' })
-            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
-
-            let ownerName: string | null = null
-            if (owner !== 'none') {
-                const ideOwner =
-                    owner === 'viewer'
-                        ? { id: user.id, fullName: user.fullName }
-                        : await db
-                              .insertInto('user')
-                              .values({ clerkId: `clerk-ide-${study.id}`, firstName: 'Ada', lastName: 'Lovelace' })
-                              .returning(['id', 'fullName'])
-                              .executeTakeFirstOrThrow()
-                ownerName = ideOwner.fullName
-                await db.updateTable('study').set({ ideOwnerId: ideOwner.id }).where('id', '=', study.id).execute()
-            }
-            await insertTestBaselineJob(study.id, { createdAt: new Date(Date.now() - 1000) })
-            const root = await createWorkspaceDir('study-code')
-            workspaceRoots.push(root)
-            await writeWorkspaceFiles(root, study.id, FILES)
-
-            renderWithProviders(
-                <StudyCode
-                    studyId={study.id}
-                    dataPartnerName={DATA_PARTNER}
-                    isFirstVisit={false}
-                    videoDurationMinutes={null}
-                    isEditable
-                    nav={backNav('/test')}
-                />,
-            )
+        const renderWithFiles = async () => {
+            const rendered = await renderIDE('openstax-lab', { 'main.R': 'print(1)' })
             await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-            return { study, user, ownerName }
+            return rendered
         }
 
         it('sits in the card header, once, alongside the section title', async () => {
-            await renderWithOwner('none')
+            await renderWithFiles()
 
             const card = screen.getByTestId('your-files-section')
             expect(within(card).getAllByRole('button', { name: /launch ide/i })).toHaveLength(1)
@@ -935,50 +770,31 @@ describe('StudyCode component', () => {
         // The design gives the header Launch IDE and nothing else once files exist; uploading is
         // reached through "Already have code?" or a drop onto the table.
         it("is the header's only control, with no Upload files button beside it", async () => {
-            await renderWithOwner('none')
+            await renderWithFiles()
 
             const card = screen.getByTestId('your-files-section')
             expect(within(card).queryByRole('button', { name: /^upload files$/i })).not.toBeInTheDocument()
             expect(within(card).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
 
-        it('is enabled with the locking warning while nobody has claimed it', async () => {
-            await renderWithOwner('none')
+        // The IDE route does the launch, so the page only has to open it.
+        it.each([
+            ['the Launch IDE button', () => launchButton()],
+            ['a file pencil', () => screen.getByRole('button', { name: 'Edit main.R in IDE' })],
+        ])('opens the study IDE route from %s', async (_label, control) => {
+            const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+            const { study } = await renderWithFiles()
 
-            expect(launchButton()).toBeEnabled()
-            expect(screen.getByText('Launching locks the IDE to you for this study.')).toBeInTheDocument()
+            await userEvent.setup().click(control())
+
+            expect(open).toHaveBeenCalledWith(`/ide/${study.id}`, `ide-for-study-${study.id}`)
+            // The pencil also records the edit, which has to land before teardown.
+            await waitForPendingMutations()
+            open.mockRestore()
         })
 
-        it('drops the locking warning once the viewer has claimed it', async () => {
-            await renderWithOwner('viewer')
-
-            await waitFor(() => {
-                expect(screen.queryByText('Launching locks the IDE to you for this study.')).not.toBeInTheDocument()
-            })
-            expect(launchButton()).toBeEnabled()
-        })
-
-        it('disables the button when another researcher holds the IDE', async () => {
-            await renderWithOwner('other')
-
-            await waitFor(() => expect(launchButton()).toBeDisabled())
-            expect(screen.queryByText('Launching locks the IDE to you for this study.')).not.toBeInTheDocument()
-        })
-
-        it('explains on hover why the IDE is unavailable, naming the owner', async () => {
-            const { ownerName } = await renderWithOwner('other')
-            await waitFor(() => expect(launchButton()).toBeDisabled())
-
-            await userEvent.setup().hover(launchButton())
-
-            await waitFor(() => {
-                expect(screen.getByText('IDE unavailable')).toBeInTheDocument()
-            })
-            expect(screen.getByText(new RegExp(`${ownerName} is using the IDE for this study\\.`))).toBeInTheDocument()
-        })
-
-        it('explains on hover what launching does when it is available', async () => {
-            await renderWithOwner('none')
+        it('explains on hover what launching does', async () => {
+            await renderWithFiles()
 
             await userEvent.setup().hover(launchButton())
 
@@ -1258,14 +1074,13 @@ describe('StudyCode component', () => {
             return result.files.map((f) => f.name).sort()
         }
 
-        /**
-         * Makes an upload of `fileName` fail for real rather than by mocking: writing over a
-         * directory throws EISDIR, and the listing skips directories so the name does not read as a
-         * duplicate either.
-         */
-        const blockUploadOf = async (studyId: string, fileName: string) => {
-            const dir = path.join(process.env.CODER_FILES as string, studyId)
-            await fs.mkdir(path.join(dir, fileName), { recursive: true })
+        // S3 takes any key, so a failing write has to be arranged at the action.
+        const blockUploadOf = (fileName: string) => {
+            const upload = vi.mocked(uploadWorkspaceFileAction)
+            const real = upload.getMockImplementation()!
+            upload.mockImplementation(async (args) =>
+                args.file.name === fileName ? { error: 'Upload refused for the test' } : real(args),
+            )
         }
 
         it('renders the section with its copy and the upload link', async () => {
@@ -1277,7 +1092,7 @@ describe('StudyCode component', () => {
                 /Download the template file from the table above\. Add code, then edit and test it in the SafeInsights IDE against example data\./,
             )
             expect(section).toHaveTextContent(
-                'Upload existing files when ready. (Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max.)',
+                'Upload existing files when ready. (Accepted formats: .r, .rmd, .json, .csv, .txt, .py, .ipynb. File size: 3 MB max, 10 MB total, 10 files.)',
             )
             expect(within(section).getByRole('button', { name: 'Upload existing files' })).toBeInTheDocument()
         })
@@ -1315,9 +1130,9 @@ describe('StudyCode component', () => {
         })
 
         it('leaves the save indicator idle when every upload fails', async () => {
-            const { study } = await renderWithFiles()
+            await renderWithFiles()
 
-            await blockUploadOf(study.id, 'extra.R')
+            blockUploadOf('extra.R')
 
             await userEvent.setup().upload(fileInput(), codeFile('extra.R'))
 
@@ -1335,7 +1150,7 @@ describe('StudyCode component', () => {
         // uploads a single file, so reverting the loop's `continue` to a `throw` would not be caught.
         it('uploads the rest of the batch when an earlier file fails', async () => {
             const { study } = await renderWithFiles()
-            await blockUploadOf(study.id, 'bad.R')
+            blockUploadOf('bad.R')
 
             await userEvent.setup().upload(fileInput(), [codeFile('bad.R'), codeFile('good.R')])
 
@@ -1352,7 +1167,7 @@ describe('StudyCode component', () => {
             )
         })
 
-        it('categorises its toasts so later logic can key on the kind, not the colour', async () => {
+        it('categorizes its toasts so later logic can key on the kind, not the color', async () => {
             await renderWithFiles()
 
             await userEvent.setup().upload(fileInput(), codeFile('extra.R'))
@@ -1503,227 +1318,6 @@ describe('StudyCode component', () => {
         })
     })
 
-    describe('IDE launch progress modal (OTTER-693)', () => {
-        const FILES = { 'main.R': 'print(1)' }
-
-        // The workspace provisions but is not ready, so no url arrives and the modal stays up. Every
-        // promise must still settle: a never-resolving one hangs every test that runs after these.
-        const stillProvisioning = () =>
-            vi
-                .mocked(getCoderWorkspaceLaunchStatus)
-                .mockResolvedValue(
-                    launchStatus({ ready: false, url: undefined, reason: 'provisioning' }) as Awaited<
-                        ReturnType<typeof getCoderWorkspaceLaunchStatus>
-                    >,
-                )
-
-        const startLaunch = async () => {
-            const rendered = await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-            await userEvent.setup().click(screen.getByRole('button', { name: /launch ide/i }))
-            // The launch mutation is in flight by the time the click resolves, and the modal stays
-            // up while the workspace provisions — so waiting here settles it without ending the
-            // state under test.
-            await waitForPendingMutations()
-            return rendered
-        }
-
-        // By name: the click hovers Launch IDE, whose hover card is a dialog too.
-        const findLaunchModal = () => screen.findByRole('dialog', { name: 'Setting up the SafeInsights IDE' })
-
-        it('opens on launch with the countdown, the bar and the sync copy', async () => {
-            stillProvisioning()
-            await startLaunch()
-
-            const dialog = await findLaunchModal()
-            expect(dialog).toHaveTextContent('Setting up the SafeInsights IDE')
-            expect(dialog).toHaveTextContent('Launching the IDE in a new tab')
-            expect(dialog).toHaveTextContent(/Ready in \d+ minutes/)
-            expect(within(dialog).getByRole('progressbar', { name: 'Launch progress' })).toBeInTheDocument()
-            expect(dialog).toHaveTextContent(/The IDE opens in a new tab\./)
-            expect(dialog).toHaveTextContent(`to ${DATA_PARTNER} for review.`)
-        })
-
-        it('abandons the launch when dismissed, so no IDE tab opens', async () => {
-            stillProvisioning()
-            const openSpy = vi.spyOn(window, 'open')
-            await startLaunch()
-
-            const dialog = await findLaunchModal()
-            await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }))
-
-            await waitFor(() =>
-                expect(
-                    screen.queryByRole('dialog', { name: 'Setting up the SafeInsights IDE' }),
-                ).not.toBeInTheDocument(),
-            )
-            // The card's rule: a launch the researcher walked away from must not steal a tab.
-            expect(openSpy).not.toHaveBeenCalled()
-            openSpy.mockRestore()
-        })
-    })
-
-    describe('IDE launch failure modal (OTTER-693)', () => {
-        const FILES = { 'main.R': 'print(1)' }
-        const expectNoErrorToast = () =>
-            expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ 'data-toast-kind': 'error' }))
-
-        it('replaces the launch with a failure modal, and retries on Try again', async () => {
-            vi.mocked(createUserAndWorkspace).mockRejectedValue(new Error('coder unreachable'))
-            await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-
-            const user = userEvent.setup()
-            await user.click(screen.getByRole('button', { name: /launch ide/i }))
-
-            // The progress modal gives way to this one, and Mantine keeps it mounted through its
-            // exit transition, so both dialogs exist for a moment. Reaching up from the failure
-            // heading picks the right one regardless of timing.
-            const heading = await screen.findByText('IDE failed to launch')
-            const dialog = heading.closest('[role="dialog"]') as HTMLElement
-            expect(dialog).toHaveTextContent('Setting up the SafeInsights IDE')
-            // The real Sentry event id, not the design's placeholder: captureError mints one for
-            // this same failure and the researcher quotes it to support.
-            expect(dialog).toHaveTextContent(
-                /If the issue persists, contact SafeInsights support with Ref: [a-f0-9]{32}\./,
-            )
-            const firstRef = dialog.textContent?.match(/Ref: ([a-f0-9]{32})/)?.[1] ?? ''
-            // OTTER-832: the modal is the only surface, so no toast repeats it.
-            expectNoErrorToast()
-
-            // Try again re-attempts rather than only dismissing. Awaited because the retry goes
-            // through the launch mutation rather than firing on the click itself.
-            vi.mocked(createUserAndWorkspace).mockClear()
-            await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
-            await waitFor(() => expect(vi.mocked(createUserAndWorkspace)).toHaveBeenCalled())
-
-            // The retry fails the same way, and still only the modal reports it. Waiting on a fresh
-            // Ref proves the second failure was captured, not that the first modal is still fading.
-            await screen.findByText((text) => /Ref: [a-f0-9]{32}\./.test(text) && !text.includes(firstRef))
-            expectNoErrorToast()
-        })
-
-        // The mutation path above lands the id in the same React batch. A failed build or a failed
-        // poll reaches captureError from an effect instead, so the modal paints once without a ref,
-        // and that frame must read as a whole sentence rather than a blank or a placeholder.
-        it.each([
-            [
-                'a failed build',
-                () =>
-                    vi.mocked(getCoderWorkspaceLaunchStatus).mockResolvedValue(
-                        launchStatus({
-                            ready: false,
-                            failed: true,
-                            url: undefined,
-                            reason: 'build failed',
-                        }) as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>,
-                    ),
-            ],
-            [
-                'a status polling error',
-                () => vi.mocked(getCoderWorkspaceLaunchStatus).mockRejectedValue(new Error('workspace not found')),
-            ],
-        ])('fills the Ref once %s is polled', async (_label, arrange) => {
-            arrange()
-            await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-
-            await userEvent.setup().click(screen.getByRole('button', { name: /launch ide/i }))
-
-            const heading = await screen.findByText('IDE failed to launch')
-            const dialog = heading.closest('[role="dialog"]') as HTMLElement
-            await waitFor(() =>
-                expect(dialog).toHaveTextContent(
-                    /If the issue persists, contact SafeInsights support with Ref: [a-f0-9]{32}\./,
-                ),
-            )
-            expectNoErrorToast()
-        })
-
-        // SHRMP-431: the reason Coder reported is named on screen rather than only sent to Sentry.
-        it.each([
-            [
-                'a refused image pull',
-                /image could not be downloaded/,
-                () =>
-                    vi.mocked(getCoderWorkspaceLaunchStatus).mockResolvedValue(
-                        launchStatus({
-                            ready: false,
-                            failed: true,
-                            url: undefined,
-                            reason: 'CannotPullContainerError: pull access denied',
-                            failureMessage: describeLaunchFailure('CannotPullContainerError: pull access denied'),
-                        }) as Awaited<ReturnType<typeof getCoderWorkspaceLaunchStatus>>,
-                    ),
-            ],
-            [
-                'the template refusing the image reference',
-                /image reference is invalid/,
-                () =>
-                    vi.mocked(createUserAndWorkspace).mockRejectedValue(
-                        new ActionFailure(
-                            describeLaunchFailure(
-                                JSON.stringify({
-                                    message: 'Unable to validate parameters',
-                                    validations: [
-                                        {
-                                            field: 'container_image',
-                                            detail: 'Container image must be a plain image reference with no URL scheme (http:// or https://) or spaces',
-                                        },
-                                    ],
-                                }),
-                            ) ?? '',
-                        ),
-                    ),
-            ],
-        ])('names %s in the failed modal and still retries', async (_label, reasonText, arrange) => {
-            arrange()
-            await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-
-            const user = userEvent.setup()
-            await user.click(screen.getByRole('button', { name: /launch ide/i }))
-
-            const heading = await screen.findByText('IDE failed to launch')
-            const dialog = heading.closest('[role="dialog"]') as HTMLElement
-            await waitFor(() => expect(dialog).toHaveTextContent(reasonText))
-            expect(dialog).toHaveTextContent(/contact SafeInsights support/)
-
-            vi.mocked(createUserAndWorkspace).mockClear()
-            await user.click(within(dialog).getByRole('button', { name: 'Try again' }))
-            await waitFor(() => expect(vi.mocked(createUserAndWorkspace)).toHaveBeenCalled())
-            // The retried launch fails the same way; it has to settle before the test ends.
-            await waitForPendingMutations()
-        })
-
-        it('keeps the generic text when no reason is available', async () => {
-            vi.mocked(createUserAndWorkspace).mockRejectedValue(new Error('coder unreachable'))
-            await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-
-            await userEvent.setup().click(screen.getByRole('button', { name: /launch ide/i }))
-
-            const heading = await screen.findByText('IDE failed to launch')
-            const dialog = heading.closest('[role="dialog"]') as HTMLElement
-            expect(within(dialog).queryByTestId('ide-launch-failure-reason')).not.toBeInTheDocument()
-        })
-
-        it('closes without retrying when dismissed', async () => {
-            vi.mocked(createUserAndWorkspace).mockRejectedValue(new Error('coder unreachable'))
-            await renderIDE('openstax-lab', FILES)
-            await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
-
-            const user = userEvent.setup()
-            await user.click(screen.getByRole('button', { name: /launch ide/i }))
-
-            const heading = await screen.findByText('IDE failed to launch')
-            const dialog = heading.closest('[role="dialog"]') as HTMLElement
-            await user.click(within(dialog).getByRole('button', { name: 'Close' }))
-
-            await waitFor(() => expect(screen.queryByText('IDE failed to launch')).not.toBeInTheDocument())
-        })
-    })
-
     describe('Last activity (OTTER-693)', () => {
         const recordActivity = async (
             studyId: string,
@@ -1790,8 +1384,7 @@ describe('StudyCode component', () => {
         })
 
         it('records an upload against the researcher who uploaded it', async () => {
-            // Seeded with a file so the workspace directory exists: renderIDE only creates it when
-            // given files, and without it CODER_FILES is unset and the upload has nowhere to land.
+            // Seeded with a file so the page renders the files table, whose input takes the upload.
             const { study } = await renderIDE('openstax-lab', { 'main.R': 'print(1)' })
             await waitFor(() => expect(screen.getByText('main.R')).toBeInTheDocument())
 
@@ -2175,7 +1768,6 @@ describe('StudyCode component', () => {
             await mount()
             await waitForPendingQueries()
             expect(openSpy).toHaveBeenCalledTimes(1)
-            expect(vi.mocked(createUserAndWorkspace)).toHaveBeenCalledTimes(1)
             openSpy.mockRestore()
         })
 
@@ -2195,26 +1787,6 @@ describe('StudyCode component', () => {
             await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(2))
             await waitForPendingMutations()
             openSpy.mockRestore()
-        })
-
-        // Only the polled build status is cached; a rejected launch lives in per-mount mutation state.
-        it('does not show an earlier launch failure when the researcher comes back', async () => {
-            vi.mocked(getCoderWorkspaceLaunchStatus).mockResolvedValue(
-                launchStatus({ ready: false, failed: true, url: undefined, reason: 'build failed' }) as Awaited<
-                    ReturnType<typeof getCoderWorkspaceLaunchStatus>
-                >,
-            )
-            const { mount } = await setupReturnVisits()
-
-            const firstVisit = await mount()
-            await userEvent.setup().click(launchButton())
-            await screen.findByText('IDE failed to launch')
-            await waitForPendingMutations()
-            firstVisit.unmount()
-
-            await mount()
-            await waitForPendingQueries()
-            expect(screen.queryByText('IDE failed to launch')).not.toBeInTheDocument()
         })
     })
 })

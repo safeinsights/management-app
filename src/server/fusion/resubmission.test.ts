@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/database'
 import { writeJobStatus } from '@/database/job-status-writer'
@@ -15,6 +13,7 @@ import { fetchStudiesForOrgAction } from '@/server/actions/study-dashboard.actio
 import { uploadWorkspaceFileAction } from '@/server/actions/workspace-files.actions'
 import { researcherFacingSource } from '@/server/fusion/code'
 import { formFusionRuns } from '@/server/fusion/runs'
+import { fusionSourceFilesId } from '@/server/workspace-files'
 import { insertTestFusionStudy, type FusionFixture, type FusionSide } from '@/tests/fusion.helpers'
 import {
     actionResult,
@@ -78,18 +77,17 @@ const reviewedStudy = async (decisions: { source: StudyJobStatus; destination: S
     const root = await createWorkspaceDir('fusion-resubmit')
     workspaceRoots.push(root)
     await writeWorkspaceFiles(root, fusion.studyId, { 'main.R': 'destination' })
-    const dir = path.join(root, fusion.studyId, 'fusion', fusion.source.org.slug)
-    await fs.mkdir(dir, { recursive: true })
-    await fs.writeFile(path.join(dir, 'source.R'), 'source')
+    await writeWorkspaceFiles(root, fusionSourceFilesId(fusion.studyId, fusion.source.org.slug), {
+        'source.R': 'source',
+    })
     return { ...fusion, labSlug: slug }
 }
 
 const sourceCode = (side: FusionSide) => ({
     orgSlug: side.org.slug,
     mainFileName: 'source.R',
-    fileNames: ['source.R'],
 })
-const ownCode = { mainFileName: 'main.R', fileNames: ['main.R'] }
+const ownCode = { mainFileName: 'main.R' }
 
 const resubmitSource = ({ studyId, source }: FusionFixture) =>
     resubmitStudyCodeAction({ studyId, fusionSources: [sourceCode(source)], resubmissionNote: NOTE })

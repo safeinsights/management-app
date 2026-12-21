@@ -136,11 +136,17 @@ export function hasAcceptedExtension(fileName: string) {
     return ACCEPTED_EXTENSIONS.has(ext)
 }
 
-/** Per file, not per upload: OTTER-693 sets no cap on how many files a researcher may add. */
+/** Per file, not per upload. */
 const MAX_UPLOAD_FILE_MB = 3
 export const MAX_UPLOAD_FILE_BYTES = MAX_UPLOAD_FILE_MB * 1024 * 1024
 export const MAX_UPLOAD_FILE_TEXT = `Maximum file size is ${MAX_UPLOAD_FILE_MB} MB.`
-export const MAX_UPLOAD_FILE_HINT = `File size: ${MAX_UPLOAD_FILE_MB} MB max.`
+// Every IDE launch downloads all of the study's files, and every file list reads each file's metadata.
+const MAX_STUDY_FILES_MB = 10
+export const MAX_STUDY_FILES_BYTES = MAX_STUDY_FILES_MB * 1024 * 1024
+export const MAX_STUDY_FILES_TEXT = `All study files together can be at most ${MAX_STUDY_FILES_MB} MB.`
+export const MAX_STUDY_FILE_COUNT = 10
+export const MAX_STUDY_FILE_COUNT_TEXT = `A study can have at most ${MAX_STUDY_FILE_COUNT} files.`
+export const MAX_UPLOAD_FILE_HINT = `File size: ${MAX_UPLOAD_FILE_MB} MB max, ${MAX_STUDY_FILES_MB} MB total, ${MAX_STUDY_FILE_COUNT} files.`
 
 export const minimalOrgInfoSchema = z.object({
     orgSlug: z.string(),

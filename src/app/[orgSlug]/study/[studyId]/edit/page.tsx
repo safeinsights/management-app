@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Routes } from '@/lib/routes'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { StudyProposal } from '../../request/proposal'
 import { researcherPageGuard } from '../researcher-page-guard'
@@ -6,11 +7,11 @@ import { researcherPageGuard } from '../researcher-page-guard'
 export const metadata: Metadata = { title: 'Set up study' }
 
 export default async function StudyEditPage(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
-    const { studyId } = await props.params
+    const { studyId, orgSlug } = await props.params
 
     // getStudyAction rather than a query of our own: it carries the `view Study` ability check and
     // filters soft-deleted rows.
-    const guard = await researcherPageGuard(await getStudyAction({ studyId }), studyId)
+    const guard = await researcherPageGuard(await getStudyAction({ studyId }), orgSlug, studyId, Routes.studyEdit)
     if (!guard.ok) return guard.render
     const { study } = guard
 

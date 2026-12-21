@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/database'
 import logger from '@/lib/logger'
@@ -17,6 +15,7 @@ import { ensureRoundJobForLaunch } from '@/server/db/mutations'
 import { getInfoForStudyJobId, getOrgIdForJobId, latestJobForStudy } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { ensureFusionRoundJobs } from '@/server/fusion/code'
+import { fusionSourceFilesId } from '@/server/workspace-files'
 import {
     actionResult,
     cleanupWorkspaceDirs,
@@ -81,16 +80,10 @@ const approvedFusionStudy = async () => {
 }
 
 const writeSourceFiles = async (root: string, studyId: string, orgSlug: string, files: Record<string, string>) => {
-    const dir = path.join(root, studyId, 'fusion', orgSlug)
-    await fs.mkdir(dir, { recursive: true })
-    for (const [name, contents] of Object.entries(files)) await fs.writeFile(path.join(dir, name), contents)
+    await writeWorkspaceFiles(root, fusionSourceFilesId(studyId, orgSlug), files)
 }
 
-const sourceCode = (org: { slug: string }, mainFileName = 'source.R', fileNames = [mainFileName]) => ({
-    orgSlug: org.slug,
-    mainFileName,
-    fileNames,
-})
+const sourceCode = (org: { slug: string }, mainFileName = 'source.R') => ({ orgSlug: org.slug, mainFileName })
 
 const jobsOf = (studyId: string) =>
     db
@@ -111,8 +104,7 @@ describe('submitting the code of a fusion study', () => {
             await submitStudyCodeAction({
                 studyId,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
-                fusionSources: [sourceCode(sourceA, 'source.R', ['source.R', 'helper.R']), sourceCode(sourceB)],
+                fusionSources: [sourceCode(sourceA), sourceCode(sourceB)],
             }),
         )
 
@@ -152,7 +144,6 @@ describe('submitting the code of a fusion study', () => {
             await submitStudyCodeAction({
                 studyId,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 fusionSources: [sourceCode(sourceA), sourceCode(sourceB)],
             }),
         )
@@ -191,7 +182,6 @@ describe('submitting the code of a fusion study', () => {
         const result = await submitStudyCodeAction({
             studyId,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             fusionSources: [sourceCode(sourceA)],
         })
 
@@ -206,7 +196,6 @@ describe('submitting the code of a fusion study', () => {
         const result = await submitStudyCodeAction({
             studyId,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             fusionSources: [sourceCode(sourceA), sourceCode(sourceB), sourceCode(destination)],
         })
 
@@ -225,7 +214,6 @@ describe('submitting the code of a fusion study', () => {
         const result = await submitStudyCodeAction({
             studyId: study.id,
             mainFileName: 'main.R',
-            fileNames: ['main.R'],
             fusionSources: [sourceCode({ slug: 'anything' })],
         })
 
@@ -285,7 +273,6 @@ describe('the files of a source organization', () => {
             await submitStudyCodeAction({
                 studyId,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 fusionSources: [sourceCode(sourceA), sourceCode(sourceB, 'other.R')],
             }),
         )

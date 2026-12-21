@@ -1,10 +1,8 @@
 'use server'
 
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { getFusionSourceFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
+import { fusionSourceFilesId, isStudyCodeFileName, listStudyFiles, studyFileStore } from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { isCodeFileType } from '@/lib/file-type-helpers'
 import { latestJobQuery } from '@/server/db/latest-job'
@@ -17,28 +15,15 @@ import {
     MAX_UPLOAD_FILE_TEXT,
 } from '@/lib/types'
 
-const isMissing = (e: unknown) => e instanceof Error && 'code' in e && e.code === 'ENOENT'
-
 // The same rule as the study's own file list: plain, non-empty files only.
-async function listSourceFiles(dir: string) {
-    let entries: string[]
-    try {
-        entries = await fs.readdir(dir)
-    } catch (e) {
-        if (isMissing(e)) return []
-        throw e
-    }
-    const files: Array<{ name: string; size: number; mtime: string }> = []
-    for (const entry of entries.filter(isStudyCodeFileName).sort()) {
-        const stats = await fs.lstat(path.join(dir, entry)).catch(() => null)
-        if (!stats || stats.isSymbolicLink() || !stats.isFile() || stats.size === 0) continue
-        files.push({ name: entry, size: stats.size, mtime: stats.mtime.toISOString() })
-    }
+async function listSourceFiles(studyId: string, orgSlug: string) {
+    const files = await listStudyFiles(fusionSourceFilesId(studyId, orgSlug))
     return files
+        .map(({ name, size, mtime }) => ({ name, size, mtime: mtime.toISOString() }))
+        .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-// What each source organization of a fusion study will run: the files in its folder of the workspace
-// now, and what was last submitted for it. Empty for an ordinary study.
+// What each source organization of a fusion study will run: the files kept for it now, and what was last submitted for it. Empty for an ordinary study.
 export const listFusionSourceFilesAction = new Action('listFusionSourceFilesAction', {})
     .params(z.object({ studyId: z.string() }))
     .middleware(withStudySubject)
@@ -61,7 +46,7 @@ export const listFusionSourceFilesAction = new Action('listFusionSourceFilesActi
             sources.push({
                 slug: org.slug,
                 name: org.name,
-                files: await listSourceFiles(await getFusionSourceFilesPath(studyId, org.slug)),
+                files: await listSourceFiles(studyId, org.slug),
                 submittedMainFileName: codeFiles.find((file) => file.fileType === 'MAIN-CODE')?.name ?? null,
                 submittedFileNames: codeFiles.map((file) => file.name),
             })
@@ -87,9 +72,8 @@ export const uploadFusionSourceFileAction = new Action('uploadFusionSourceFileAc
         const fileName = sanitizeFileName(file.name)
         if (!isStudyCodeFileName(fileName)) throw new ActionFailure(`${fileName} is not a study code file`)
 
-        const dir = await getFusionSourceFilesPath(studyId, sourceOrg.slug)
-        await fs.mkdir(dir, { recursive: true })
-        await fs.writeFile(path.join(dir, fileName), Buffer.from(await file.arrayBuffer()))
+        const store = await studyFileStore()
+        await store.write(fusionSourceFilesId(studyId, sourceOrg.slug), fileName, Buffer.from(await file.arrayBuffer()))
         await db.updateTable('study').set({ labEditedAt: new Date() }).where('id', '=', studyId).execute()
 
         return { fileName }
@@ -104,12 +88,8 @@ export const deleteFusionSourceFileAction = new Action('deleteFusionSourceFileAc
         const sanitized = sanitizeFileName(fileName)
         if (!isStudyCodeFileName(sanitized)) throw new ActionFailure(`${sanitized} is not a study code file`)
 
-        try {
-            await fs.unlink(path.join(await getFusionSourceFilesPath(studyId, sourceOrg.slug), sanitized))
-        } catch (e) {
-            // Already gone; deleting is idempotent.
-            if (!isMissing(e)) throw e
-        }
+        // Idempotent: a file already gone is not an error.
+        await (await studyFileStore()).remove(fusionSourceFilesId(studyId, sourceOrg.slug), sanitized)
         await db.updateTable('study').set({ labEditedAt: new Date() }).where('id', '=', studyId).execute()
 
         return { success: true }

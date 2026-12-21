@@ -140,7 +140,6 @@ export function useFusionSourceCode({ studyId, isFusion, onlySlugs }: UseFusionS
         submission: sources.map((source) => ({
             orgSlug: source.slug,
             mainFileName: source.mainFile,
-            fileNames: source.files.map((file) => file.name),
         })),
         /** Why a submit would be refused on the sources' account, or null. */
         disabledReason: isFusion && !isLoading ? disabledReasonOf(sources) : null,

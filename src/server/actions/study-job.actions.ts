@@ -178,7 +178,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             })
             if (combined === null) {
                 const ownJobIds = await outputsReviewJobIds(db, studyId, orgId)
-                await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+                await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
                 await deleteOutputsFeedbackDrafts(db, ownJobIds)
                 await onFusionOutputsReviewed({ studyId, userId, studyJobId, opensReview: isFirst }, db)
                 await notifyReviewed(ownJobIds)
@@ -229,7 +229,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             await closeSourceJobs(db, { studyId, userId, status: shareOutputs ? 'FILES-APPROVED' : 'FILES-REJECTED' })
         }
 
-        await markStudyUpdated(db, { studyId, userId, set: { reviewerId: userId } })
+        await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
 
         // The editor's persist gate refuses writes to a decided job, which is what stops a
         // connected tab recreating the row.
@@ -265,7 +265,7 @@ export const runFusionAgainAction = new Action('runFusionAgainAction', { perform
     .handler(async ({ params: { studyJobId: failedJobId, originTabId }, studyId, session, db }) => {
         const userId = session.user.id
         const studyJobId = await runFusionAgain(db, studyId, failedJobId)
-        await markStudyUpdated(db, { studyId, userId })
+        await markStudyUpdated(db, { studyId, userId, audience: 'reviewer' })
         await onFusionRunAgain({ studyId, userId, studyJobId }, db)
         await notifyStudyChanged(db, { studyId, jobId: studyJobId, change: 'job-status', originTabId })
         refresh()
@@ -441,5 +441,5 @@ export const markOutputsDecisionViewedAction = new Action('markOutputsDecisionVi
         const job = latestJob(raw.jobs)
         if (!job) return
         await transitionJob(db, job.id, 'RESULTS-VIEWED', { actor: 'researcher', userId: session.user.id, originTabId })
-        await markStudyOpened(db, { studyId, userId: session.user.id })
+        await markStudyOpened(db, { studyId, userId: session.user.id, audience: 'researcher' })
     })

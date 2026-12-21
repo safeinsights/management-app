@@ -10,6 +10,7 @@ import {
     CODE_SUBMIT_FAILURE_TITLE,
     CODE_SUBMIT_SUCCESS_TITLE,
     reportSubmissionFailure,
+    showIdeChangesMissing,
 } from '@/contexts/proposal/hooks/submission-toasts'
 import { queryKeys } from '@/lib/query-keys'
 import { Routes } from '@/lib/routes'
@@ -22,10 +23,7 @@ import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 
 /** The main file is absent when only sources of a fusion study are resubmitted. */
-export type ResubmittedCode = Pick<
-    Parameters<typeof resubmitStudyCodeAction>[0],
-    'mainFileName' | 'fileNames' | 'fusionSources'
->
+export type ResubmittedCode = Pick<Parameters<typeof resubmitStudyCodeAction>[0], 'mainFileName' | 'fusionSources'>
 
 interface EditCodeResubmitContextValue {
     studyId: string
@@ -88,9 +86,10 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
         // The round keeps its job id, so cached previews of its replaced files have to go.
         invalidates: (_, data) =>
             data ? [...data.studyJobIds.map(queryKeys.job), queryKeys.fusionSourceFiles(studyId)] : [],
-        onSuccess: () => {
+        onSuccess: ({ ideChangesMayBeMissing }) => {
             markNoteSubmitted()
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
+            if (ideChangesMayBeMissing) showIdeChangesMissing()
             router.push(Routes.studyView({ orgSlug, studyId }))
         },
         onError: (error: unknown) =>

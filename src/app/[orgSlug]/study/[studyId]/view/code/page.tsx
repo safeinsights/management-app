@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Routes } from '@/lib/routes'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { notFound } from 'next/navigation'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: 'Study code' }
 export default async function StudyViewCode(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
 
-    const guard = await researcherPageGuard(await getStudyAction({ studyId }), studyId)
+    const guard = await researcherPageGuard(await getStudyAction({ studyId }), orgSlug, studyId, Routes.studyViewCode)
     if (!guard.ok) return guard.render
     const { study } = guard
 

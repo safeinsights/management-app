@@ -5,7 +5,6 @@ import type { FileWithPath } from '@mantine/dropzone'
 import { ACCEPTED_FILE_FORMATS_TEXT, MAX_UPLOAD_FILE_HINT } from '@/lib/types'
 import { FileDropOverlay } from './file-drop-overlay'
 import { LaunchIdeControl } from './launch-ide-control'
-import { LaunchProgress } from './launch-progress'
 import { UploadFilesButton } from './upload-files-button'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
@@ -16,42 +15,17 @@ interface StarterFile {
 
 interface StudyCodeEmptyViewProps {
     launchWorkspace: (options?: { sameWindow?: boolean }) => void
-    isLaunching: boolean
-    launchLastUpdatedAt?: Date | null
-    launchBuildLog?: string
-    launchAgentLog?: string
     uploadFiles: (files: FileWithPath[]) => void
     isUploading: boolean
     starterFiles: StarterFile[]
     showLaunchIde?: boolean
     /** False once the round has been submitted: nothing here may add code any more (OTTER-693). */
     isEditable?: boolean
-    isIdeClaimed: boolean
-    canEditInIde: boolean
-    ideOwnerName: string | null
 }
 
-type WriteCodeInIdePanelProps = Pick<
-    StudyCodeEmptyViewProps,
-    'isIdeClaimed' | 'canEditInIde' | 'ideOwnerName' | 'isLaunching' | 'launchWorkspace'
-> & {
-    isVisible: boolean
-    launchBuildLog: string
-    launchAgentLog: string
-    launchLastUpdatedAt?: Date | null
-}
+type WriteCodeInIdePanelProps = Pick<StudyCodeEmptyViewProps, 'launchWorkspace'> & { isVisible: boolean }
 
-const WriteCodeInIdePanel: FC<WriteCodeInIdePanelProps> = ({
-    isVisible,
-    isIdeClaimed,
-    canEditInIde,
-    ideOwnerName,
-    isLaunching,
-    launchWorkspace,
-    launchBuildLog,
-    launchAgentLog,
-    launchLastUpdatedAt,
-}) => {
+const WriteCodeInIdePanel: FC<WriteCodeInIdePanelProps> = ({ isVisible, launchWorkspace }) => {
     if (!isVisible) return null
 
     return (
@@ -64,21 +38,8 @@ const WriteCodeInIdePanel: FC<WriteCodeInIdePanelProps> = ({
                         in a new tab and you can write your code there. All files created in the IDE will populate here.
                     </Text>
                     <Box>
-                        <LaunchIdeControl
-                            isClaimed={isIdeClaimed}
-                            canLaunch={canEditInIde}
-                            ideOwnerName={ideOwnerName}
-                            isLaunching={isLaunching}
-                            onLaunch={launchWorkspace}
-                            align="flex-start"
-                        />
+                        <LaunchIdeControl onLaunch={launchWorkspace} align="flex-start" />
                     </Box>
-                    <LaunchProgress
-                        isVisible={isLaunching}
-                        buildLog={launchBuildLog}
-                        agentLog={launchAgentLog}
-                        lastUpdatedAt={launchLastUpdatedAt}
-                    />
                     <Text size="sm">
                         <Text span fw={fontWeight.bold}>
                             Note:{' '}
@@ -95,18 +56,11 @@ const WriteCodeInIdePanel: FC<WriteCodeInIdePanelProps> = ({
 
 export function StudyCodeEmptyView({
     launchWorkspace,
-    isLaunching,
-    launchLastUpdatedAt,
-    launchBuildLog = '',
-    launchAgentLog = '',
     uploadFiles,
     isUploading,
     starterFiles,
     showLaunchIde = true,
     isEditable = true,
-    isIdeClaimed,
-    canEditInIde,
-    ideOwnerName,
 }: StudyCodeEmptyViewProps) {
     const openRef = useRef<() => void>(null)
     const starterLink = starterFiles[0]
@@ -121,17 +75,7 @@ export function StudyCodeEmptyView({
                 submit your files to the Data Partner to run against their dataset.
             </Text>
 
-            <WriteCodeInIdePanel
-                isVisible={showIdeOption}
-                isIdeClaimed={isIdeClaimed}
-                canEditInIde={canEditInIde}
-                ideOwnerName={ideOwnerName}
-                isLaunching={isLaunching}
-                launchWorkspace={launchWorkspace}
-                launchBuildLog={launchBuildLog}
-                launchAgentLog={launchAgentLog}
-                launchLastUpdatedAt={launchLastUpdatedAt}
-            />
+            <WriteCodeInIdePanel isVisible={showIdeOption} launchWorkspace={launchWorkspace} />
 
             <FileDropOverlay onDrop={uploadFiles} disabled={isUploadDisabled} showHelperText={false} openRef={openRef}>
                 <Paper withBorder p="lg" radius="md">

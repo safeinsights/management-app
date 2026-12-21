@@ -262,17 +262,18 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
                     containerLocationFor: (slug) => codeBuildRepositoryUrl({ studyId, orgSlug: slug }),
                 })
             }
-            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else if (outcome === 'rejected') {
             await performStudyProposalRejection({ db, studyId, userId })
-            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else if (outcome === 'waiting') {
             // The study stays in review until every other Data Partner has approved it.
-            await markStudyOpened(db, { studyId, userId, seenAt: new Date() })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else {
             await markStudyUpdated(db, {
                 studyId,
                 userId,
+                audience: 'reviewer',
                 set: { status: 'CHANGE-REQUESTED', reviewerId: userId, approvedAt: null, rejectedAt: null },
             })
             onStudyNeedsClarification({ studyId, userId })

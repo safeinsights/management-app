@@ -619,7 +619,7 @@ describe('Org Actions', () => {
             expect(result).toEqual({ error: expect.stringContaining('Validation error') })
         })
 
-        // OTTER-724 narrowed the neighbouring config reads; pin that this catalog pair stayed open.
+        // OTTER-724 narrowed the neighboring config reads; pin that this catalog pair stayed open.
         it('stays readable cross-org for a lab researcher', async () => {
             const enclaveOrg = await insertTestOrg({ slug: faker.string.alpha(10), type: 'enclave' })
             await insertTestCodeEnv({ orgId: enclaveOrg.id, language: 'R', isTesting: false })

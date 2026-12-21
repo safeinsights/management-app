@@ -276,7 +276,7 @@ describe('SharedOutputsScreen — unmapped screen id', () => {
 })
 
 describe.each(VARIANTS)('SharedOutputsScreen — $label', (variant) => {
-    // The two-phase behaviour — live-region identity, key form removal, outputs table — is the
+    // The two-phase behavior — live-region identity, key form removal, outputs table — is the
     // panel's contract. This file owns the wiring: this study's copy, partner, decision date,
     // routing predicate, and which unlocked banner each screen actually hands the panel.
     it('wires the page header without repeating its title in the section header', async () => {

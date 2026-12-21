@@ -35,7 +35,7 @@ import { submitCodeReviewDecisionAction } from '@/server/actions/code-review.act
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { fetchNavUnreadAction } from '@/server/actions/study-dashboard.actions'
 import type { StudyJobStatus } from '@/database/types'
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { SendMessageCommand } from '@aws-sdk/client-sqs'
 import { deliver } from '@/server/mailgun'
 import { CLERK_ADMIN_ORG_SLUG } from '@/lib/types'
@@ -100,10 +100,6 @@ const expectCodeLocked = (result: unknown) =>
     expect(result).toMatchObject({ error: { code: expect.stringContaining('submitted for review') } })
 
 describe('Request Study Actions', () => {
-    beforeEach(() => {
-        delete process.env.CODER_FILES
-    })
-
     afterEach(async () => {
         await cleanupWorkspaceDirs(workspaceRoots)
     })
@@ -1327,7 +1323,6 @@ describe('Request Study Actions', () => {
                 await submitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R', 'helper.R'],
                 }),
             )
 
@@ -1377,7 +1372,6 @@ describe('Request Study Actions', () => {
                 await submitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R', 'helper.R', 'plots.R'],
                 }),
             )
 
@@ -1411,7 +1405,6 @@ describe('Request Study Actions', () => {
                 await submitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R', 'CLAUDE.md', 'helper.R'],
                 }),
             )
 
@@ -1436,7 +1429,6 @@ describe('Request Study Actions', () => {
             const result = await submitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'CLAUDE.md',
-                fileNames: ['main.R', 'CLAUDE.md'],
             })
 
             expect((result as { error: string }).error).toContain('Main file not in file list')
@@ -1458,11 +1450,47 @@ describe('Request Study Actions', () => {
             const result = await submitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['helper.R'],
             })
 
             expect(result).toHaveProperty('error')
             expect((result as { error: string }).error).toContain('Main file not in file list')
+        })
+
+        // A main file the code env cannot run only failed later, when the reviewer approved it (MANAGEMENT-APP-FPS).
+        it('rejects a main file whose extension the code environment has no command line for', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-bad-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { 'README.md': '# notes', 'main.R': 'print("main")' })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'README.md',
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('".md"') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
+        it('says a main file without an extension has none, not that ".makefile" files cannot run', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id })
+            await ensureRoundJobForLaunch(db, study.id)
+            const root = await createWorkspaceDir('submit-ide-no-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { Makefile: 'all:', 'main.R': 'print("main")' })
+
+            const result = await submitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'Makefile',
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('has no file extension') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
         })
 
         // QA's reproduction: reopening /code after submitting and clicking Submit again completed a
@@ -1475,15 +1503,12 @@ describe('Request Study Actions', () => {
             workspaceRoots.push(root)
             await writeWorkspaceFiles(root, study.id, { 'main.R': 'print("main")' })
 
-            actionResult(
-                await submitStudyCodeAction({ studyId: study.id, mainFileName: 'main.R', fileNames: ['main.R'] }),
-            )
+            actionResult(await submitStudyCodeAction({ studyId: study.id, mainFileName: 'main.R' }))
             vi.mocked(aws.storeS3File).mockClear()
 
             const second = await submitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
             })
 
             expectCodeLocked(second)
@@ -1502,7 +1527,6 @@ describe('Request Study Actions', () => {
             const result = await submitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'Main.R',
-                fileNames: ['Main.R'],
             })
 
             expect(result).toMatchObject({ error: { code: expect.stringContaining('has not been started') } })
@@ -1524,7 +1548,7 @@ describe('Request Study Actions', () => {
             workspaceRoots.push(root)
             await writeWorkspaceFiles(root, studyId, { 'main.R': 'print("main")' })
 
-            const result = await submitStudyCodeAction({ studyId, mainFileName: 'main.R', fileNames: ['main.R'] })
+            const result = await submitStudyCodeAction({ studyId, mainFileName: 'main.R' })
 
             expect(result).toMatchObject({ error: expect.stringContaining('studyId') })
             expect(aws.storeS3File).not.toHaveBeenCalled()
@@ -1601,7 +1625,7 @@ describe('Request Study Actions', () => {
 
         const submitCode = (studyId: string, root: string, files: Record<string, string>, mainFileName: string) =>
             writeWorkspaceFiles(root, studyId, files).then(() =>
-                actionResult(submitStudyCodeAction({ studyId, mainFileName, fileNames: Object.keys(files) })),
+                actionResult(submitStudyCodeAction({ studyId, mainFileName })),
             )
 
         it('submit fills in the launch job instead of creating a second job', async () => {
@@ -1712,7 +1736,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: 'addressed the feedback and updated the code',
                 }),
             )
@@ -1742,7 +1765,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: 'addressed the feedback and updated the code',
                 }),
             )
@@ -1782,7 +1804,6 @@ describe('Request Study Actions', () => {
                     await resubmitStudyCodeAction({
                         studyId: study.id,
                         mainFileName: 'main.R',
-                        fileNames: ['main.R'],
                         resubmissionNote: note,
                     }),
                 )
@@ -1822,7 +1843,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R', 'helper.R'],
                 resubmissionNote: 'my copy of the fix',
             })
 
@@ -1856,7 +1876,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: 'my copy of the fix',
             })
 
@@ -1889,7 +1908,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: 'addressed the feedback and updated the code',
             })
 
@@ -1924,7 +1942,6 @@ describe('Request Study Actions', () => {
                 resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: note,
                 })
 
@@ -2158,6 +2175,31 @@ describe('Request Study Actions', () => {
     describe('resubmitStudyCodeAction', () => {
         const wordsString = (count: number) => Array.from({ length: count }, (_, i) => `word${i}`).join(' ')
 
+        it('rejects a main file whose extension the code environment has no command line for', async () => {
+            const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
+            await insertTestCodeEnv({ orgId: org.id, language: 'R', commandLines: { r: 'Rscript %f' } })
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'CODE-SUBMITTED',
+            })
+            await insertStatus(job.id, 'CODE-CHANGES-REQUESTED')
+            const root = await createWorkspaceDir('resubmit-ide-bad-ext')
+            workspaceRoots.push(root)
+            await writeWorkspaceFiles(root, study.id, { 'analysis.Rmd': 'x', 'main.R': 'print("main")' })
+            vi.mocked(aws.storeS3File).mockClear()
+
+            const result = await resubmitStudyCodeAction({
+                studyId: study.id,
+                mainFileName: 'analysis.Rmd',
+                resubmissionNote: wordsString(10),
+            })
+
+            expect(result).toMatchObject({ error: { 'main file': expect.stringContaining('".rmd"') } })
+            expect(aws.storeS3File).not.toHaveBeenCalled()
+        })
+
         it('creates a new job, records the resubmission note, clears the draft, and leaves the study APPROVED', async () => {
             const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
             const { study, job } = await insertTestStudyJobData({
@@ -2184,7 +2226,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R', 'helper.R'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2242,7 +2283,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R', 'CLAUDE.md'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2284,7 +2324,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2325,7 +2364,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2363,7 +2401,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: '',
             })
             expect(result).toHaveProperty('error')
@@ -2385,7 +2422,6 @@ describe('Request Study Actions', () => {
             const over = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: 'x'.repeat(RESUBMIT_NOTE_MAX_CHARACTERS + 1),
             })
             expect(over).toHaveProperty('error')
@@ -2394,7 +2430,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: `  ${'x'.repeat(RESUBMIT_NOTE_MAX_CHARACTERS)}  `,
                 }),
             )
@@ -2416,7 +2451,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: wordsString(10),
             })
             expect(result).toHaveProperty('error')
@@ -2441,7 +2475,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2469,7 +2502,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: wordsString(10),
                 }),
             )
@@ -2490,7 +2522,6 @@ describe('Request Study Actions', () => {
             const result = await resubmitStudyCodeAction({
                 studyId: study.id,
                 mainFileName: 'main.R',
-                fileNames: ['main.R'],
                 resubmissionNote: wordsString(10),
             })
             expect(result).toHaveProperty('error')
@@ -2506,8 +2537,8 @@ describe('Request Study Actions', () => {
             const { user: teammate } = await insertTestUser({ org: lab })
 
             expect(await isUnreadOnOrgDashboard(lab.slug, studyId, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(studyId, user.id)).not.toBeNull()
-            expect(await studyOpenedAt(studyId, teammate.id)).toBeNull()
+            expect(await studyOpenedAt(studyId, user.id, 'researcher')).not.toBeNull()
+            expect(await studyOpenedAt(studyId, teammate.id, 'researcher')).toBeNull()
         })
 
         it('submitting a proposal leaves it read for the submitter, not for a co-author', async () => {
@@ -2524,7 +2555,8 @@ describe('Request Study Actions', () => {
                 myStudies: { researcher: false, reviewer: false },
                 orgSlugs: [],
             })
-            expect(await studyOpenedAt(studyId, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(studyId, coAuthor.id, 'researcher')).toEqual(earlier)
+            expect(await studyOpenedAt(studyId, user.id, 'reviewer')).toEqual(earlier)
         })
 
         it('submitting code leaves the study read for the submitter, not for a co-author', async () => {
@@ -2538,12 +2570,10 @@ describe('Request Study Actions', () => {
             const earlier = anHourAgo()
             await stampStudyOpened(study.id, [user.id, coAuthor.id], earlier)
 
-            actionResult(
-                await submitStudyCodeAction({ studyId: study.id, mainFileName: 'main.R', fileNames: ['main.R'] }),
-            )
+            actionResult(await submitStudyCodeAction({ studyId: study.id, mainFileName: 'main.R' }))
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
         })
 
         it('resubmitting code leaves the study read for the resubmitter, not for a co-author', async () => {
@@ -2565,13 +2595,12 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: study.id,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: buildFeedback(10),
                 }),
             )
 
             expect(await isUnreadOnOrgDashboard(org.slug, study.id, 'researcher')).toBe(false)
-            expect(await studyOpenedAt(study.id, coAuthor.id)).toEqual(earlier)
+            expect(await studyOpenedAt(study.id, coAuthor.id, 'researcher')).toEqual(earlier)
         })
     })
 
@@ -2622,7 +2651,6 @@ describe('Request Study Actions', () => {
                 await submitStudyCodeAction({
                     studyId: draft.studyId,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                 }),
             )
 
@@ -2665,7 +2693,6 @@ describe('Request Study Actions', () => {
                 await resubmitStudyCodeAction({
                     studyId: draft.studyId,
                     mainFileName: 'main.R',
-                    fileNames: ['main.R'],
                     resubmissionNote: buildFeedback(10),
                 }),
             )
