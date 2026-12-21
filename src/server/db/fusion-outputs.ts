@@ -61,6 +61,23 @@ export const isOutputsReviewStarted = async (db: DBExecutor, studyJobId: string)
             .executeTakeFirst(),
     )
 
+// True for someone who belongs to a source and not to the destination, until the destination approves.
+// Being in the submitting lab as well must not get them the outputs sooner: they are encrypted to
+// every Data Partner's reviewers, so a source reviewer can read them the moment they are served.
+export async function isHeldBackFromOutputs(
+    db: DBExecutor,
+    { studyJobId, memberOrgIds }: { studyJobId: string; memberOrgIds: string[] },
+) {
+    const job = await db.selectFrom('studyJob').select('sourceOrgId').where('id', '=', studyJobId).executeTakeFirst()
+    // A source's own job holds only that source's files, which were never the destination's to share.
+    if (!job || job.sourceOrgId) return false
+    const partners = await fusionOutputsDecisions(db, studyJobId)
+    const destination = partners.find((partner) => partner.role === 'destination')
+    if (!destination || memberOrgIds.includes(destination.orgId)) return false
+    const isSourceMember = partners.some((partner) => memberOrgIds.includes(partner.orgId))
+    return isSourceMember && destination.decision !== 'APPROVE'
+}
+
 // A source may open the outputs only once the destination has approved sharing them.
 export async function mayOpenOutputs(db: DBExecutor, { studyJobId, orgId }: { studyJobId: string; orgId: string }) {
     const partners = await fusionOutputsDecisions(db, studyJobId)

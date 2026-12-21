@@ -31,13 +31,15 @@ async function failedSides(db: DBExecutor, studyId: string): Promise<RanSide[] |
     if ((await unsettledRuns(db, studyId)).length > 0) return null
     if (await isOutputsReviewStarted(db, destination.job.id)) return null
 
-    const failedRuns = await db
+    // One leg can complete before another fails, and the whole attempt is then run again.
+    const settledRuns = await db
         .selectFrom('fusionLegRun')
-        .select('sourceJobId')
+        .select(['sourceJobId', 'status'])
         .where('destinationJobId', '=', destination.job.id)
-        .where('status', '=', 'FAILED')
+        .where('status', 'in', ['FAILED', 'COMPLETE'])
         .execute()
-    const ranJobIds = new Set(failedRuns.map((run) => run.sourceJobId))
+    if (!settledRuns.some((run) => run.status === 'FAILED')) return null
+    const ranJobIds = new Set(settledRuns.map((run) => run.sourceJobId))
     const isEverySourceInIt = sides.every((side) => side.role === 'destination' || ranJobIds.has(side.job.id))
     return isEverySourceInIt ? sides : null
 }

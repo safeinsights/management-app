@@ -14,7 +14,7 @@ import {
 import { rowStudyState } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
 import { fetchStudiesForOrgAction } from '@/server/actions/study-dashboard.actions'
-import { mayOpenOutputs } from '@/server/db/fusion-outputs'
+import { isHeldBackFromOutputs, mayOpenOutputs } from '@/server/db/fusion-outputs'
 import { getReviewerPublicKeysForJob } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { resubmittableCode } from '@/server/study-code-gate'
@@ -327,6 +327,28 @@ describe('who can open the outputs', () => {
         expect(await open(fusion, fusion.source)).toHaveProperty('error')
         const outputs = { studyJobId: fusion.destination.jobId, orgId: fusion.source.org.id }
         expect(await mayOpenOutputs(db, outputs)).toBe(false)
+    })
+
+    it('someone in both the lab and a source waits for the destination like any source', async () => {
+        const fusion = await ranStudy()
+        const { submittedByOrgId: labId } = await db
+            .selectFrom('study')
+            .select('submittedByOrgId')
+            .where('id', '=', fusion.studyId)
+            .executeTakeFirstOrThrow()
+        const heldBack = (studyJobId: string, memberOrgIds: string[]) =>
+            isHeldBackFromOutputs(db, { studyJobId, memberOrgIds })
+        const outputsJobId = fusion.destination.jobId
+
+        expect(await heldBack(outputsJobId, [labId, fusion.source.org.id])).toBe(true)
+        // The lab alone cannot decrypt them, and the destination holds them already.
+        expect(await heldBack(outputsJobId, [labId])).toBe(false)
+        expect(await heldBack(outputsJobId, [fusion.source.org.id, fusion.destination.org.id])).toBe(false)
+        // A source's own job holds only its own files.
+        expect(await heldBack(fusion.source.jobId, [labId, fusion.source.org.id])).toBe(false)
+
+        await approve(fusion, fusion.destination)
+        expect(await heldBack(outputsJobId, [labId, fusion.source.org.id])).toBe(false)
     })
 
     it('are the reviewers of every Data Partner the enclave encrypts them to', async () => {

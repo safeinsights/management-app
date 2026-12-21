@@ -57,6 +57,7 @@ import { requireStudyAgreement } from '@/server/study-agreement'
 import { transitionJob } from '@/server/job-transitions'
 import { refresh } from 'next/cache'
 import { notifyStudyChanged } from '@/server/study-events'
+import { isHeldBackFromOutputs } from '@/server/db/fusion-outputs'
 
 // insertSharedFileKeys silently accepts partial sets, and recording an approval the lab cannot
 // act on is worse than refusing.
@@ -351,6 +352,15 @@ export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAc
             (file) => isEncryptedLogType(file.fileType) || file.fileType === 'ENCRYPTED-RESULT',
         )
         if (!encryptedFiles.length) return []
+
+        // The lab's own access (the subject above) must not serve these to someone who is also a source.
+        const memberOrgIds = Object.values(session.orgs).map((org) => org.id)
+        if (
+            type === 'reviewer' &&
+            (await isHeldBackFromOutputs(db, { studyJobId: studyJob.studyJobId, memberOrgIds }))
+        ) {
+            return []
+        }
 
         // TODO(perf): ciphertext bodies are buffered into server memory. If sizes grow, hand the
         // client a signed S3 URL to fetch and decrypt directly.

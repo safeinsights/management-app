@@ -7,7 +7,7 @@ import { wrapApiOrgAction } from '@/server/api-wrappers'
 import { roundIsClosed, storeStudyEncryptedLogFile, storeStudyEncryptedResultsFile } from '@/server/storage'
 import logger from '@/lib/logger'
 import { jobOrgId } from '@/server/db/latest-job'
-import { syncFusionRuns } from '@/server/fusion/runs'
+import { DESTINATION_COMPLETE_MESSAGE, syncFusionRuns } from '@/server/fusion/runs'
 import { apiRequestingOrg, withTransaction, currentDb } from '@/server/request-context'
 
 export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
@@ -17,13 +17,22 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         return new NextResponse('Unauthorized', { status: 401 })
     }
 
-    const alreadyReceived = await currentDb()
+    const completions = await currentDb()
         .selectFrom('jobStatusChange')
+        .select('message')
         .where('jobStatusChange.studyJobId', '=', jobId)
         .where('jobStatusChange.status', 'in', ['RUN-COMPLETE'])
-        .executeTakeFirst()
+        .execute()
 
-    if (alreadyReceived) return new NextResponse('job is already complete', { status: 422 })
+    // A fusion source is completed by the app when its destination finishes, which can be before the
+    // source's own enclave has delivered its log. That delivery is stored without a new outcome.
+    const isCompletedForIt =
+        completions.length > 0 && completions.every(({ message }) => message === DESTINATION_COMPLETE_MESSAGE)
+    const isLateSourceDelivery = isCompletedForIt && !(await roundIsClosed(jobId, currentDb()))
+
+    if (completions.length > 0 && !isLateSourceDelivery) {
+        return new NextResponse('job is already complete', { status: 422 })
+    }
 
     const formData = await req.formData()
     const logs = formData.get('log')
@@ -67,6 +76,10 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
 
     if (results instanceof File) {
         deliveries.push(await storeStudyEncryptedResultsFile(info, results))
+    }
+
+    if (isLateSourceDelivery) {
+        return NextResponse.json({ status: 'success', detail: 'artifacts stored, the run is already complete' })
     }
 
     const outcome = logs && !results ? 'JOB-ERRORED' : 'RUN-COMPLETE'

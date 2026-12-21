@@ -3,6 +3,8 @@ import { getInfoForStudyId } from '@/server/db/queries'
 import { urlForStudyDocumentFile } from '@/server/storage'
 import { StudyDocumentType } from '@/lib/types'
 import { canViewStudyResults } from '@/server/auth'
+import { fusionParticipants } from '@/server/db/fusion'
+import { currentDb } from '@/server/request-context'
 
 export const GET = async (
     _: Request,
@@ -18,7 +20,9 @@ export const GET = async (
         return NextResponse.json({ error: 'Study not found' }, { status: 400 })
     }
 
-    if (!(await canViewStudyResults(study))) {
+    const participants = await fusionParticipants(currentDb(), studyId)
+    const participatingOrgIds = participants.map((participant) => participant.orgId)
+    if (!(await canViewStudyResults({ ...study, participatingOrgIds }))) {
         return NextResponse.json({ error: 'permission denied' }, { status: 401 })
     }
 

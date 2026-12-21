@@ -4,6 +4,7 @@ import type { StudyJobStatus } from '@/database/types'
 import { PUT as putJob } from '@/app/api/job/[jobId]/route'
 import { GET as getJobStatus } from '@/app/api/job/[jobId]/status/route'
 import { GET as getJobKeys } from '@/app/api/job/[jobId]/keys/route'
+import { POST as postResults } from '@/app/api/job/[jobId]/results/route'
 import { GET as getReady } from '@/app/api/studies/ready/route'
 import { POST as postContainerizer } from '@/app/api/services/containerizer/route'
 import { GET as getRelaySession } from '@/app/tunnel/relay-session/route'
@@ -22,7 +23,9 @@ import {
     insertTestOrg,
     mockSessionWithTestData,
     seedAcknowledgedStudyAgreement,
+    testUploadFile,
 } from '@/tests/unit.helpers'
+import { s3Available } from '@/tests/s3.helpers'
 import { flushDeferred } from '@/tests/vitest.setup'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formFusionRuns, syncFusionRuns } from '@/server/fusion/runs'
@@ -349,6 +352,37 @@ describe('a run', () => {
         const fusion = await runningStudy()
         await report(fusion.destination, 'RUN-COMPLETE')
         expect(await jobStatus(fusion.source)).toBe('RUN-COMPLETE')
+    })
+
+    const deliverLog = (side: FusionSide): Promise<Response> => {
+        const body = new FormData()
+        body.append('log', testUploadFile('run.log', 'text/plain'))
+        return asOrg(side, () => postResults(new Request('http://app.test', { method: 'POST', body }), params(side)))
+    }
+    const runLogsOf = ({ jobId }: FusionSide) =>
+        db
+            .selectFrom('studyJobFile')
+            .select('name')
+            .where('studyJobId', '=', jobId)
+            .where('fileType', '=', 'ENCRYPTED-CODE-RUN-LOG')
+            .execute()
+
+    it.skipIf(!s3Available)("keeps a source's log that arrives after the destination finished", async () => {
+        const fusion = await runningStudy()
+        await report(fusion.destination, 'RUN-COMPLETE')
+
+        expect((await deliverLog(fusion.source)).status).toBe(200)
+        expect(await runLogsOf(fusion.source)).toHaveLength(1)
+        // A log with no results would otherwise read as an error.
+        expect(await jobStatus(fusion.source)).toBe('RUN-COMPLETE')
+    })
+
+    it('still refuses a delivery for a source that reported its own completion', async () => {
+        const fusion = await runningStudy()
+        await report(fusion.source, 'RUN-COMPLETE')
+        await report(fusion.destination, 'RUN-COMPLETE')
+
+        expect((await deliverLog(fusion.source)).status).toBe(422)
     })
 
     it.each(['source', 'destination'] as const)('stops the other side when the %s fails', async (role) => {

@@ -93,6 +93,9 @@ async function failRuns(trx: DBExecutor, studyId: string, runs: UnsettledRun[], 
     if (![...jobs.values()].includes('JOB-ERRORED')) await onJobErrored({ studyId })
 }
 
+// Marks a source job that the app completed because the destination finished, not the source's enclave.
+export const DESTINATION_COMPLETE_MESSAGE = 'FUSION-DESTINATION-COMPLETE'
+
 // The destination holds the results, so once it is done its sources are too.
 async function completeRun(trx: DBExecutor, studyId: string, run: UnsettledRun) {
     await trx
@@ -103,7 +106,7 @@ async function completeRun(trx: DBExecutor, studyId: string, run: UnsettledRun) 
     if (fusionMayMove(run.sourceStatus, 'RUN-COMPLETE')) {
         await transitionJob(trx, run.sourceJobId, 'RUN-COMPLETE', {
             actor: 'fusion',
-            message: 'FUSION-DESTINATION-COMPLETE',
+            message: DESTINATION_COMPLETE_MESSAGE,
         })
     }
     logger.info('fusion.run_completed', { studyId, legRunId: run.id })

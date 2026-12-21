@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/database'
-import { writeJobStatus } from '@/database/job-status-writer'
+import { openStudyJob, writeJobStatus } from '@/database/job-status-writer'
 import type { StudyJobFileType, StudyJobStatus } from '@/database/types'
 import logger from '@/lib/logger'
 import { projectStudyState } from '@/lib/study-screen'
@@ -11,10 +11,12 @@ import { priorCodeRunsForStudy } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { formFusionRuns, syncFusionRuns } from '@/server/fusion/runs'
 import { fetchFileContents } from '@/server/storage'
-import { insertTestFusionStudy, type FusionFixture, type FusionSide } from '@/tests/fusion.helpers'
+import { insertTestFusionStudy, insertTestLegRun, type FusionFixture, type FusionSide } from '@/tests/fusion.helpers'
 import {
     actionResult,
     buildFeedback,
+    faker,
+    insertTestOrg,
     mockSessionWithTestData,
     seedAcknowledgedStudyAgreement,
 } from '@/tests/unit.helpers'
@@ -210,6 +212,47 @@ describe('running a failed fusion study again', () => {
         })
         expect(JSON.stringify(result)).toContain('run again')
         expect((await jobsOf(fusion, fusion.destination))[0].currentStatus).toBe('JOB-ERRORED')
+    })
+})
+
+describe('a study with several sources', () => {
+    // A second source whose leg completed before the first one failed.
+    const addCompletedSource = async (fusion: FusionFixture) => {
+        const org = await insertTestOrg({ slug: faker.string.alpha(10).toLowerCase(), type: 'enclave' })
+        await setOrgFusionEnabled(db, { orgId: org.id, enabled: true })
+        await db
+            .insertInto('fusionStudyOrg')
+            .values({ studyId: fusion.studyId, orgId: org.id, role: 'source' })
+            .execute()
+        const { id: legId } = await db
+            .insertInto('fusionLeg')
+            .values({ studyId: fusion.studyId, sourceOrgId: org.id, destinationOrgId: fusion.destination.org.id })
+            .returning('id')
+            .executeTakeFirstOrThrow()
+        const { id: jobId } = await openStudyJob(db, fusion.studyId, { actor: 'qa', sourceOrgId: org.id })
+        const second: FusionSide = { ...fusion.source, org, jobId }
+        await addFile(second, fusion.studyId, 'MAIN-CODE', 'main.r')
+        await move(second, 'CODE-SUBMITTED', 'CODE-SCANNED', 'CODE-APPROVED', 'JOB-RUNNING', 'RUN-COMPLETE')
+        await insertTestLegRun({ legId, source: second, destination: fusion.destination }, { status: 'COMPLETE' })
+        return second
+    }
+
+    it('is run again when one source completed before another failed', async () => {
+        const fusion = await failedStudy()
+        const second = await addCompletedSource(fusion)
+        expect(await canRunFusionAgain(db, fusion.studyId)).toBe(true)
+
+        actionResult(await runAgain(fusion))
+
+        expect(await jobsOf(fusion, second)).toHaveLength(2)
+        expect(await jobsOf(fusion, fusion.source)).toHaveLength(2)
+    })
+
+    it('is not run again when every source completed', async () => {
+        const fusion = await failedStudy()
+        await db.updateTable('fusionLegRun').set({ status: 'COMPLETE' }).where('legId', '=', fusion.legId).execute()
+
+        expect(await canRunFusionAgain(db, fusion.studyId)).toBe(false)
     })
 })
 
