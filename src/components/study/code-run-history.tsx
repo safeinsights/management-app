@@ -143,6 +143,10 @@ export function keyAttemptOutcome(results: RunOutputs[]): KeyAttemptOutcome {
     return 'wrong-key'
 }
 
+// Runs are newest first, so the first one the key opened is the most recent.
+const firstUnlockedRun = (runs: PriorCodeRun[], results: Record<string, RunOutputs>) =>
+    runs.findIndex((run) => results[run.id]?.status === 'unlocked')
+
 // Decrypts are not awaited by their caller, so one can land after the page is gone.
 function useIsMounted() {
     const isMounted = useRef(false)
@@ -266,7 +270,8 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
     const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
     const [keyDrafts, setKeyDrafts] = useState<Record<string, string>>({})
     const [historyKeyDraft, setHistoryKeyDraft] = useState('')
-    const [historyKeyAccepted, setHistoryKeyAccepted] = useState(false)
+    const [historyKeyOpenedId, setHistoryKeyOpenedId] = useState<string | null>(null)
+    const historyKeyAccepted = historyKeyOpenedId !== null
     const [announcement, announce] = useAnnouncement()
     // The row whose own key just opened it, so its table takes focus once. Any later toggle clears
     // it: a table remounted by reopening its row must not take it.
@@ -290,10 +295,16 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
         revealRow(titleRef.current, false, reduceMotion)
     }, [showAll, runs, reduceMotion])
 
-    // The accepted key's input unmounts under the user, so focus goes to the section it opened.
+    // The accepted key's input unmounts under the user, so focus goes to the most recent run it opened.
+    // focus() alone can leave the opened outputs below the fold, so the row is scrolled as a click does.
     useEffect(() => {
-        if (historyKeyAccepted) titleRef.current?.focus()
-    }, [historyKeyAccepted])
+        if (!historyKeyOpenedId) return
+        const toggle = toggleRefs.current.get(historyKeyOpenedId)
+        if (toggle) {
+            toggle.focus({ preventScroll: true })
+            revealRow(toggle.parentElement, true, reduceMotion)
+        } else titleRef.current?.focus()
+    }, [historyKeyOpenedId, reduceMotion])
 
     return {
         isOpen,
@@ -319,7 +330,11 @@ function useCodeRunHistory(runs: PriorCodeRun[], role: CodeRunRole, outputs: Pri
             const outcome = keyAttemptOutcome(Object.values(results))
             if (outcome !== 'accepted') return outcome
             outputs.commit(results)
-            setHistoryKeyAccepted(true)
+            const openedIndex = firstUnlockedRun(runs, results)
+            const openedId = runs[openedIndex].id
+            setExpandedIds((current) => new Set(current).add(openedId))
+            if (openedIndex >= VISIBLE_RUNS) setShowAll(true)
+            setHistoryKeyOpenedId(openedId)
             setHistoryKeyDraft('')
             announce(historyKeySummary(Object.values(results)))
             return outcome
