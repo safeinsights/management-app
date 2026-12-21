@@ -15,7 +15,7 @@ x-runner: &runner
         - bin/lib/e2e.env
     environment:
         # Host `db`: tests/e2e.seed.ts only seeds legal documents into hosts it knows as disposable.
-        - DATABASE_URL=postgres://si:si@db:5432/si_e2e
+        - DATABASE_URL=postgres://si:si@db:5432/si_e2e # nosemgrep: secret-connection-string-password
         - S3_ENDPOINT=http://seaweedfs-e2e:8333
         - S3_BROWSER_ENDPOINT=http://seaweedfs-e2e:8333
         - SIMULATE_CODE_BUILD=t

@@ -1,6 +1,7 @@
 'use server'
 
-import { onUserViewedSubmitCodeFaq } from '@/server/events'
+import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import { onUserViewed } from '@/server/events'
 import { Action } from '@/server/actions/action'
 
 /**
@@ -15,5 +16,5 @@ export const markSubmitCodeFaqSeenAction = new Action('markSubmitCodeFaqSeenActi
     .middleware(async ({ session }) => ({ id: session?.user.id }))
     .requireAbilityTo('update', 'User')
     .handler(async ({ session, db }) => {
-        await onUserViewedSubmitCodeFaq({ db, userId: session.user.id })
+        await onUserViewed({ db, userId: session.user.id, subject: SUBMIT_CODE_FAQ_SUBJECT })
     })

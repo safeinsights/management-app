@@ -1,6 +1,6 @@
 import { AlertNotFound } from '@/components/errors'
-import { hasOutputsDecision, researcherRunDate } from '@/lib/outputs-review'
-import { datedStatusChanges } from '@/lib/study-job-status'
+import { researcherRunDate } from '@/lib/outputs-review'
+import { datedStatusChanges, hasOutputsDecision } from '@/lib/study-job-status'
 import { latestJob, projectStudyState, type RawJob, type RawStudyState, type StudyState } from '@/lib/study-screen'
 import { isSubmittedStudy } from '@/schema/study'
 import type { OutputsDecisionFeedbackEntry } from '@/server/actions/review-feedback.actions'

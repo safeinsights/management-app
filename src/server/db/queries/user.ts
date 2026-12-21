@@ -1,7 +1,7 @@
 import { selectUserOrgRows } from '@/server/db/session-user'
 import { sql } from 'kysely'
 import { type DBExecutor } from '@/database'
-import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
+import type { ViewedSubject } from '@/lib/audit-subjects'
 import { currentUser as currentClerkUser, type User as ClerkUser } from '@clerk/nextjs/server'
 import { AccessDeniedError } from '@/lib/errors'
 import { currentDb, wasCalledFromAPI } from '@/server/request-context'
@@ -70,7 +70,7 @@ export const getLatestClaimedInviteOrg = async (userId: string) =>
         .limit(1)
         .executeTakeFirst()
 
-export async function hasViewedSubmitCodeFaq(userId: string): Promise<boolean> {
+export async function hasUserViewed(userId: string, subject: ViewedSubject): Promise<boolean> {
     const row = await currentDb()
         .selectFrom('audit')
         // recordId rather than userId: the same value here, but recordId is the event's subject and
@@ -79,7 +79,7 @@ export async function hasViewedSubmitCodeFaq(userId: string): Promise<boolean> {
         .where('audit.recordType', '=', 'USER')
         .where('audit.eventType', '=', 'VIEWED')
         .where('audit.recordId', '=', userId)
-        .where(sql<string>`audit.metadata->>'subject'`, '=', SUBMIT_CODE_FAQ_SUBJECT)
+        .where(sql<string>`audit.metadata->>'subject'`, '=', subject)
         .limit(1)
         .executeTakeFirst()
 

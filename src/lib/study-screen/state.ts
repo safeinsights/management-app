@@ -73,14 +73,17 @@ export function projectStudyState(raw: RawStudyState): StudyState {
     // Neither persistence layer clears itself on submit, so a submitted study would otherwise
     // report Step 2 progress it can no longer resume.
     const isDraft = raw.status === 'DRAFT'
+    const hasAnyJob = raw.jobs.length > 0
 
     return {
         status: raw.status,
         isDraft,
-        hasStep2Progress: isDraft && (draftHasStep2Progress(raw) || raw.hasStep2CollabDoc),
+        // A job on a draft means the researcher launched the IDE from Explore example data, on Step 2.
+        hasStep2Progress: isDraft && (draftHasStep2Progress(raw) || raw.hasStep2CollabDoc || hasAnyJob),
         researcherAgreementsAcked: !!raw.researcherAgreementsAckedAt,
         reviewerAgreementsAcked: !!raw.reviewerAgreementsAckedAt,
-        hasAnyJob: raw.jobs.length > 0,
+        hasAnyJob,
+        hasCodeRound: hasAnyJob && (raw.status === 'APPROVED' || hasSubmittedCode),
         hasSubmittedCode,
         codeDecision,
         codeAwaitingDecision,
@@ -105,8 +108,8 @@ export const awaitingFilesDecisionOnError = (
     s: Pick<StudyState, 'resultsErrored' | 'resultsApproved' | 'resultsRejected'>,
 ): boolean => s.resultsErrored && !s.resultsApproved && !s.resultsRejected
 
-// The reviewer has released a decision on the outputs, whatever it was. Named apart from
-// hasOutputsDecision in @/lib/outputs-review, which asks the same question of raw job statuses.
+// The reviewer has released a decision on the outputs, whatever it was. The projected form of
+// hasOutputsDecision (@/lib/study-job-status), for the rule tables that read StudyState.
 export const isOutputsDecided = (s: Pick<StudyState, 'resultsApproved' | 'resultsRejected'>): boolean =>
     s.resultsApproved || s.resultsRejected
 

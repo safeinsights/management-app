@@ -1,0 +1,29 @@
+# Downloads the Trivy vulnerability DB once a day and saves it to the Actions cache. The
+# `infosec` job in checks.yml restores the newest copy and skips its own download, so PR runs
+# do not hit the mirror.gcr.io rate limit. Runs only on main, so PR code never writes this cache.
+name: Trivy DB
+
+on:
+    schedule:
+        - cron: '17 5 * * *'
+    workflow_dispatch: {}
+
+permissions:
+    contents: read
+
+jobs:
+    update:
+        timeout-minutes: 10
+        runs-on: ubuntu-latest
+        steps:
+            - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
+              with:
+                  version: v0.70.0
+                  cache: true
+            # Trivy tries ghcr.io when mirror.gcr.io fails with a temporary error.
+            - name: Download the vulnerability DB
+              run: trivy image --download-db-only --cache-dir "$GITHUB_WORKSPACE/.cache/trivy"
+            - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ github.workspace }}/.cache/trivy
+                  key: trivy-db-${{ github.run_id }}

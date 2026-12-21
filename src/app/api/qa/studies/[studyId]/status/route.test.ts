@@ -23,17 +23,19 @@ const storedFiles = vi.hoisted(() => new Map<string, Blob>())
 
 // Stubbed at @/server/storage, not @/server/aws: mocking the lower module leaves storage.ts bound
 // to the real S3 client.
-vi.mock('@/server/storage', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/storage')>()
+vi.mock(import('@/server/storage'), async (importOriginal) => {
+    const actual = await importOriginal()
     const { db } = await import('@/database')
     const { pathForStudyJob } = await import('@/lib/paths')
 
     const store = async (info: MinimalJobInfo, path: string, file: File, fileType: FileType) => {
         storedFiles.set(path, new Blob([await file.arrayBuffer()]))
-        return await db
+        const row = await db
             .insertInto('studyJobFile')
             .values({ path, name: file.name, studyJobId: info.studyJobId, fileType })
+            .returning(['id', 'createdAt'])
             .executeTakeFirstOrThrow()
+        return { ...row, stored: true }
     }
 
     // Plain functions, not vi.fn: mockReset would strip these implementations before each test.

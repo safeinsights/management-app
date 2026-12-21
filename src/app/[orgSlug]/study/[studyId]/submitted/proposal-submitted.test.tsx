@@ -437,12 +437,6 @@ describe('ProposalSubmitted', () => {
         // renders what the route hands it.
         it('renders the nav it is handed as links', () => {
             const nav: StepNav = {
-                back: {
-                    label: 'Previous step',
-                    href: Routes.studyEdit({ orgSlug: ORG_SLUG, studyId: study.id }),
-                    variant: 'subtle',
-                    testId: 'cta-previous-step',
-                },
                 forward: {
                     label: 'Next step',
                     href: Routes.studyCode({ orgSlug: ORG_SLUG, studyId: study.id }),
@@ -461,9 +455,6 @@ describe('ProposalSubmitted', () => {
                 />,
             )
 
-            const previous = screen.getByRole('link', { name: 'Previous step' })
-            expect(previous).toHaveAttribute('href', nav.back!.href)
-            expect(previous).toHaveAttribute('data-variant', 'subtle')
             const next = screen.getByRole('link', { name: 'Next step' })
             expect(next).toHaveAttribute('href', nav.forward!.href)
             expect(next).toHaveAttribute('data-variant', 'filled')

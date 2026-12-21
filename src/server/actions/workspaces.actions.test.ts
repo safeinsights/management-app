@@ -22,10 +22,11 @@ import * as path from 'node:path'
 import { pathForStarterCode } from '@/lib/paths'
 import { MAX_UPLOAD_FILE_BYTES } from '@/lib/types'
 import type { StudyJobStatus } from '@/database/types'
+import type { WorkspaceId } from '@/server/coder/types'
 
 // Echo the key back so a test can assert which S3 key gets signed.
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async (key: string) => `https://signed.example/${key}`),
@@ -42,16 +43,16 @@ describe('Workspace Actions', () => {
     const mockCoder = () =>
         // Spread the real module: a bare factory drops exports the actions import (e.g. the
         // starter-code copy) and the mock then leaks into every later test in this file.
-        vi.doMock('@/server/coder', async (importOriginal) => ({
-            ...(await importOriginal<typeof import('@/server/coder')>()),
-            createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' } })),
+        vi.doMock(import('@/server/coder'), async (importOriginal) => ({
+            ...(await importOriginal()),
+            createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' as WorkspaceId } })),
         }))
 
     beforeEach(() => {
         vi.resetModules()
 
-        vi.doMock('@/server/config', async (importOriginal) => {
-            const mod = await importOriginal<typeof import('@/server/config')>()
+        vi.doMock(import('@/server/config'), async (importOriginal) => {
+            const mod = await importOriginal()
             return {
                 ...mod,
                 CODER_DISABLED: false,
@@ -113,6 +114,26 @@ describe('Workspace Actions', () => {
         expect(result.files).toHaveLength(3)
         expect(result.files[0]).toHaveProperty('size')
         expect(result.files[0]).toHaveProperty('mtime')
+    })
+
+    test('listWorkspaceFilesAction leaves out the IDE assistant files (OTTER-1126)', async () => {
+        process.env.CODER_FILES = TEST_CODER_FILES
+
+        const { org, user } = await mockSessionWithTestData()
+        const { study } = await insertTestStudyJobData({ org, researcherId: user.id })
+
+        const studyDir = path.join(TEST_CODER_FILES, study.id)
+        await fs.mkdir(path.join(studyDir, '.claude'), { recursive: true })
+        await fs.writeFile(path.join(studyDir, 'main.py'), 'print("hello")')
+        await fs.writeFile(path.join(studyDir, 'README.md'), '# readme')
+        await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+        await fs.writeFile(path.join(studyDir, '.claude-context-hash'), 'abc123')
+
+        const { listWorkspaceFilesAction } = await import('./workspaces.actions')
+
+        const result = actionResult(await listWorkspaceFilesAction({ studyId: study.id }))
+
+        expect(result.files.map((f: { name: string }) => f.name).sort()).toEqual(['README.md', 'main.py'])
     })
 
     describe('listWorkspaceFileActivityAction (OTTER-778)', () => {
@@ -252,6 +273,35 @@ describe('Workspace Actions', () => {
             expect(result?.fileNames.sort()).toEqual(['helper.r', 'main.r'])
         })
 
+        test('leaves CLAUDE.md out of a submission that included it (OTTER-1126)', async () => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'PENDING-REVIEW',
+                jobStatus: 'INITIATED',
+            })
+            await db
+                .insertInto('studyJobFile')
+                .values([
+                    { studyJobId: job.id, name: 'main.r', path: `p/${job.id}/main.r`, fileType: 'MAIN-CODE' },
+                    {
+                        studyJobId: job.id,
+                        name: 'CLAUDE.md',
+                        path: `p/${job.id}/CLAUDE.md`,
+                        fileType: 'SUPPLEMENTAL-CODE',
+                    },
+                ])
+                .execute()
+            await insertTestJobStatus(job.id, 'CODE-SUBMITTED', { at: new Date('2026-01-01T00:00:00.000Z') })
+
+            const { getLastSubmissionInfoAction } = await import('./workspaces.actions')
+            const result = actionResult(await getLastSubmissionInfoAction({ studyId: study.id }))
+
+            expect(result?.mainFileName).toBe('main.r')
+            expect(result?.fileNames).toEqual(['main.r'])
+        })
+
         test('ignores a newer INITIATED round job and keeps the prior submission as the baseline', async () => {
             const { org, user } = await mockSessionWithTestData()
             const { study, job } = await insertTestStudyJobData({
@@ -330,6 +380,31 @@ describe('Workspace Actions', () => {
 
             expect((await jobCreatedAt(job.id)).getTime()).toBeGreaterThan(backdated.getTime())
         })
+
+        test('still re-anchors createdAt when the workspace holds only CLAUDE.md (OTTER-1126)', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+
+            const { org, user } = await mockSessionWithTestData()
+            const { study, job } = await insertTestStudyJobData({
+                org,
+                researcherId: user.id,
+                studyStatus: 'APPROVED',
+                jobStatus: 'INITIATED',
+            })
+
+            const backdated = new Date(Date.now() - 60_000)
+            await db.updateTable('studyJob').set({ createdAt: backdated }).where('id', '=', job.id).execute()
+
+            const studyDir = path.join(TEST_CODER_FILES, study.id)
+            await fs.mkdir(studyDir, { recursive: true })
+            await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+
+            const { ensureWorkspaceAction } = await import('./workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect((await jobCreatedAt(job.id)).getTime()).toBeGreaterThan(backdated.getTime())
+        })
     })
 
     // Spec rows 8 and 9: the round opens, and both badges leave "Proposal approved", at the first
@@ -394,6 +469,59 @@ describe('Workspace Actions', () => {
         })
     })
 
+    describe('explore example data on a draft', () => {
+        const studyAt = async (status: 'DRAFT' | 'PENDING-REVIEW') => {
+            const { org, user } = await mockSessionWithTestData()
+            const { study } = await insertTestStudyOnly({ org, researcherId: user.id, status })
+            return study
+        }
+
+        const jobCount = async (studyId: string) =>
+            (await db.selectFrom('studyJob').select('id').where('studyId', '=', studyId).execute()).length
+
+        test('a draft launches the IDE, which opens its round job', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+            const study = await studyAt('DRAFT')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            actionResult(await ensureWorkspaceAction({ studyId: study.id }))
+
+            expect(await jobCount(study.id)).toBe(1)
+        })
+
+        test('a draft cannot upload, so nothing reaches its workspace or its activity', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            const study = await studyAt('DRAFT')
+
+            const { uploadWorkspaceFileAction } = await import('@/server/actions/workspace-files.actions')
+            const result = await uploadWorkspaceFileAction({
+                studyId: study.id,
+                file: new File(['print(1)'], 'analysis.r', { type: 'text/plain' }),
+            })
+
+            expect(result).toHaveProperty('error.files', 'can only be uploaded once the proposal is approved')
+            expect(await jobCount(study.id)).toBe(0)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .execute()
+            expect(activity).toHaveLength(0)
+            await expect(fs.readFile(path.join(TEST_CODER_FILES, study.id, 'analysis.r'), 'utf8')).rejects.toThrow()
+        })
+
+        test('a submitted proposal can no longer launch the IDE', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            mockCoder()
+            const study = await studyAt('PENDING-REVIEW')
+
+            const { ensureWorkspaceAction } = await import('@/server/actions/workspaces.actions')
+            expect(await ensureWorkspaceAction({ studyId: study.id })).toHaveProperty('error')
+            expect(await jobCount(study.id)).toBe(0)
+        })
+    })
+
     // OTTER-719: the `load IDE` grant used to be unconditioned, so any lab member could read or
     // overwrite another lab's in-progress code. These exercise the RPC endpoints themselves.
     describe('server-owned file rules (OTTER-693)', () => {
@@ -450,6 +578,53 @@ describe('Workspace Actions', () => {
 
             actionResult(await deleteWorkspaceFileAction({ studyId: study.id, fileName: 'helper.r' }))
             await expect(fs.readFile(path.join(studyDir, 'helper.r'), 'utf8')).rejects.toThrow()
+        })
+
+        // OTTER-1126: a tab loaded before CLAUDE.md was hidden still offers its row.
+        test('refuses to star, read, edit or delete CLAUDE.md', async () => {
+            process.env.CODER_FILES = TEST_CODER_FILES
+            const { study } = await approvedStudy()
+
+            const studyDir = path.join(TEST_CODER_FILES, study.id)
+            await fs.mkdir(studyDir, { recursive: true })
+            await fs.writeFile(path.join(studyDir, 'CLAUDE.md'), '# assistant context')
+
+            const {
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            } = await import('./workspace-files.actions')
+            const fileName = 'CLAUDE.md'
+            const before = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+
+            for (const call of [
+                setMainCodeFileAction,
+                readWorkspaceFileAction,
+                recordWorkspaceFileEditAction,
+                deleteWorkspaceFileAction,
+            ]) {
+                expect((await call({ studyId: study.id, fileName })) ?? {}).toHaveProperty('error')
+            }
+
+            await expect(fs.readFile(path.join(studyDir, 'CLAUDE.md'), 'utf8')).resolves.toBe('# assistant context')
+            const after = await db
+                .selectFrom('study')
+                .select('mainCodeFileName')
+                .where('id', '=', study.id)
+                .executeTakeFirstOrThrow()
+            expect(after.mainCodeFileName).toBe(before.mainCodeFileName)
+            const activity = await db
+                .selectFrom('workspaceFileActivity')
+                .select('id')
+                .where('studyId', '=', study.id)
+                .where('fileName', '=', fileName)
+                .execute()
+            expect(activity).toHaveLength(0)
         })
 
         test('stamps the lab edit time on upload, set-main and delete without touching last_updated_at', async () => {
@@ -524,9 +699,12 @@ describe('Workspace Actions', () => {
         // Same spread-the-real-module reason as the sibling describe above: a bare factory drops
         // exports the actions import and leaks into every later test in this file.
         const mockCoder = () =>
-            vi.doMock('@/server/coder', async (importOriginal) => ({
-                ...(await importOriginal<typeof import('@/server/coder')>()),
-                createUserAndWorkspace: vi.fn(async () => ({ success: true, workspace: { id: 'ws-test' } })),
+            vi.doMock(import('@/server/coder'), async (importOriginal) => ({
+                ...(await importOriginal()),
+                createUserAndWorkspace: vi.fn(async () => ({
+                    success: true,
+                    workspace: { id: 'ws-test' as WorkspaceId },
+                })),
                 getCoderWorkspaceUrl: vi.fn(async () => 'https://coder.example/ws-test'),
             }))
 

@@ -1,0 +1,10 @@
+{
+    "depth": "standard",
+    "protectedPaths": [
+        "src/database/migrations/**",
+        "src/lib/permissions.ts",
+        "src/lib/routes/definitions.ts",
+        "Jenkinsfile",
+        "trivy.yaml"
+    ]
+}

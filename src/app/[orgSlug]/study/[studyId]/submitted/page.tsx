@@ -7,8 +7,9 @@ import { isSubmittedStudy } from '@/schema/study'
 import { renderScreenById } from '../_screens/render-screen'
 import { researcherPageGuard } from '../researcher-page-guard'
 import { currentDb } from '@/server/request-context'
+import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 
-export const metadata: Metadata = { title: 'Submit proposal' }
+export const metadata: Metadata = { title: SUBMIT_PROPOSAL_STEP.heading }
 
 // The proposal-status page whatever the study has done since: it is the anchor every code-phase
 // "Previous step" walks back to, so the screen is pinned rather than resolved (resolveScreen would

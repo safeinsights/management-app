@@ -80,7 +80,7 @@ const ViewAllToggle: FC<{ isVisible: boolean; expanded: boolean; onClick?: () =>
 
     return (
         <CollapseToggleLink
-            label={expanded ? 'Hide code files' : 'View all code files'}
+            label={expanded ? 'Hide submitted files' : 'View submitted files'}
             isExpanded={expanded}
             onClick={onClick}
             isVisible={isVisible}

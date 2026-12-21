@@ -21,8 +21,8 @@ import { provisionQaUser, createQaInvite, QaConflictError, QaInvalidRequestError
 
 beforeEach(enableClerkOrgSync)
 
-vi.mock('@/server/mailgun', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/mailgun')>()
+vi.mock(import('@/server/mailgun'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, deliver: vi.fn(async () => {}) }
 })
 

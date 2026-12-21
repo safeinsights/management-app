@@ -119,7 +119,7 @@ describe('StudyViewCode (/view/code)', () => {
             ['JOB-RUNNING', 'JOB-ERRORED'],
         ],
         ['the run errored before any enclave execution, before a files decision', ['JOB-ERRORED']],
-    ] as const)('shows the Code files section when %s', async (_description, statuses) => {
+    ] as const)('shows the Files section when %s', async (_description, statuses) => {
         const { org, study } = await seedCodeStudy([...statuses])
 
         const page = await StudyViewCode({

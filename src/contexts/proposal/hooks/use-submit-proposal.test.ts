@@ -12,6 +12,7 @@ import {
     it,
     renderHook,
     waitFor,
+    waitForPendingMutations,
     type Mock,
 } from '@/tests/unit.helpers'
 import { memoryRouter } from 'next-router-mock'
@@ -96,6 +97,34 @@ describe('useSubmitProposal', () => {
         })
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+    })
+
+    it('a double submit sends the proposal once and stays locked until the page leaves', async () => {
+        const { lab, studyId, user } = await createTestProposalDraft({ enclaveSlug: 'submit-double' })
+        const events = captureStudyEvents()
+
+        const { result } = renderHook(
+            () => {
+                const form = useForm<ProposalFormValues>({
+                    mode: 'controlled',
+                    initialValues: buildValidProposalValues(user.id),
+                })
+                return useSubmitProposal({ studyId, form })
+            },
+            { wrapper: createTestQueryWrapper() },
+        )
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.submitProposal()
+            result.current.submitProposal()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+        expect(events.events).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: SUBMIT_FAILURE_TITLE }))
+        expect(result.current.isSubmitting).toBe(true)
     })
 
     // OTTER-690: submit is the moment study.title becomes immutable, so a stale Step 2 copy

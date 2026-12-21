@@ -45,7 +45,10 @@ export type StudyState = {
     hasStep2Progress: boolean
     researcherAgreementsAcked: boolean
     reviewerAgreementsAcked: boolean
+    // A job row exists. A draft that explored example data has one too, so this alone is not code.
     hasAnyJob: boolean
+    // The job carries a code round: the proposal is approved, or code was submitted from it.
+    hasCodeRound: boolean
     hasSubmittedCode: boolean
     codeDecision: CodeDecisionStatus | null
     codeAwaitingDecision: boolean

@@ -5,17 +5,29 @@ import { useRouter } from 'next/navigation'
 import { captureException } from '@sentry/nextjs'
 import { useMutation } from '@/common'
 import { DECISION_GROUP_ID, FEEDBACK_INPUT_ID } from '@/components/study/outputs-decision-section'
-import { showOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
+import {
+    hideOutputsDecisionFailure,
+    showOutputsDecisionFailure,
+} from '@/components/study/outputs-decision-failure-notice'
+import { showToast } from '@/components/toast-notifications'
 import { countCharactersFromLexical, hasLexicalContent } from '@/lib/lexical'
 import { focusFirstInvalid } from '@/lib/focus-first-invalid'
 import { buildSharedFiles } from '@/lib/re-wrap-results'
+import { DECISION_NOTICES } from '@/lib/review-decision'
 import { Routes } from '@/lib/routes'
 import { actionResult } from '@/lib/utils'
-import { useOutputsDecisionMap } from '@/hooks/use-outputs-decision-map'
+import { useYjsDecisionMap } from '@/hooks/use-yjs-decision-map'
+import { OUTPUTS_DECISION_MAP_NAME } from '@/lib/collaboration-documents'
 import { useOutputsReviewFeedbackProvider } from '@/lib/realtime/outputs-review-feedback-provider-context'
 import { useTriggerStudyKickOut } from '@/hooks/use-study-status-on-reconnect'
 import { useStudyEvents } from '@/hooks/use-study-events'
-import { OUTPUTS_DECISION_ERRORS, OUTPUTS_FEEDBACK_MAX_CHARACTERS, type OutputsDecision } from '@/lib/outputs-review'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
+import {
+    OUTPUTS_DECISION_ERRORS,
+    OUTPUTS_DECISIONS,
+    OUTPUTS_FEEDBACK_MAX_CHARACTERS,
+    type OutputsDecision,
+} from '@/lib/outputs-review'
 import type { JobFileInfo } from '@/lib/types'
 import { submitOutputsDecisionAction } from '@/server/actions/study-job.actions'
 import { queryKeys } from '@/lib/query-keys'
@@ -46,7 +58,14 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
     const [feedback, setFeedback] = useState('')
     const [selected, setSelected] = useState<OutputsDecision | null>(null)
     // The feedback restores itself from the collaborative document; the radio needs this (OTTER-758).
-    const { pushDecision } = useOutputsDecisionMap({ provider, selected, onRestore: setSelected })
+    const { select } = useYjsDecisionMap({
+        provider,
+        mapName: OUTPUTS_DECISION_MAP_NAME,
+        decisions: OUTPUTS_DECISIONS,
+        selected,
+        onSelect: setSelected,
+        onRestore: setSelected,
+    })
     // Not raised on blur: the message inserts a line that shifts "Submit decision" between
     // mousedown and mouseup, so the click misses and the reviewer has to click twice.
     const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false)
@@ -71,7 +90,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
     const feedbackError = resolveFeedbackError()
     const decisionError = hasAttemptedSubmit && selected === null ? OUTPUTS_DECISION_ERRORS.decisionMissing : undefined
 
-    const { mutate: submit, isPending } = useMutation({
+    const mutation = useMutation({
         mutationFn: async (decision: OutputsDecision) => {
             // Only the sharing branch re-wraps; buildSharedFiles would throw on a missing AES key.
             const sharedFiles = decision === 'share-outputs' ? await buildSharedFiles(studyId, decryptedFiles) : []
@@ -88,6 +107,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
             )
         },
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
+        onMutate: hideOutputsDecisionFailure,
         onError: async (error) => {
             // Not reportMutationError: that appends a Sentry reference to copy the card specifies
             // exactly, and an action id is not something the reviewer can act on.
@@ -103,6 +123,7 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
             showOutputsDecisionFailure({ error, isSaved: isFeedbackSaved() })
         },
         onSuccess: () => {
+            showToast(DECISION_NOTICES.submitted)
             setConfirming(null)
 
             // The action's refresh() re-runs the server components in its own response, which
@@ -110,6 +131,8 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
             router.push(Routes.studyReview({ orgSlug, studyId }))
         },
     })
+
+    const { submit, isSubmitting } = useSubmitOnce(mutation)
 
     const attemptSubmit = useCallback(() => {
         setHasAttemptedSubmit(true)
@@ -124,14 +147,6 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         setConfirming(selected)
     }, [isEmpty, isOverLimit, selected])
 
-    const onSelect = useCallback(
-        (next: OutputsDecision) => {
-            setSelected(next)
-            pushDecision(next)
-        },
-        [pushDecision],
-    )
-
     const confirmSubmit = useCallback(() => {
         if (confirming) submit(confirming)
     }, [confirming, submit])
@@ -142,12 +157,14 @@ export function useOutputsDecision({ orgSlug, studyId, jobId, labName, decrypted
         feedbackError,
         characterCount,
         selected,
-        onSelect,
+        onSelect: select,
         decisionError,
         confirming,
         closeModal: () => setConfirming(null),
         attemptSubmit,
         confirmSubmit,
-        isSubmitting: isPending,
+        // onSuccess closes the modal, so this keeps Submit decision from reopening it before the page
+        // leaves, where the guard would silently drop the confirm.
+        isSubmitting,
     }
 }

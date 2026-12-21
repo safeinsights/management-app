@@ -60,7 +60,7 @@ describe('ResubmitStudyCodePage', () => {
         expect(header).not.toHaveTextContent(study.title!)
     })
 
-    it('renders the Code files section with the secondary text unique to this page', async () => {
+    it('renders the Files section with the secondary text unique to this page', async () => {
         const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
         const { study, job } = await insertTestStudyJobData({
             org,
@@ -77,7 +77,7 @@ describe('ResubmitStudyCodePage', () => {
         renderWithProviders(page!)
         // Nested in the step header's card rather than a card of its own, per the design.
         const section = within(screen.getByTestId('proposal-section-header')).getByTestId('your-files-section')
-        expect(section).toHaveTextContent('Code files')
+        expect(within(section).getByRole('heading', { name: 'Files' })).toBeInTheDocument()
         expect(section).toHaveTextContent(
             'View and manage your code files. You can update files, delete them, or upload new ones.',
         )

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { vi } from 'vitest'
 import {
     act,
@@ -9,6 +10,7 @@ import {
     describe,
     expect,
     insertTestStudyJobData,
+    insertTestStudyOnly,
     it,
     mockSessionWithTestData,
     renderHook,
@@ -20,11 +22,38 @@ import {
 import { memoryRouter } from 'next-router-mock'
 import { notifications } from '@mantine/notifications'
 import { Routes } from '@/lib/routes'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import { useProposalReviewMutation } from './use-proposal-review-mutation'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { STATUS_CHECK_FAILURE_TITLE, StudyKickOutProvider } from '@/hooks/use-study-status-on-reconnect'
 
 const validFeedback = buildFeedback(60)
 const REVIEW_VERSION = 1
+
+// The proposal review page mounts the hook inside this provider, so a refused submit can ask the
+// server whether the round is still open.
+const kickOutWrapper = (studyId: string, orgSlug: string) => {
+    const QueryWrapper = createTestQueryWrapper()
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryWrapper>
+            <StudyKickOutProvider
+                studyId={studyId}
+                orgSlug={orgSlug}
+                editableStatuses={['PENDING-REVIEW']}
+                redirectTarget="studyReview"
+            >
+                {children}
+            </StudyKickOutProvider>
+        </QueryWrapper>
+    )
+    return Wrapper
+}
+
+const setPendingReviewStudy = async () => {
+    const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
+    const { study } = await insertTestStudyJobData({ org, researcherId: user.id, studyStatus: 'PENDING-REVIEW' })
+    return { org, study }
+}
 
 describe('useProposalReviewMutation', () => {
     let tabId: string
@@ -148,8 +177,6 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        // Promoting out of PENDING-REVIEW forces the action's editable-status guard to reject.
-        await setTestStudyStatus(study.id, 'APPROVED')
         const events = captureStudyEvents()
 
         const { result } = renderHook(
@@ -163,7 +190,7 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+            result.current.submitReview({ decision: 'approve', feedback: '' })
         })
         await waitFor(() => expect(notifications.show).toHaveBeenCalled())
 
@@ -176,7 +203,7 @@ describe('useProposalReviewMutation', () => {
         expect(memoryRouter.asPath).toBe('/start')
 
         const after = await db.selectFrom('study').select('status').where('id', '=', study.id).executeTakeFirstOrThrow()
-        expect(after.status).toBe('APPROVED')
+        expect(after.status).toBe('PENDING-REVIEW')
     })
 
     it('fires the caller-supplied onError callback alongside the hook-level one', async () => {
@@ -187,7 +214,6 @@ describe('useProposalReviewMutation', () => {
             studyStatus: 'PENDING-REVIEW',
             jobStatus: 'CODE-SUBMITTED',
         })
-        await setTestStudyStatus(study.id, 'APPROVED')
 
         const callerOnError = vi.fn()
 
@@ -202,7 +228,7 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'approve', feedback: validFeedback }, { onError: callerOnError })
+            result.current.submitReview({ decision: 'approve', feedback: '' }, { onError: callerOnError })
         })
         await waitFor(() => expect(notifications.show).toHaveBeenCalled())
 
@@ -210,12 +236,7 @@ describe('useProposalReviewMutation', () => {
     })
 
     it('a double submit records one decision and shows no failure toast', async () => {
-        const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: user.id,
-            studyStatus: 'PENDING-REVIEW',
-        })
+        const { org, study } = await setPendingReviewStudy()
         const events = captureStudyEvents()
 
         const { result } = renderHook(
@@ -249,13 +270,7 @@ describe('useProposalReviewMutation', () => {
     })
 
     it('a failed submit lets the reviewer try again', async () => {
-        const { user, org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
-        const { study } = await insertTestStudyJobData({
-            org,
-            researcherId: user.id,
-            studyStatus: 'PENDING-REVIEW',
-        })
-        await setTestStudyStatus(study.id, 'APPROVED')
+        const { org, study } = await setPendingReviewStudy()
 
         const { result } = renderHook(
             () =>
@@ -268,13 +283,12 @@ describe('useProposalReviewMutation', () => {
         )
 
         await act(async () => {
-            result.current.submitReview({ decision: 'reject', feedback: validFeedback })
+            result.current.submitReview({ decision: 'reject', feedback: '' })
         })
         await waitForPendingMutations()
         expect(notifications.show).toHaveBeenCalledWith(
             expect.objectContaining({ title: 'Decision could not be submitted' }),
         )
-        await setTestStudyStatus(study.id, 'PENDING-REVIEW')
 
         await act(async () => {
             result.current.submitReview({ decision: 'reject', feedback: validFeedback })
@@ -287,5 +301,86 @@ describe('useProposalReviewMutation', () => {
                 .executeTakeFirstOrThrow()
             expect(updated.status).toBe('REJECTED')
         })
+    })
+
+    it('a refused submit on a decided proposal closes the page with the decided notice', async () => {
+        const { org, study } = await setPendingReviewStudy()
+        // Decided elsewhere after this tab opened.
+        await setTestStudyStatus(study.id, 'APPROVED')
+        const events = captureStudyEvents()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+        })
+        await waitForPendingMutations()
+
+        expect(notifications.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+                id: REVIEW_DECIDED_NOTIFICATION_ID,
+                'data-toast-kind': 'info',
+                title: 'Decision submitted',
+                message:
+                    'A decision has already been submitted for this review. No further edits are allowed at this point.',
+            }),
+        )
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: 'Decision could not be submitted' }),
+        )
+        expect(memoryRouter.asPath).toBe(Routes.studyReview({ orgSlug: org.slug, studyId: study.id }))
+        expect(events.events).toEqual([])
+    })
+
+    it('a failure while the proposal round is open still offers Try again', async () => {
+        const { org, study } = await setPendingReviewStudy()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: '' })
+        })
+        await waitForPendingMutations()
+
+        expect(notifications.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+                title: 'Decision could not be submitted',
+                message: 'Your work is saved. Try again.',
+            }),
+        )
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+        expect(memoryRouter.asPath).toBe('/start')
+    })
+
+    it('a failed status check after a failed proposal submit shows one generic failure and stays', async () => {
+        const { org } = await mockSessionWithTestData({ orgSlug: 'openstax', orgType: 'enclave' })
+        // Another org's study, so both the submit and the status check are refused.
+        const { study } = await insertTestStudyOnly()
+
+        const { result } = renderHook(
+            () => useProposalReviewMutation({ studyId: study.id, orgSlug: org.slug, reviewVersion: REVIEW_VERSION }),
+            { wrapper: kickOutWrapper(study.id, org.slug) },
+        )
+
+        await act(async () => {
+            result.current.submitReview({ decision: 'approve', feedback: validFeedback })
+        })
+        await waitForPendingMutations()
+
+        const failureToasts = (notifications.show as Mock).mock.calls.filter(
+            ([arg]) => (arg as { title?: string }).title === 'Decision could not be submitted',
+        )
+        expect(failureToasts).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
+        expect(notifications.show).not.toHaveBeenCalledWith(
+            expect.objectContaining({ title: STATUS_CHECK_FAILURE_TITLE }),
+        )
+        expect(memoryRouter.asPath).toBe('/start')
     })
 })

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { StudyJobStatus } from '@/database/types'
 import {
+    hasOutputsDecision,
     currentExecutionStage,
     latestCodeChangeIsSubmission,
     latestStatusAt,
@@ -216,5 +217,18 @@ describe('latestStatusAt', () => {
                 'RUN-COMPLETE',
             ),
         ).toBe('2026-07-21T09:00:00Z')
+    })
+})
+
+describe('hasOutputsDecision', () => {
+    it('is true once the outputs were approved or rejected', () => {
+        expect(hasOutputsDecision(['RUN-COMPLETE', 'FILES-APPROVED'])).toBe(true)
+        expect(hasOutputsDecision(['RUN-COMPLETE', 'FILES-REJECTED'])).toBe(true)
+    })
+
+    it('is false before any outputs decision', () => {
+        expect(hasOutputsDecision(['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE'])).toBe(false)
+        expect(hasOutputsDecision(['JOB-ERRORED'])).toBe(false)
+        expect(hasOutputsDecision([])).toBe(false)
     })
 })

@@ -6,8 +6,16 @@ import {
     renderToServerHtml,
     renderWithProviders,
     screen,
+    userEvent,
+    vi,
 } from '@/tests/unit.helpers'
-import { STATUS_ALERT_SEPARATOR, StatusAlert, statusAlertTitle, type StatusAlertVariant } from './status-alert'
+import {
+    STATUS_ALERT_SEPARATOR,
+    StaticAlert,
+    StatusAlert,
+    statusAlertTitle,
+    type StatusAlertVariant,
+} from './status-alert'
 
 describe('statusAlertTitle', () => {
     it('appends the date after the separator', () => {
@@ -125,6 +133,27 @@ describe('StatusAlert', () => {
         expect(getComputedStyle(icon as Element).color).toBe('#7e241e')
     })
 
+    it('runs a lead-in inline in the body when there is no title, with no dismiss button', () => {
+        renderWithProviders(
+            <StatusAlert variant="informative">
+                <strong>Important:</strong> Read this first
+            </StatusAlert>,
+        )
+        expect(screen.getByTestId('status-alert')).toHaveTextContent(/^Important: Read this first$/)
+        expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    })
+
+    it('offers a dismiss button when given onClose', async () => {
+        const onClose = vi.fn()
+        renderWithProviders(
+            <StatusAlert variant="informative" onClose={onClose}>
+                Read this first
+            </StatusAlert>,
+        )
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Dismiss' }))
+        expect(onClose).toHaveBeenCalledOnce()
+    })
+
     it('is a region named by its title, not a live region, unless announcing is requested', () => {
         renderWithProviders(
             <StatusAlert variant="action" title="Action needed">
@@ -150,5 +179,14 @@ describe('StatusAlert', () => {
         // Mantine's Alert defaults to role="alert", an implicitly assertive region.
         expect(alert).toHaveAttribute('role', 'status')
         expect(alert).toHaveAttribute('aria-atomic', 'true')
+    })
+})
+
+describe('StaticAlert', () => {
+    it('is a note, not an alert that talks over the route-title announcement', () => {
+        renderWithProviders(<StaticAlert title="Code review is closed">No further edits.</StaticAlert>)
+
+        expect(screen.getByRole('note')).toHaveTextContent('No further edits.')
+        expect(screen.queryByRole('alert')).toBeNull()
     })
 })

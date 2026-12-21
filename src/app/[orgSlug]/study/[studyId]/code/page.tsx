@@ -12,7 +12,8 @@ import {
 } from '@/lib/study-screen'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { Routes } from '@/lib/routes'
-import { hasViewedSubmitCodeFaq } from '@/server/db/queries'
+import { hasUserViewed } from '@/server/db/queries'
+import { SUBMIT_CODE_FAQ_SUBJECT } from '@/lib/audit-subjects'
 import { sessionFromClerk } from '@/server/clerk'
 import { ensureStarterCodePreloadAction } from '@/server/actions/workspaces.actions'
 import logger from '@/lib/logger'
@@ -65,7 +66,7 @@ export default async function StudyCodeUploadRoute(props: { params: Promise<{ st
     // reads the caller's own history.
     const session = await sessionFromClerk()
     const [hasViewedFaq, videoDurationMinutes] = await Promise.all([
-        session ? hasViewedSubmitCodeFaq(session.user.id) : true,
+        session ? hasUserViewed(session.user.id, SUBMIT_CODE_FAQ_SUBJECT) : true,
         fetchVideoDurationMinutes(IDE_ONBOARDING_VIDEO_URL),
     ])
     const isFirstVisit = !hasViewedFaq

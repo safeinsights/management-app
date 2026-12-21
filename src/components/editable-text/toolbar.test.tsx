@@ -1,4 +1,14 @@
-import { renderWithProviders, screen, act, waitFor, userEvent, describe, it, expect } from '@/tests/unit.helpers'
+import {
+    renderWithProviders,
+    screen,
+    act,
+    waitFor,
+    userEvent,
+    fireEvent,
+    describe,
+    it,
+    expect,
+} from '@/tests/unit.helpers'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getRoot, $isElementNode, $isTextNode, type LexicalEditor } from 'lexical'
 import { SingleUserEditor } from './single-user-editor'
@@ -57,12 +67,17 @@ function selectAllText(editor: LexicalEditor) {
     })
 }
 
-async function insertLinkViaToolbar(url: string) {
+async function typeLinkUrl(url: string) {
     const user = userEvent.setup()
     await user.click(screen.getByLabelText('Link'))
     const input = await screen.findByPlaceholderText('https://')
     await user.clear(input)
     await user.type(input, url)
+    return { user, input }
+}
+
+async function insertLinkViaToolbar(url: string) {
+    const { user } = await typeLinkUrl(url)
     await user.click(screen.getByLabelText('Apply link'))
 }
 
@@ -89,5 +104,33 @@ describe('Toolbar link insertion', () => {
         // The link editor closing is the signal that submitLink ran.
         await waitFor(() => expect(screen.queryByPlaceholderText('https://')).toBeNull())
         expect(container.querySelector('a')).toBeNull()
+    })
+
+    // happy-dom never delivers Enter's default edit to Lexical, so the cancelled keydown is the check
+    // that a browser cannot replace the selection with a paragraph (OTTER-1055).
+    it('applies the link on Enter and keeps the selected text', async () => {
+        const { container, editor } = await renderEditorWithText('toolbar-3', 'hello world')
+        selectAllText(editor)
+
+        const { input } = await typeLinkUrl('https://example.com')
+        expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+
+        await waitFor(() => expect(container.querySelector('a')).not.toBeNull())
+        const anchor = container.querySelector('a')!
+        expect(anchor.getAttribute('href')).toBe('https://example.com')
+        expect(anchor.textContent).toBe('hello world')
+        expect(screen.queryByPlaceholderText('https://')).toBeNull()
+    })
+
+    it('keeps the selected text when Enter submits an invalid URL', async () => {
+        const { container, editor } = await renderEditorWithText('toolbar-4', 'hello world')
+        selectAllText(editor)
+
+        const { input } = await typeLinkUrl('notaurl')
+        expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false)
+
+        await waitFor(() => expect(screen.queryByPlaceholderText('https://')).toBeNull())
+        expect(container.querySelector('a')).toBeNull()
+        expect(container.querySelector('[contenteditable="true"]')?.textContent).toBe('hello world')
     })
 })

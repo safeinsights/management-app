@@ -210,12 +210,33 @@ describe('projectStudyState', () => {
         expect(s.hasStep2Progress).toBe(true)
     })
 
+    // Launching the IDE from Explore example data opens a round job before any proposal text exists.
+    it('hasStep2Progress: true for a draft whose only progress is a job from exploring example data', () => {
+        const s = projectStudyState(raw({ status: 'DRAFT', jobs: [job(ID1, ['INITIATED'])] }))
+        expect(s.hasStep2Progress).toBe(true)
+    })
+
+    it('hasCodeRound: a job counts once the proposal is approved or code was submitted from it', () => {
+        const explored = [job(ID1, ['INITIATED'])]
+        for (const status of ['DRAFT', 'PENDING-REVIEW', 'CHANGE-REQUESTED', 'REJECTED'] as const) {
+            const s = projectStudyState(raw({ status, jobs: explored }))
+            expect(s.hasAnyJob).toBe(true)
+            expect(s.hasCodeRound).toBe(false)
+        }
+        expect(projectStudyState(raw({ status: 'APPROVED' })).hasCodeRound).toBe(false)
+        expect(projectStudyState(raw({ status: 'APPROVED', jobs: explored })).hasCodeRound).toBe(true)
+        // A code rejection that ended the study left it REJECTED with its submitted code.
+        const rejected = raw({ status: 'REJECTED', jobs: [job(ID1, ['CODE-SUBMITTED', 'CODE-REJECTED'])] })
+        expect(projectStudyState(rejected).hasCodeRound).toBe(true)
+    })
+
     // Neither persistence layer clears itself on submit, so the projection has to gate.
-    it('hasStep2Progress: false for every non-DRAFT status, from either layer', () => {
+    it('hasStep2Progress: false for every non-DRAFT status, from any layer', () => {
         const statuses: RawStudyState['status'][] = ['PENDING-REVIEW', 'APPROVED', 'REJECTED', 'CHANGE-REQUESTED']
         for (const status of statuses) {
             expect(projectStudyState(raw({ status, piUserId: 'pi-1' })).hasStep2Progress).toBe(false)
             expect(projectStudyState(raw({ status, hasStep2CollabDoc: true })).hasStep2Progress).toBe(false)
+            expect(projectStudyState(raw({ status, jobs: [job(ID1, ['INITIATED'])] })).hasStep2Progress).toBe(false)
         }
     })
 })

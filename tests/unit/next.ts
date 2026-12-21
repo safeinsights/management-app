@@ -1,10 +1,15 @@
 import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error'
 import * as RouterMock from 'next-router-mock'
+import { vi } from 'vitest'
 
 export const mockPathname = (path: string) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(RouterMock as any).memoryRouter.setCurrentUrl(path)
 }
+
+// A push that never settles, like a slow destination page: a transition around it stays pending.
+export const holdRouterPush = () =>
+    vi.spyOn(RouterMock.memoryRouter, 'push').mockReturnValue(new Promise<boolean>(() => undefined))
 
 export const flushDeferred = () => globalThis.__flushDeferred()
 

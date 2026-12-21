@@ -7,12 +7,12 @@ import { assertDecisionFeedback } from './decision-feedback'
 import { isEncryptedArtifact, isEncryptedLogType } from '@/lib/file-type-helpers'
 import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import {
-    hasOutputsDecision,
     hasReviewableOutputs,
     OUTPUTS_FEEDBACK_FIELD_TITLE,
     OUTPUTS_FEEDBACK_MAX_CHARACTERS,
     toOutputsReviewDecision,
 } from '@/lib/outputs-review'
+import { hasOutputsDecision } from '@/lib/study-job-status'
 import { sharedFileSchema, type SharedFile } from '@/lib/types'
 import { isSessionOrgMember } from '@/lib/utils'
 import type { FileType } from '@/database/types'

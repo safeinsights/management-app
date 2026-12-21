@@ -9,7 +9,7 @@ export const VERIFY_OUTPUTS_STEP: PageHeaderStep = { label: 'Step 4', heading: '
 export const REVIEW_OUTPUTS_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Review outputs' }
 export const SUBMIT_CODE_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Submit code' }
 export const EDIT_CODE_STEP: PageHeaderStep = { label: 'Step 3', heading: 'Edit code' }
-export const STUDY_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Study proposal' }
+export const SUBMIT_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Submit proposal' }
 export const EDIT_PROPOSAL_STEP: PageHeaderStep = { label: 'Step 2', heading: 'Edit proposal' }
 export const SET_UP_STUDY_STEP: PageHeaderStep = { label: 'Step 1', heading: 'Set up study' }
 
@@ -20,6 +20,8 @@ type ProposalStepHeaderProps = {
     children?: ReactNode
     /** Sits opposite the heading; /resubmit puts Launch IDE there. */
     action?: ReactNode
+    /** False when tabs follow the header: their strip already separates it from the content. */
+    hasRule?: boolean
 }
 
 const HeaderDivider: FC<{ isVisible: boolean }> = ({ isVisible }) => {
@@ -28,10 +30,17 @@ const HeaderDivider: FC<{ isVisible: boolean }> = ({ isVisible }) => {
     return <Divider my="lg" data-testid="proposal-header-divider" />
 }
 
-export function ProposalStepHeader({ stepLabel, heading, banner, children, action }: ProposalStepHeaderProps) {
+export function ProposalStepHeader({
+    stepLabel,
+    heading,
+    banner,
+    children,
+    action,
+    hasRule = true,
+}: ProposalStepHeaderProps) {
     // The rule separates the header from what follows inside the same card, so a header with
     // nothing below must not end in one (OTTER-755).
-    const hasContentBelowRule = Boolean(banner) || Boolean(children)
+    const hasContentBelowRule = hasRule && (Boolean(banner) || Boolean(children))
 
     return (
         <Paper p="xxl" data-testid="proposal-section-header">

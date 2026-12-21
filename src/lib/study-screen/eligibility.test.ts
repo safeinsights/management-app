@@ -6,6 +6,7 @@ import {
     canResearcherChangeCodeFiles,
     canResearcherResubmitCode,
     canResearcherSubmitCodeForReview,
+    canResearcherUploadCodeFiles,
     isCodeResubmissionInDraft,
 } from './eligibility'
 
@@ -162,6 +163,36 @@ describe('canResearcherChangeCodeFiles', () => {
         expect(canChangeFiles([job(ID, ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE', 'FILES-REJECTED'])])).toBe(
             true,
         )
+    })
+})
+
+describe('eligibility by proposal status', () => {
+    const before = (status: RawStudyState['status'], jobs: RawJob[] = []) =>
+        projectStudyState({ ...stateFor(jobs), status })
+    const EXPLORED = [job(ID, ['INITIATED'])]
+
+    it('lets a draft change files in the IDE, with or without a job from exploring', () => {
+        expect(canResearcherChangeCodeFiles(before('DRAFT'))).toBe(true)
+        expect(canResearcherChangeCodeFiles(before('DRAFT', EXPLORED))).toBe(true)
+    })
+
+    it('refuses a draft both uploads and a code submission, even once it has explored', () => {
+        expect(canResearcherUploadCodeFiles(before('DRAFT', EXPLORED))).toBe(false)
+        expect(canResearcherSubmitCodeForReview(before('DRAFT', EXPLORED))).toBe(false)
+    })
+
+    it.each(['PENDING-REVIEW', 'CHANGE-REQUESTED', 'REJECTED'] as const)(
+        'locks the files of a %s proposal that explored before submitting',
+        (status) => {
+            expect(canResearcherChangeCodeFiles(before(status, EXPLORED))).toBe(false)
+            expect(canResearcherUploadCodeFiles(before(status, EXPLORED))).toBe(false)
+            expect(canResearcherSubmitCodeForReview(before(status, EXPLORED))).toBe(false)
+        },
+    )
+
+    it('opens uploads once approved, and closes them with the submission', () => {
+        expect(canResearcherUploadCodeFiles(before('APPROVED', EXPLORED))).toBe(true)
+        expect(canResearcherUploadCodeFiles(before('APPROVED', [job(ID, ['CODE-SUBMITTED'])]))).toBe(false)
     })
 })
 

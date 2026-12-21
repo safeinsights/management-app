@@ -1,5 +1,6 @@
-import { Group, Loader, Text } from '@mantine/core'
-import { CheckCircleIcon, WarningCircleIcon, XCircleIcon } from '@phosphor-icons/react/dist/ssr'
+import { Badge, Group, Loader, Text, Tooltip } from '@mantine/core'
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr'
+import { InfoIcon } from '@/components/icons'
 import type { JobScanResult } from '@/server/db/queries'
 import { semanticColor } from '@/theme/tokens'
 import { AnalysisPanel, ExpandableDetails } from './analysis-panel'
@@ -8,22 +9,19 @@ export function isScanPending(scan: JobScanResult | null | undefined) {
     return scan?.semgrep == null
 }
 
-function ScanResult({ scan, hasError }: { scan: JobScanResult | null; hasError: boolean }) {
+const SCAN_VERDICTS = {
+    PASSED: { label: 'Passed', color: 'green', textColor: semanticColor('success.text') },
+    FAILED: { label: 'Needs review', color: 'yellow', textColor: semanticColor('warning.text') },
+}
+
+function ScanVerdict({ scan, hasError }: { scan: JobScanResult | null; hasError: boolean }) {
     const status = scan?.semgrep ?? null
-    if (status === 'PASSED') {
+    if (status === 'PASSED' || status === 'FAILED') {
+        const verdict = SCAN_VERDICTS[status]
         return (
-            <Group gap="xs" c={semanticColor('success.text')} role="status">
-                <CheckCircleIcon size={20} weight="fill" aria-label="Passed" />
-                <Text size="sm">Semgrep: Passed</Text>
-            </Group>
-        )
-    }
-    if (status === 'FAILED') {
-        return (
-            <Group gap="xs" c={semanticColor('error.text')} role="status">
-                <XCircleIcon size={20} weight="fill" aria-label="Failed" />
-                <Text size="sm">Semgrep: Failed</Text>
-            </Group>
+            <Badge component="span" variant="outline" color={verdict.color} c={verdict.textColor} role="status">
+                {verdict.label}
+            </Badge>
         )
     }
     if (status == null && !hasError) {
@@ -42,6 +40,32 @@ function ScanResult({ scan, hasError }: { scan: JobScanResult | null; hasError: 
             <Text size="sm" c="dimmed">
                 {scanUnavailableLabel(status)}
             </Text>
+        </Group>
+    )
+}
+
+// The tooltip is not in the DOM until it opens, so it opens on focus and touch as well as hover.
+function SemgrepScanInfo() {
+    return (
+        <Tooltip
+            label="Scans R and Python code for risky patterns and security issues like hard-coded credentials or injection risks."
+            events={{ hover: true, focus: true, touch: true }}
+            multiline
+            maw={250}
+        >
+            <InfoIcon size={16} aria-label="About the Semgrep scan" />
+        </Tooltip>
+    )
+}
+
+function ScanResult({ scan, hasError }: { scan: JobScanResult | null; hasError: boolean }) {
+    return (
+        <Group gap="lg">
+            <Group gap="xxs" wrap="nowrap">
+                <Text size="sm">Semgrep scan</Text>
+                <SemgrepScanInfo />
+            </Group>
+            <ScanVerdict scan={scan} hasError={hasError} />
         </Group>
     )
 }
@@ -96,8 +120,8 @@ function ScanDetails({ details }: { details: string | null }) {
 export function SecurityScanPanel({ scan, hasError }: { scan: JobScanResult | null; hasError: boolean }) {
     return (
         <AnalysisPanel
-            title="Security scan results"
-            description="Automated security scan of submitted code files."
+            title="Security scan log"
+            description="Automated scans check code for certain kinds of vulnerabilities. Scan coverage varies by programming language. Not a substitute for independent review."
             testId="security-scan-results"
         >
             <ScanResult scan={scan} hasError={hasError} />

@@ -25,7 +25,13 @@ describe('resolveDashboardAction (researcher)', () => {
     it('APPROVED with a baseline job, no code submitted → /code', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasSubmittedCode: false }),
+            dstate({
+                status: 'APPROVED',
+                isDraft: false,
+                hasAnyJob: true,
+                hasCodeRound: true,
+                hasSubmittedCode: false,
+            }),
             ctx,
         )
         expect(a.href).toContain('/code')
@@ -37,6 +43,7 @@ describe('resolveDashboardAction (researcher)', () => {
                 status: 'APPROVED',
                 isDraft: false,
                 hasAnyJob: true,
+                hasCodeRound: true,
                 hasSubmittedCode: false,
                 nextCodeRoundInDraft: true,
             }),
@@ -48,7 +55,7 @@ describe('resolveDashboardAction (researcher)', () => {
     it('job activity with code submitted → /view', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasSubmittedCode: true }),
+            dstate({ status: 'APPROVED', isDraft: false, hasAnyJob: true, hasCodeRound: true, hasSubmittedCode: true }),
             ctx,
         )
         expect(a.href).toContain('/view')
@@ -70,14 +77,24 @@ describe('resolveDashboardAction (researcher)', () => {
         )
         expect(a.href).toContain('/submitted')
     })
-    it('REJECTED with job activity → /view', () => {
+    // A code rejection that ended the study left it REJECTED, with the code it rejected.
+    it('REJECTED with submitted code → /view', () => {
         const a = resolveDashboardAction(
             'researcher',
-            dstate({ status: 'REJECTED', isDraft: false, hasAnyJob: true }),
+            dstate({ status: 'REJECTED', isDraft: false, hasAnyJob: true, hasCodeRound: true, hasSubmittedCode: true }),
             ctx,
         )
-        expect(a.href).toContain('/view')
+        expect(a.href).toBe(Routes.studyView(ctx))
     })
+
+    // A draft that explored example data keeps its job through review, so only approval sends it on.
+    it.each(['PENDING-REVIEW', 'CHANGE-REQUESTED', 'REJECTED'] as const)(
+        '%s with a job from exploring example data → /submitted',
+        (status) => {
+            const a = resolveDashboardAction('researcher', dstate({ status, isDraft: false, hasAnyJob: true }), ctx)
+            expect(a.href).toBe(Routes.studySubmitted(ctx))
+        },
+    )
     it('PENDING-REVIEW, no job → /submitted', () => {
         const a = resolveDashboardAction(
             'researcher',

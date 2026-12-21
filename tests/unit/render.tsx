@@ -7,9 +7,9 @@ import { YjsWebsocketProvider } from '@/lib/realtime/yjs-websocket-context'
 import { useSession as useAppSession } from '@/hooks/session'
 // eslint-disable-next-line no-restricted-imports
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import * as RouterMock from 'next-router-mock'
-import { FC, ReactElement, ReactNode, isValidElement, useEffect } from 'react'
+import { FC, ReactElement, ReactNode, isValidElement, useEffect, useState } from 'react'
 import { renderToString } from 'react-dom/server'
 import { vi } from 'vitest'
 import { getMockedLayoutUserInfo } from './layout-user-info'
@@ -77,6 +77,20 @@ const withTestProviders = (ui: ReactElement, options?: ProviderOptions) => (
 
 export const renderWithProviders = (ui: ReactElement, options?: Parameters<typeof render>[1] & ProviderOptions) =>
     render(withTestProviders(ui, options), options)
+
+/** Hands the mounted page the server's next render, as `router.refresh()` does: same tree, new props. */
+export function renderRefreshable(first: ReactElement, options?: Parameters<typeof renderWithProviders>[1]) {
+    const page = { show: (_next: ReactElement) => {} }
+    const Page = () => {
+        const [ui, setUi] = useState(first)
+        useEffect(() => {
+            page.show = setUi
+        }, [])
+        return ui
+    }
+    const result = renderWithProviders(<Page />, options)
+    return { ...result, refresh: (next: ReactElement) => act(() => page.show(next)) }
+}
 
 // The HTML the server sends, for asserting what reaches the page before hydration.
 export const renderToServerHtml = (ui: ReactElement, options?: ProviderOptions) =>

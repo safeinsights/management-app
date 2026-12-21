@@ -1,6 +1,6 @@
 'use server'
 
-import { getStudyFilesPath } from '@/server/workspace-files'
+import { getStudyFilesPath, isStudyCodeFileName } from '@/server/workspace-files'
 
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
@@ -24,6 +24,7 @@ import { copyStarterCodeIntoDevWorkspace, initializeDevWorkspaceFiles } from '@/
 import type { WorkspaceFileActivitySummary, WorkspaceFileInfo } from '@/hooks/use-workspace-files'
 import { type DBExecutor } from '@/database'
 import { canResearcherChangeCodeFiles } from '@/lib/study-screen'
+import { isCodeFileType } from '@/lib/file-type-helpers'
 import { requireChangeableCodeFiles, studyCodeStateFor } from '@/server/study-code-gate'
 
 // Mirrors listWorkspaceFilesAction's filtering, so "has files" matches what the table shows and
@@ -40,7 +41,7 @@ async function studyHasWorkspaceFiles(studyId: string): Promise<boolean> {
     }
 
     for (const entry of entries) {
-        if (entry.startsWith('.')) continue
+        if (!isStudyCodeFileName(entry)) continue
         try {
             const stats = await fs.lstat(path.join(coderFilesPath, entry))
             if (stats.isSymbolicLink() || !stats.isFile() || stats.size === 0) continue
@@ -99,7 +100,7 @@ export const listWorkspaceFilesAction = new Action('listWorkspaceFilesAction', {
         let lastModified: Date | null = null
 
         for (const entry of entries) {
-            if (entry.startsWith('.')) continue
+            if (!isStudyCodeFileName(entry)) continue
 
             const filePath = path.join(coderFilesPath, entry)
             let stats
@@ -297,7 +298,7 @@ export const getLastSubmissionInfoAction = new Action('getLastSubmissionInfoActi
         if (submittedJob) {
             const submittedAt = submittedJob.statusChanges.find((s) => s.status === 'CODE-SUBMITTED')?.createdAt
             const codeFiles = submittedJob.files.filter(
-                (f) => f.fileType === 'MAIN-CODE' || f.fileType === 'SUPPLEMENTAL-CODE',
+                (f) => isCodeFileType(f.fileType) && isStudyCodeFileName(f.name),
             )
             return {
                 createdAt: new Date(submittedAt ?? submittedJob.createdAt).toISOString(),

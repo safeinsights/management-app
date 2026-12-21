@@ -12,6 +12,8 @@ import {
     readTestSupportFile,
     renderWithProviders,
     screen,
+    spyOnInstantScrolls,
+    stubResizeObserver,
     userEvent,
     vi,
     waitFor,
@@ -30,6 +32,7 @@ import {
     decryptedSummary,
     historyKeySummary,
     keyAttemptOutcome,
+    openRowOnScreen,
     type RunOutputs,
 } from './code-run-history'
 import { DecryptAndViewOutputs } from './decrypt-and-view-outputs'
@@ -540,6 +543,67 @@ describe('CodeRunHistory decryption focus and announcements', () => {
             expect(viewButton(container)).toHaveFocus()
         },
     )
+})
+
+const placedAt = (top: number, height = 100) => {
+    const element = document.createElement('div')
+    element.getBoundingClientRect = () => ({ top, bottom: top + height, height }) as DOMRect
+    return element
+}
+
+describe('openRowOnScreen', () => {
+    it('picks the topmost open row below the app header', () => {
+        window.innerHeight = 1024
+        const upper = placedAt(300)
+        expect(openRowOnScreen([placedAt(600), upper])).toBe(upper)
+    })
+
+    it('counts a row whose header scrolled away while its body fills the screen', () => {
+        window.innerHeight = 1024
+        const long = placedAt(-400, 1200)
+        expect(openRowOnScreen([placedAt(500), long])).toBe(long)
+    })
+
+    it('skips a row that only peeks in at the edge of the screen', () => {
+        window.innerHeight = 1024
+        const read = placedAt(400, 300)
+        expect(openRowOnScreen([placedAt(-500, 600), read, placedAt(1000, 300)])).toBe(read)
+        expect(openRowOnScreen([placedAt(1000, 300)])).toBeUndefined()
+        expect(openRowOnScreen([placedAt(-500, 600)])).toBeUndefined()
+    })
+
+    it('finds nothing when every open row is off screen', () => {
+        window.innerHeight = 1024
+        expect(openRowOnScreen([placedAt(-100, 164), placedAt(1024), placedAt(2000)])).toBeUndefined()
+        expect(openRowOnScreen([])).toBeUndefined()
+    })
+})
+
+describe('CodeRunHistory decryption keeps an open row in place', () => {
+    it('holds the open row when the outputs above it change height, and focuses without scrolling', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const instantScrolls = spyOnInstantScrolls()
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container } = await setupRuns()
+        await openHistory(container)
+        const row = rows(container)[0]
+        await expandRow(row)
+        window.innerHeight = 1024
+        const latestOutputs = () =>
+            within(within(container).getByTestId('code-run-card')).queryByTestId('code-run-outputs')
+        row.getBoundingClientRect = () => {
+            const top = latestOutputs() ? 751 : 885
+            return { top, bottom: top + 100, height: 100 } as DOMRect
+        }
+
+        await unlockLatest(container)
+        await screen.findByText(/^Outputs decrypted\./)
+        fireBodyResize()
+
+        expect(instantScrolls()).toEqual([{ top: -134, behavior: 'instant' }])
+        expect(outputsTitleIn(latestOutputs()!)).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    })
 })
 
 describe('CodeRunHistory expanded row', () => {
@@ -1194,7 +1258,7 @@ describe('CodeRunHistory security key for earlier runs', () => {
         enterHistoryKey(await readTestSupportFile('private_key.pem'))
 
         await waitFor(() => expect(historyKeyPanel()).toBeNull())
-        await waitFor(() => expect(historyTitle()).toHaveFocus())
+        await waitFor(() => expect(rowToggleIn(currentA)).toHaveFocus())
         expect(historyStatus()).toHaveTextContent(
             'Outputs decrypted for 2 previous runs. 1 previous run needs a different key.',
         )
@@ -1212,6 +1276,58 @@ describe('CodeRunHistory security key for earlier runs', () => {
         enterRowKey(oldB, oldKey.privateKeyString)
         expect(await within(oldB).findByText('old-b.csv')).toBeVisible()
         expect(within(rows()[3]).getByText('current-c.csv')).toBeVisible()
+    })
+
+    it('expands the most recent run the key opened and moves focus to it, leaving other rows closed', async () => {
+        await setupMixedHistory()
+        await openHistory()
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        const [currentA, withheld, oldB] = rows()
+        await waitFor(() => expect(rowToggleIn(currentA)).toHaveFocus())
+        expect(rowToggleIn(currentA)).toHaveAttribute('aria-expanded', 'true')
+        expect(await within(currentA).findByText('current-a.csv')).toBeVisible()
+        expect(rowToggleIn(withheld)).toHaveAttribute('aria-expanded', 'false')
+        expect(rowToggleIn(oldB)).toHaveAttribute('aria-expanded', 'false')
+        expect(historyTitle()).not.toHaveFocus()
+    })
+
+    it('scrolls the opened run into view as a click on its toggle does', async () => {
+        const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+        window.innerHeight = 800
+        await setupMixedHistory()
+        await openHistory()
+        const header = rowToggleIn(rows()[0]).parentElement!
+        header.getBoundingClientRect = () => ({ top: 700, bottom: 740 }) as DOMRect
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        await waitFor(() => expect(rowToggleIn(rows()[0])).toHaveFocus())
+        expect(scrollBy).toHaveBeenCalledWith({ top: 100, behavior: 'smooth' })
+    })
+
+    it('reveals every run when the only run the key opened sits behind View all runs', async () => {
+        const old = await oldResearcherKey()
+        const { priorRuns } = await setupResearcherHistory([
+            { days: 3, files: ['old-a.csv'], wrapFor: old.wrapFor },
+            { days: 6, decision: 'FILES-REJECTED' },
+            { days: 9, files: ['old-b.csv'], wrapFor: old.wrapFor },
+            { days: 12, files: ['current-c.csv'] },
+        ])
+        renderWithProviders(<ResearcherCodeRunHistory runs={priorRuns} withHistoryKey />)
+        await openHistory()
+        expect(rows()).toHaveLength(3)
+
+        enterHistoryKey(await readTestSupportFile('private_key.pem'))
+
+        await waitFor(() => expect(rows()).toHaveLength(4))
+        const currentC = rows()[3]
+        await waitFor(() => expect(rowToggleIn(currentC)).toHaveFocus())
+        expect(rowToggleIn(currentC)).toHaveAttribute('aria-expanded', 'true')
+        expect(await within(currentC).findByText('current-c.csv')).toBeVisible()
+        expect(screen.getByRole('button', { name: 'View less' })).toBeVisible()
+        for (const row of rows().slice(0, 3)) expect(rowToggleIn(row)).toHaveAttribute('aria-expanded', 'false')
     })
 
     it('shows every row in exactly one state while the key is tried and once it is accepted', async () => {

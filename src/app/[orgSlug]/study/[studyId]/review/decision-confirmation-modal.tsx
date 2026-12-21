@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import { type FC, type ReactNode, useState } from 'react'
 import { type ConfirmVariant, SubmitConfirmationModal } from '@/components/modals/submit-confirmation-modal'
 import { OrgName } from '@/components/study/org-name'
 import type { Decision } from '@/lib/review-decision'
@@ -87,9 +87,9 @@ export const CODE_DECISION_MODAL_CONTENT: DecisionModalContent = {
 }
 
 type DecisionConfirmationModalProps = {
+    /** null is the closed state; a separate `isOpen` flag could disagree with it. */
     decision: Decision | null
     labName: string
-    isOpen: boolean
     onClose: () => void
     onConfirm: () => void
     isPending: boolean
@@ -97,22 +97,25 @@ type DecisionConfirmationModalProps = {
     content?: DecisionModalContent
 }
 
+// Stays mounted while closed: returning null would unmount ModalBase, which owns `useFocusReturn`,
+// so focus would never return to Submit decision.
 export const DecisionConfirmationModal: FC<DecisionConfirmationModalProps> = ({
     decision,
     labName,
-    isOpen,
     onClose,
     onConfirm,
     isPending,
     content = DECISION_MODAL_CONTENT,
 }) => {
-    if (!decision) return null
+    // Adjusted during render, not in an effect, so the dialog never shows the previous decision's text for a frame.
+    const [shown, setShown] = useState<Decision>(decision ?? 'approve')
+    if (decision && decision !== shown) setShown(decision)
 
-    const config = content[decision]
+    const config = content[shown]
 
     return (
         <SubmitConfirmationModal
-            isOpen={isOpen}
+            isOpen={decision !== null}
             onClose={onClose}
             onConfirm={onConfirm}
             isSubmitting={isPending}

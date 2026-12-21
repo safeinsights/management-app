@@ -15,6 +15,7 @@ export function useReviewDecision<D extends Decision = Decision>() {
     return {
         selected: field.getValue(),
         onSelect: (next: D) => field.setValue(next),
+        restore: (next: D | null) => field.setValue(next),
         onBlur: field.validate,
         error: field.error,
     }

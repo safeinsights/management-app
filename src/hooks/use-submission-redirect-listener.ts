@@ -6,7 +6,9 @@ import { usePathname, useRouter } from 'next/navigation'
 import { pushDecided } from '@/lib/navigation'
 import { Routes } from '@/lib/routes'
 import { showToast } from '@/components/toast-notifications'
+import { hideOutputsDecisionFailure } from '@/components/study/outputs-decision-failure-notice'
 import { OUTPUTS_DECIDED_NOTIFICATION_ID } from '@/lib/outputs-review'
+import { REVIEW_DECIDED_NOTIFICATION_ID } from '@/lib/review-decision'
 import type { StudyEvent } from '@/lib/collaboration-documents'
 import { useStudyEvents } from '@/hooks/use-study-events'
 
@@ -25,6 +27,13 @@ const DECISION_ROUTE = {
     'code-review-submitted': Routes.studyReviewCode,
     'outputs-review-submitted': Routes.studyReview,
 } satisfies Record<DecisionEventType, unknown>
+
+// Shared with the status backstop, which reaches the same conclusion through this tab's own failed submit.
+const DECISION_NOTIFICATION_ID = {
+    'proposal-review-submitted': REVIEW_DECIDED_NOTIFICATION_ID,
+    'code-review-submitted': REVIEW_DECIDED_NOTIFICATION_ID,
+    'outputs-review-submitted': OUTPUTS_DECIDED_NOTIFICATION_ID,
+} satisfies Record<DecisionEventType, string>
 
 export type SubmissionEventType = 'proposal-submitted' | 'code-submitted' | DecisionEventType
 
@@ -76,11 +85,10 @@ export function useSubmissionRedirectListener({ orgSlug, studyId, types, jobId, 
             return
         }
 
+        if (type === 'outputs-review-submitted') hideOutputsDecisionFailure()
         showToast({
             category: 'info',
-            // Only the outputs round shares an id, with the status backstop that may reach the
-            // same conclusion a moment later through this tab's own failed submit.
-            id: type === 'outputs-review-submitted' ? OUTPUTS_DECIDED_NOTIFICATION_ID : undefined,
+            id: DECISION_NOTIFICATION_ID[type],
             title: 'Decision submitted',
             message: `${submittedByName} has proceeded to submit a decision on ${DECISION_SUBJECT[type]}. No further edits are allowed at this point.`,
         })

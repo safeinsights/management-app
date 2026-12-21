@@ -12,6 +12,7 @@ import {
     renderHook,
     setTestStudyStatus,
     waitFor,
+    waitForPendingMutations,
     type Mock,
 } from '@/tests/unit.helpers'
 import { memoryRouter } from 'next-router-mock'
@@ -54,6 +55,7 @@ type HookArgs = {
     values: ProposalFormValues
     note?: string
     flushNote?: () => Promise<boolean>
+    canSubmitNote?: () => boolean
     withValidation?: boolean
 }
 
@@ -62,6 +64,7 @@ const renderResubmit = ({
     values,
     note = VALID_NOTE,
     flushNote = () => Promise.resolve(true),
+    canSubmitNote = () => true,
     withValidation = false,
 }: HookArgs) =>
     renderHook(
@@ -76,7 +79,7 @@ const renderResubmit = ({
                 initialValues: { ...initialResubmitNoteValue, resubmissionNote: note },
                 validate: withValidation ? zodResolver(resubmitNoteSchema) : undefined,
             })
-            const resubmit = useResubmitProposal({ studyId, form, noteForm, flushNote })
+            const resubmit = useResubmitProposal({ studyId, form, noteForm, flushNote, canSubmitNote })
             return { form, noteForm, ...resubmit }
         },
         { wrapper: createTestQueryWrapper() },
@@ -130,6 +133,29 @@ describe('useResubmitProposal', () => {
         })
 
         await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+    })
+
+    it('a double resubmit sends the proposal once and stays locked until the page leaves', async () => {
+        const { lab, studyId, user } = await createTestProposalDraft({ enclaveSlug: 'resubmit-double' })
+        await setTestStudyStatus(studyId, 'CHANGE-REQUESTED')
+        const events = captureStudyEvents()
+
+        const { result } = renderResubmit({
+            studyId,
+            values: buildValidProposalValues(user.id),
+        })
+
+        // No render between the two calls, as with both clicks of a double-click.
+        await act(async () => {
+            result.current.resubmit()
+            result.current.resubmit()
+        })
+        await waitForPendingMutations()
+
+        await waitFor(() => expect(memoryRouter.asPath).toBe(Routes.studySubmitted({ orgSlug: lab.slug, studyId })))
+        expect(events.events).toHaveLength(1)
+        expect(notifications.show).not.toHaveBeenCalledWith(expect.objectContaining({ title: SUBMIT_FAILURE_TITLE }))
+        expect(result.current.isSubmitting).toBe(true)
     })
 
     // The title field left this page (OTTER-762), so the form's copy is only a seed and must not
@@ -202,6 +228,30 @@ describe('useResubmitProposal', () => {
         const study = await db.selectFrom('study').select('status').where('id', '=', studyId).executeTakeFirstOrThrow()
         expect(study.status).toBe('CHANGE-REQUESTED')
         expect(memoryRouter.asPath).toBe('/start')
+        expect(events.events).toEqual([])
+    })
+
+    // The action deletes the shared note, so a page that never loaded it would drop co-authors' edits.
+    it('refuses to resubmit while the note does not hold the shared draft', async () => {
+        const { studyId, user } = await createTestProposalDraft({ enclaveSlug: 'resubmit-note-unsynced' })
+        await setTestStudyStatus(studyId, 'CHANGE-REQUESTED')
+        const events = captureStudyEvents()
+
+        const { result } = renderResubmit({
+            studyId,
+            values: buildValidProposalValues(user.id),
+            canSubmitNote: () => false,
+        })
+
+        let started: boolean | undefined
+        await act(async () => {
+            started = result.current.resubmit()
+        })
+        await waitForPendingMutations()
+
+        expect(started).toBe(false)
+        const study = await db.selectFrom('study').select('status').where('id', '=', studyId).executeTakeFirstOrThrow()
+        expect(study.status).toBe('CHANGE-REQUESTED')
         expect(events.events).toEqual([])
     })
 

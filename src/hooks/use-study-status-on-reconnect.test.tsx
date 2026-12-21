@@ -33,6 +33,8 @@ import { StudyEventsProvider } from './use-study-events'
 import { getStudyStatusAction } from '@/server/actions/editor.actions'
 import { STALE_DEPLOYMENT_NOTIFICATION_ID } from '@/components/errors'
 import { STALE_DEPLOYMENT_TITLE } from '@/lib/errors'
+import { FAILURE_NOTIFICATION_ID } from '@/components/study/outputs-decision-failure-notice'
+import { isOutputsReviewEditable, OUTPUTS_DECIDED_NOTICE } from '@/lib/outputs-review'
 import {
     STATUS_CHECK_FAILURE_TITLE,
     StudyKickOutProvider,
@@ -46,8 +48,8 @@ const memoryRouter = (RouterMock as any).memoryRouter as { asPath: string; setCu
 // Real by default, so a status comes from the study's rows. A test overrides it only for a transport
 // failure, which a real action never throws, or under timers jumped past pg-pool's 10s idle timeout,
 // whose firing would close the client the test transaction runs on.
-vi.mock('@/server/actions/editor.actions', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/actions/editor.actions')>()
+vi.mock(import('@/server/actions/editor.actions'), async (importOriginal) => {
+    const actual = await importOriginal()
     return { ...actual, getStudyStatusAction: vi.fn(actual.getStudyStatusAction) }
 })
 
@@ -134,6 +136,7 @@ describe('useStudyStatusOnReconnect', () => {
 
         await waitFor(() => expect(memoryRouter.asPath).not.toBe('/'))
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Submission complete' }))
+        expect(notifications.hide).not.toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
     })
 
     it('does not poll on a stable connection', async () => {
@@ -448,6 +451,39 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
         expect(showMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'Decision submitted' }))
     })
 
+    // OTTER-1099: the decided page keeps the path, so nothing else would take the failure down.
+    it('takes down an earlier failed outputs submit when it finds the round closed', async () => {
+        const { studyId, jobId } = await insertStudy('APPROVED', [
+            'CODE-SUBMITTED',
+            'CODE-APPROVED',
+            'RUN-COMPLETE',
+            'FILES-APPROVED',
+        ])
+
+        const OutputsReview = () => {
+            useStudyStatusOnReconnect({
+                studyId,
+                studyJobId: jobId,
+                orgSlug: 'org',
+                editableStatuses: [],
+                isEditable: isOutputsReviewEditable,
+                redirectTarget: 'studyReview',
+                notice: OUTPUTS_DECIDED_NOTICE,
+            })
+            return null
+        }
+
+        render(
+            <InStudy studyId={studyId}>
+                <OutputsReview />
+            </InStudy>,
+        )
+        await syncChannel(studyId)
+
+        await waitFor(() => expect(showMock).toHaveBeenCalledWith(expect.objectContaining(OUTPUTS_DECIDED_NOTICE)))
+        expect(notifications.hide).toHaveBeenCalledWith(FAILURE_NOTIFICATION_ID)
+    })
+
     it('does not redirect twice if both reconnect and trigger fire', async () => {
         fakeTimeouts()
         getStudyStatusActionMock.mockResolvedValue({ status: 'PENDING-REVIEW' })
@@ -480,6 +516,58 @@ describe('StudyKickOutProvider + useTriggerStudyKickOut', () => {
             getByTestId('trigger').click()
         })
         await advanceTimers(30_000)
+        expect(showMock).toHaveBeenCalledTimes(1)
+    })
+
+    // The code review kick-out lands on the URL the tab already shows, so the refresh keeps this
+    // provider mounted while the screen closes and the next round reopens it.
+    it('checks again after a kick-out once the screen reopens for the next round', async () => {
+        const { studyId } = await insertStudy('PENDING-REVIEW')
+
+        let outcome: boolean | undefined
+        const Trigger = () => {
+            const triggerKickOut = useTriggerStudyKickOut()
+            return (
+                <button
+                    type="button"
+                    data-testid="trigger"
+                    onClick={() => {
+                        void triggerKickOut({ reportFailure: false }).then((closed) => (outcome = closed))
+                    }}
+                >
+                    trigger
+                </button>
+            )
+        }
+        const Screen = ({ enabled }: { enabled: boolean }) => (
+            <InStudy studyId={studyId}>
+                <StudyKickOutProvider
+                    studyId={studyId}
+                    orgSlug="org"
+                    editableStatuses={['DRAFT', 'CHANGE-REQUESTED']}
+                    redirectTarget="studySubmitted"
+                    enabled={enabled}
+                >
+                    <Trigger />
+                </StudyKickOutProvider>
+            </InStudy>
+        )
+
+        const { getByTestId, rerender } = render(<Screen enabled />)
+        await syncChannel(studyId)
+        await waitFor(() => expect(showMock).toHaveBeenCalledTimes(1))
+
+        rerender(<Screen enabled={false} />)
+        await db.updateTable('study').set({ status: 'CHANGE-REQUESTED' }).where('id', '=', studyId).execute()
+        rerender(<Screen enabled />)
+        const callsBefore = getStudyStatusActionMock.mock.calls.length
+
+        act(() => {
+            getByTestId('trigger').click()
+        })
+
+        await waitFor(() => expect(outcome).toBe(false))
+        expect(getStudyStatusActionMock.mock.calls.length).toBeGreaterThan(callsBefore)
         expect(showMock).toHaveBeenCalledTimes(1)
     })
 })

@@ -4,18 +4,25 @@ import {
     createTestQueryClient,
     db,
     faker,
+    holdRouterPush,
     insertTestOrg,
     insertTestStudyJobData,
     insertTestStudyOnly,
     mockSessionWithTestData,
+    mockStudyRow,
     renderWithProviders,
     userEvent,
     waitFor,
 } from '@/tests/unit.helpers'
 import { ExternalLinks, Routes } from '@/lib/routes'
 import { screen, within } from '@testing-library/react'
+import { MemoryRouterProvider } from 'next-router-mock/MemoryRouterProvider'
 import { describe, expect, it } from 'vitest'
 import { StudiesTable } from './index'
+import { getColumns } from './columns'
+import { buildRowModel } from './row-model'
+import { DEFAULT_SORT } from './sort'
+import { StudiesTableView } from './studies-table-view'
 import { queryKeys } from '@/lib/query-keys'
 
 // A signed-in member of `audience`'s org, plus the org on the other side of its studies.
@@ -423,6 +430,76 @@ describe('Studies Table', () => {
             const { navOrgs } = await renderWithNav(new Date(Date.now() + 60_000), true)
 
             await waitFor(() => expect(navOrgs()).toEqual(['other-org']))
+        })
+    })
+
+    describe('while a New study navigation is pending', () => {
+        it('turns New study and the empty-state docs link pending on click', async () => {
+            const { orgSlug } = await signInAs('researcher')
+            const push = holdRouterPush()
+            renderWithProviders(
+                <MemoryRouterProvider>
+                    <StudiesTable
+                        audience="researcher"
+                        scope="org"
+                        orgSlug={orgSlug}
+                        title="All studies"
+                        showNewStudyButton
+                        paperWrapper
+                    />
+                </MemoryRouterProvider>,
+            )
+
+            await screen.findByText(/Every study follows four steps/)
+            await userEvent.click(screen.getByTestId('new-study'))
+
+            expect(push).toHaveBeenCalledWith(Routes.studyRequest({ orgSlug }))
+            await waitFor(() => expect(screen.getByTestId('new-study')).toBeDisabled())
+            expect(screen.getByTestId('new-study')).toHaveAttribute('aria-busy', 'true')
+            expect(screen.getByRole('link', { name: /Learn how to set up a study/ })).not.toHaveAttribute('href')
+        })
+
+        const newStudyHref = Routes.studyRequest({ orgSlug: 'lab' })
+        const renderView = (studies: ReturnType<typeof mockStudyRow>[], isNewStudyPending: boolean) =>
+            renderWithProviders(
+                <StudiesTableView
+                    rows={studies.map((study) => buildRowModel(study, 'researcher', { orgSlug: 'lab' }))}
+                    columns={getColumns('researcher', 'org', false)}
+                    sort={DEFAULT_SORT}
+                    onSort={() => undefined}
+                    audience="researcher"
+                    title="All studies"
+                    newStudyHref={newStudyHref}
+                    isNewStudyPending={isNewStudyPending}
+                    paperWrapper
+                />,
+            )
+
+        it('disables the empty-state docs link by dropping its href', () => {
+            renderView([], true)
+
+            const link = screen.getByRole('link', { name: /Learn how to set up a study/ })
+            expect(link).toHaveAttribute('aria-disabled', 'true')
+            expect(link).not.toHaveAttribute('href')
+            expect(link).not.toHaveAttribute('target')
+        })
+
+        it('leaves the empty-state docs link enabled when nothing is pending', () => {
+            renderView([], false)
+
+            const link = screen.getByRole('link', { name: /Learn how to set up a study/ })
+            expect(link).not.toHaveAttribute('aria-disabled')
+            expect(link).toHaveAttribute('href', ExternalLinks.studyLifecycle)
+            expect(link).toHaveAttribute('target', '_blank')
+        })
+
+        it('keeps study title links usable', () => {
+            const study = mockStudyRow({ title: 'Pending neighbor', status: 'PENDING-REVIEW' })
+            renderView([study], true)
+
+            const link = screen.getByRole('link', { name: 'Pending neighbor' })
+            expect(link).not.toHaveAttribute('aria-disabled')
+            expect(link).toHaveAttribute('href', buildRowModel(study, 'researcher', { orgSlug: 'lab' }).href)
         })
     })
 })

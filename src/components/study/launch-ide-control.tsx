@@ -1,6 +1,6 @@
 'use client'
 
-import type { FC } from 'react'
+import type { FC, ReactNode } from 'react'
 import { Button, Group, HoverCard, Stack, Text } from '@mantine/core'
 import { ArrowSquareOutIcon, WarningIcon } from '@phosphor-icons/react/dist/ssr'
 import type { StudyCodeIDE } from '@/hooks/use-ide-files'
@@ -48,7 +48,11 @@ type LaunchIdeControlProps = {
     align?: 'flex-start' | 'flex-end'
     /** False on Edit code, whose design omits the lock warning (OTTER-778). */
     showLockHelper?: boolean
+    /** Explore example data puts the lock warning on the button's row, to its left. */
+    helperPlacement?: HelperPlacement
 }
+
+type HelperPlacement = 'below' | 'beside'
 
 /**
  * The one Launch IDE control. One label with the variant carrying the meaning, per OTTER-693.
@@ -64,6 +68,7 @@ export const LaunchIdeControl: FC<LaunchIdeControlProps> = ({
     onLaunch,
     align = 'flex-end',
     showLockHelper = true,
+    helperPlacement = 'below',
 }) => {
     if (!isVisible) return null
 
@@ -79,32 +84,61 @@ export const LaunchIdeControl: FC<LaunchIdeControlProps> = ({
         </Button>
     )
 
+    const control = (
+        <HoverCard width={300} withArrow shadow="md" position="bottom-end">
+            {/* A disabled Mantine Button fires no pointer events, so the target has to be a
+                wrapper rather than the button, or the unavailable card never shows. */}
+            <HoverCard.Target>
+                <div>{button}</div>
+            </HoverCard.Target>
+            <HoverCard.Dropdown>
+                <LaunchHoverCardBody canLaunch={canLaunch} ideOwnerName={ideOwnerName} />
+            </HoverCard.Dropdown>
+        </HoverCard>
+    )
+    const helper = <UnclaimedHelperText isVisible={showLockHelper && !isClaimed} />
+
+    return (
+        <ControlLayout placement={helperPlacement} align={align} helper={helper}>
+            {control}
+        </ControlLayout>
+    )
+}
+
+const ControlLayout: FC<{
+    placement: HelperPlacement
+    align: 'flex-start' | 'flex-end'
+    helper: ReactNode
+    children: ReactNode
+}> = ({ placement, align, helper, children }) => {
+    if (placement === 'beside') {
+        return (
+            <Group gap="xs" wrap="nowrap">
+                {helper}
+                {children}
+            </Group>
+        )
+    }
+
     return (
         <Stack gap="xxs" align={align}>
-            <HoverCard width={300} withArrow shadow="md" position="bottom-end">
-                {/* A disabled Mantine Button fires no pointer events, so the target has to be a
-                    wrapper rather than the button, or the unavailable card never shows. */}
-                <HoverCard.Target>
-                    <div>{button}</div>
-                </HoverCard.Target>
-                <HoverCard.Dropdown>
-                    <LaunchHoverCardBody canLaunch={canLaunch} ideOwnerName={ideOwnerName} />
-                </HoverCard.Dropdown>
-            </HoverCard>
-            <UnclaimedHelperText isVisible={showLockHelper && !isClaimed} />
+            {children}
+            {helper}
         </Stack>
     )
 }
 
 /** The header Launch IDE, mapped from the hook in one place so its two callers cannot drift. */
-export const IdeLaunchAction: FC<{ ide: StudyCodeIDE; isVisible: boolean; showLockHelper?: boolean }> = ({
-    ide,
-    isVisible,
-    showLockHelper,
-}) => (
+export const IdeLaunchAction: FC<{
+    ide: StudyCodeIDE
+    isVisible: boolean
+    showLockHelper?: boolean
+    helperPlacement?: HelperPlacement
+}> = ({ ide, isVisible, showLockHelper, helperPlacement }) => (
     <LaunchIdeControl
         isVisible={isVisible}
         showLockHelper={showLockHelper}
+        helperPlacement={helperPlacement}
         isClaimed={ide.isIdeClaimed}
         canLaunch={ide.canEditInIde}
         ideOwnerName={ide.ideOwnerName}

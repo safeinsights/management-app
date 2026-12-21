@@ -20,8 +20,11 @@ import {
     renderWithProviders,
     requireRawState,
     screen,
+    spyOnInstantScrolls,
+    stubResizeObserver,
     type PriorCodeRunOptions,
     type ScreenInputs,
+    vi,
     waitFor,
     within,
 } from '@/tests/unit.helpers'
@@ -326,7 +329,7 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         expect(screen.queryByTestId('code-run-history')).toBeNull()
     })
 
-    it('sits below the key card, then stays open, opened row included, below the Decision card once the outputs are decrypted', async () => {
+    const renderWithHistory = async () => {
         const { org, study, job, raw } = await setupAvailable('RUN-COMPLETE', [
             { ranAt: dayjs().subtract(3, 'day').toDate() },
             { ranAt: dayjs().subtract(6, 'day').toDate(), outcome: 'JOB-ERRORED', decision: 'FILES-REJECTED' },
@@ -338,22 +341,31 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         const { container } = await renderScreen({ study, raw }, org.slug)
         const view = within(container)
         await within(view.getByTestId('security-key-form')).findByRole('button', { name: 'View files' })
-
         const history = view.getByTestId('code-run-history')
-        expect(within(history).getByRole('heading', { name: 'Code run history (2)' })).toBeInTheDocument()
-        expect(isBefore(view.getByTestId('security-key-form'), history)).toBe(true)
         fireEvent.click(within(history).getByRole('button', { name: 'View code run history' }))
-        const [row] = await within(history).findAllByRole('button', { name: /^Code run / })
+        const [toggle] = await within(history).findAllByRole('button', { name: /^Code run / })
+        return { container, history, toggle }
+    }
+
+    const unlockAndSettle = async (container: HTMLElement) => {
+        await unlock(container)
+        await waitFor(() => expect(latestRunOutputs(container)).toBeInTheDocument())
+        await waitFor(() => expect(screen.getAllByText('No activity yet').length).toBeGreaterThan(0))
+        await screen.findByText('Outputs decrypted.')
+    }
+
+    it('sits below the key card, then stays open, opened row included, below the Decision card once the outputs are decrypted', async () => {
+        const { container, history, toggle: row } = await renderWithHistory()
+        expect(within(history).getByRole('heading', { name: 'Code run history (2)' })).toBeInTheDocument()
+        expect(isBefore(within(container).getByTestId('security-key-form'), history)).toBe(true)
         fireEvent.click(row)
         expect(row).toHaveAttribute('aria-expanded', 'true')
 
-        await unlock(container)
-        await waitFor(() => expect(latestRunOutputs()).toBeInTheDocument())
-        await waitFor(() => expect(screen.getAllByText('No activity yet').length).toBeGreaterThan(0))
+        await unlockAndSettle(container)
 
         // The table takes the focus the key form held, and one polite message covers every run.
         expect(within(latestRunOutputs()).getByText('Output files')).toHaveFocus()
-        expect(await screen.findByText('Outputs decrypted.')).toBeInTheDocument()
+        expect(screen.getByText('Outputs decrypted.')).toBeInTheDocument()
 
         // The same node, still open: decrypting must not remount the history.
         expect(screen.getByTestId('code-run-history')).toBe(history)
@@ -363,6 +375,43 @@ describe('ReviewerOutputsAvailableScreen code run history', () => {
         expect(isBefore(screen.getByTestId('code-run-card'), screen.getByTestId('outputs-decision-section'))).toBe(true)
         expect(isBefore(screen.getByTestId('outputs-decision-section'), history)).toBe(true)
         expect(isBefore(history, screen.getByTestId('step-navigation'))).toBe(true)
+    })
+
+    // OTTER-1099: the outputs table and the Decision card mount above the open row.
+    it('keeps an open row in place when decrypting mounts the Decision card above it', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const instantScrolls = spyOnInstantScrolls()
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container, toggle } = await renderWithHistory()
+        fireEvent.click(toggle)
+        const row = toggle.closest<HTMLElement>('[data-testid="code-run-history-row"]')!
+        window.innerHeight = 1024
+        row.getBoundingClientRect = () => {
+            const top = screen.queryByTestId('outputs-decision-section') ? 1361 : 531
+            return { top, bottom: top + 400, height: 400 } as DOMRect
+        }
+
+        await unlockAndSettle(container)
+        fireBodyResize()
+
+        expect(instantScrolls()).toEqual([{ top: 830, behavior: 'instant' }])
+        expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    })
+
+    it('lets focus scroll to the decrypted outputs when no row is open', async () => {
+        const { fireBodyResize } = stubResizeObserver()
+        const instantScrolls = spyOnInstantScrolls()
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+        const { container } = await renderWithHistory()
+        window.innerHeight = 1024
+
+        await unlockAndSettle(container)
+        fireBodyResize()
+
+        expect(instantScrolls()).toEqual([])
+        expect(within(latestRunOutputs(container)).getByText('Output files')).toHaveFocus()
+        expect(focus).toHaveBeenCalledWith({ preventScroll: false })
     })
 })
 

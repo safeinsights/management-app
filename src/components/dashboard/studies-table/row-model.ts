@@ -2,7 +2,13 @@ import type { Route } from 'next'
 import { Routes } from '@/lib/routes'
 import { UNTITLED_STUDY_TITLE } from '@/lib/string'
 import type { PillId, StatusLabel } from '@/lib/status-labels'
-import { resolveDashboardAction, resolvePillId, resolvePillStatus, type StudyState } from '@/lib/study-screen'
+import {
+    awaitingFilesDecisionOnError,
+    resolveDashboardAction,
+    resolvePillId,
+    resolvePillStatus,
+    type StudyState,
+} from '@/lib/study-screen'
 import { isStudyUnread, lastActivityAt, rowStudyState, timeOf } from '@/lib/study-screen/dashboard-raw-state'
 import { dataPartnerDisplayName, labDisplayName, pillOrgNamesFromRow } from './pill-context'
 import type { Audience, StudyRow } from './types'
@@ -70,8 +76,11 @@ const AWAITING_REVIEW: Partial<Record<PillId, StageLabel>> = {
     'proposal-needs-review': 'Proposal',
     'code-needs-review': 'Code',
     'outputs-need-review': 'Outputs',
-    'code-errored': 'Outputs',
 }
+
+// The reviewer's Code errored badge outlives their decision, so the errored triage is read from the state.
+const awaitingReview = (state: StudyState): StageLabel | undefined =>
+    awaitingFilesDecisionOnError(state) ? 'Outputs' : AWAITING_REVIEW[resolvePillId('reviewer', state)]
 
 const attribution = (
     stages: Array<[label: StageLabel, stage: Stage]>,
@@ -135,7 +144,7 @@ export function buildRowModel(
                 ['Outputs', { name: study.outputsReviewerName, at: study.outputsReviewedAt }],
             ],
             NOT_REVIEWED,
-            AWAITING_REVIEW[resolvePillId('reviewer', state)],
+            awaitingReview(state),
         ),
         status: resolvePillStatus(audience, state, pillOrgNamesFromRow(study)),
         isUnread: isStudyUnread(study, audience),

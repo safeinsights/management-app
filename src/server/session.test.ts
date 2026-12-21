@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import PG from 'pg'
 import type { JwtPayload } from 'jsonwebtoken'
 import { headers } from 'next/headers'
+import type * as Navigation from 'next/navigation'
 import logger from '@/lib/logger'
 import {
     db,
@@ -20,6 +21,19 @@ const claimsWithoutOrgs = (userId: string) =>
 
 const claimsWithOrgs = (userId: string, orgs: UserInfo['orgs']) =>
     ({ userMetadata: { format: 'v3', user: { id: userId }, teams: null, orgs } }) as unknown as JwtPayload
+
+// The id another environment's database gave this Clerk user.
+const STALE_USER_ID = '01988a3a-0000-7000-8000-000000000001'
+
+// A Clerk user as the Backend API returns it, whose publicMetadata names `userId`.
+const clerkUserNaming = (clerkId: string, emailAddress: string, userId: string) => ({
+    id: clerkId,
+    firstName: 'Mocked',
+    lastName: 'User',
+    emailAddresses: [{ emailAddress }],
+    primaryEmailAddress: { emailAddress },
+    publicMetadata: { format: 'v3', user: { id: userId }, teams: null },
+})
 
 // Counts the SELECT round trips that reach Postgres while `run` executes.
 const countSelects = async (run: () => Promise<unknown>) => {
@@ -99,6 +113,33 @@ describe('marshalSession', () => {
 
         expect(client.users.getUser).toHaveBeenCalledWith('c-no-user')
     })
+
+    // MANAGEMENT-APP-1HFB: a token is stale for up to a minute after Clerk was corrected.
+    it('does not write to Clerk again when Clerk already names this user', async () => {
+        const org = await insertTestOrg({ slug: 'stale-token-org', type: 'lab' })
+        const { user } = await insertTestUser({ org: { id: org.id, slug: org.slug, type: org.type } })
+        const { client } = mockClerkSession({ clerkUserId: user.clerkId, userId: user.id, orgSlug: org.slug })!
+        client.users.getUser.mockResolvedValue(clerkUserNaming(user.clerkId, user.email!, user.id))
+
+        const session = await marshalSession(user.clerkId, claimsWithoutOrgs(STALE_USER_ID))
+
+        expect(client.users.updateUser).not.toHaveBeenCalled()
+        expect(session?.user.id).toBe(user.id)
+        expect(session?.orgs).toHaveProperty(org.slug)
+    })
+
+    it('writes to Clerk when Clerk names another user id', async () => {
+        const org = await insertTestOrg({ slug: 'stale-clerk-org', type: 'lab' })
+        const { user } = await insertTestUser({ org: { id: org.id, slug: org.slug, type: org.type } })
+        const { client } = mockClerkSession({ clerkUserId: user.clerkId, userId: STALE_USER_ID, orgSlug: org.slug })!
+        client.users.getUser.mockResolvedValue(clerkUserNaming(user.clerkId, user.email!, STALE_USER_ID))
+
+        await marshalSession(user.clerkId, claimsWithoutOrgs(STALE_USER_ID))
+
+        expect(client.users.updateUser).toHaveBeenCalledWith(user.clerkId, {
+            publicMetadata: { format: 'v3', user: { id: user.id }, teams: null },
+        })
+    })
 })
 
 describe('clientUserInfo', () => {
@@ -155,7 +196,7 @@ describe('clientUserInfoForRequest', () => {
     })
 
     it('lets a Next.js control-flow error through', async () => {
-        const { redirect } = await vi.importActual<typeof import('next/navigation')>('next/navigation')
+        const { redirect } = await vi.importActual<typeof Navigation>('next/navigation')
         const { auth } = mockClerkSession({ clerkUserId: 'c1', userId: 'u1', orgSlug: 'any-org' })!
         auth.mockImplementation(() => redirect(Routes.accountSignin))
         ;(await headers()).set('x-clerk-auth-status', 'signed-in')

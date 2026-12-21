@@ -7,6 +7,7 @@ import { resubmitProposalAction } from '@/server/actions/proposal-resubmission.a
 import { actionResult } from '@/lib/utils'
 import { Routes } from '@/lib/routes'
 import { useStudyEvents } from '@/hooks/use-study-events'
+import { useSubmitOnce } from '@/hooks/use-submit-once'
 import { type ProposalFormValues } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { type ResubmitNoteValue } from '@/schema/resubmission-note'
 import { buildStudyInfo } from '@/contexts/proposal/hooks/build-study-info'
@@ -19,9 +20,11 @@ interface UseResubmitProposalOptions {
     noteForm: UseFormReturnType<ResubmitNoteValue>
     /** Flushes the note draft; the failure branch relies on it so the toast can promise the work is saved. */
     flushNote: () => Promise<boolean>
+    /** False until the note holds the shared draft; a submit before that would delete co-authors' edits. */
+    canSubmitNote: () => boolean
 }
 
-export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseResubmitProposalOptions) {
+export function useResubmitProposal({ studyId, form, noteForm, flushNote, canSubmitNote }: UseResubmitProposalOptions) {
     const router = useRouter()
     const { tabId } = useStudyEvents()
     const { orgSlug } = useParams<{ orgSlug: string }>()
@@ -52,13 +55,17 @@ export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseR
         onError: (error) => reportSubmissionFailure(error, [saveDraft(), flushNote()]),
     })
 
+    const { submit: submitOnce, isSubmitting } = useSubmitOnce(mutation)
+
     const resubmit = useCallback(() => {
+        if (!canSubmitNote()) return false
         const proposalValidation = form.validate()
         const noteValidation = noteForm.validate()
-        if (proposalValidation.hasErrors || noteValidation.hasErrors) return
+        if (proposalValidation.hasErrors || noteValidation.hasErrors) return false
 
-        mutation.mutate()
-    }, [form, noteForm, mutation])
+        submitOnce()
+        return true
+    }, [canSubmitNote, form, noteForm, submitOnce])
 
-    return { resubmit, isSubmitting: mutation.isPending }
+    return { resubmit, isSubmitting }
 }

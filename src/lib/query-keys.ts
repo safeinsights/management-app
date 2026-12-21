@@ -24,6 +24,9 @@ export const queryKeys = {
     // Shared by the layout's gate and the proposal step's notice, so one request answers both.
     studyAgreement: (studyId: string) => ['study', studyId, 'agreement'] as const,
 
+    // A write, so outside the study prefix: an invalidation of study(studyId) must not run it again.
+    starterCodePreload: (studyId: string) => ['starter-code-preload', studyId] as const,
+
     jobAll: () => ['job'] as const,
     job: (jobId: string) => ['job', jobId] as const,
     jobCodeFile: (jobId: string, fileName: string | null) => ['job', jobId, 'code-file', fileName] as const,

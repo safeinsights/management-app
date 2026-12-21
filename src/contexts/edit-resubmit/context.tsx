@@ -1,10 +1,9 @@
 'use client'
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import { type UseFormReturnType } from '@mantine/form'
-import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
-import { useForm, useMutation, zodResolver } from '@/common'
-import { reportMutationError } from '@/components/errors'
+import { type HocuspocusProvider, type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
+import { useForm, zodResolver } from '@/common'
 import {
     draftProposalFormSchema,
     initialProposalValues,
@@ -13,15 +12,10 @@ import {
 } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { useProposalCollaboration } from '@/hooks/use-proposal-collaboration'
-import { useSingleUserEditing } from '@/lib/realtime/yjs-websocket-context'
+import { useResubmissionNoteDraft } from '@/hooks/use-resubmission-note-draft'
 import { definedDraftFields } from '@/contexts/proposal'
 import { useResubmitProposal } from './hooks/use-resubmit-proposal'
-import {
-    resubmitNoteSchema,
-    resubmissionNoteToLexicalJson,
-    type ResubmitNoteValue,
-    initialResubmitNoteValue,
-} from '@/schema/resubmission-note'
+import { type ResubmitNoteValue } from '@/schema/resubmission-note'
 import { saveProposalResubmissionNoteDraftAction } from '@/server/actions/proposal-resubmission.actions'
 
 export type EditResubmitDraftData = Partial<ProposalFormValues>
@@ -31,10 +25,14 @@ interface EditResubmitContextValue {
     form: UseFormReturnType<ProposalFormValues>
     noteForm: UseFormReturnType<ResubmitNoteValue>
     flushNote: () => Promise<boolean>
-    resubmit: () => void
+    /** False when the submit did not start: a form is invalid or the note is not synced with the shared draft. */
+    resubmit: () => boolean
     isSubmitting: boolean
     isSavingNote: boolean
     noteLastSavedAt: Date | null
+    /** True until the note holds the shared draft; a submit before that would send a stale note. */
+    isAwaitingSavedNote: boolean
+    publishNoteProvider: (provider: HocuspocusProvider | null) => void
     websocketProvider: HocuspocusProviderWebsocket | null
     yjsForm: ReturnType<typeof useYjsFormMap>
 }
@@ -46,9 +44,6 @@ export function useEditResubmit(): EditResubmitContextValue {
     if (!ctx) throw new Error('useEditResubmit must be used within EditResubmitProvider')
     return ctx
 }
-
-// Matches OTTER-558's debounce window.
-const AUTOSAVE_DEBOUNCE_MS = 800
 
 interface EditResubmitProviderProps {
     children: ReactNode
@@ -67,13 +62,15 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         initialValues: { ...initialProposalValues, ...definedDraftFields(draftData) },
     })
 
-    // Legacy plain-text drafts are normalized up front so dirty-tracking and submit see one shape.
-    const normalizedInitialNote = resubmissionNoteToLexicalJson(initialNote)
-
-    const noteForm = useForm<ResubmitNoteValue>({
-        validate: zodResolver(resubmitNoteSchema),
-        initialValues: { ...initialResubmitNoteValue, resubmissionNote: normalizedInitialNote },
-    })
+    const {
+        noteForm,
+        saveDraft: flushNote,
+        isSaving: isSavingNote,
+        lastSavedAt: noteLastSavedAt,
+        isAwaitingSavedNote,
+        canSubmitNote,
+        publishNoteProvider,
+    } = useResubmissionNoteDraft({ studyId, initialNote, saveAction: saveProposalResubmissionNoteDraftAction })
 
     const { websocketProvider, yjsForm } = useProposalCollaboration({
         studyId,
@@ -81,90 +78,12 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
         collabKeys: PROPOSAL_PAGE_COLLAB_KEYS,
     })
 
-    // Refs track a single in-flight save so a flurry of keystrokes collapses into one call
-    // (OTTER-521, OTTER-558).
-    const [noteLastSavedAt, setNoteLastSavedAt] = useState<Date | null>(null)
-    const lastSavedNoteRef = useRef<string>(normalizedInitialNote)
-    const pendingNoteRef = useRef<string>(normalizedInitialNote)
-    const savingNoteRef = useRef<string | null>(null)
-    const inFlightNoteSaveRef = useRef<Promise<boolean> | null>(null)
-
-    // A Server Action posts to whatever route is current, so an autosave in flight across a
-    // navigation rejects; reporting it would toast on a page the researcher already left.
-    const isMountedRef = useRef(true)
-    useEffect(() => {
-        isMountedRef.current = true
-        return () => {
-            isMountedRef.current = false
-        }
-    }, [])
-
-    const reportNoteSaveError = reportMutationError('Unable to save resubmission note draft')
-    const noteSaveMutation = useMutation({
-        mutationFn: (note: string) => saveProposalResubmissionNoteDraftAction({ studyId, note }),
-        onError: (error: unknown) => {
-            if (!isMountedRef.current) return
-            reportNoteSaveError(error)
-        },
-    })
-
-    const flushNoteSave = useCallback(
-        async (value: string): Promise<boolean> => {
-            if (value === lastSavedNoteRef.current) return true
-
-            if (savingNoteRef.current === value && inFlightNoteSaveRef.current) return inFlightNoteSaveRef.current
-
-            if (inFlightNoteSaveRef.current) {
-                await inFlightNoteSaveRef.current
-                if (value === lastSavedNoteRef.current) return true
-            }
-
-            savingNoteRef.current = value
-            const savePromise = noteSaveMutation
-                .mutateAsync(value)
-                .then(() => {
-                    lastSavedNoteRef.current = value
-                    setNoteLastSavedAt(new Date())
-                    return true
-                })
-                .catch(() => false)
-                .finally(() => {
-                    if (savingNoteRef.current === value) {
-                        savingNoteRef.current = null
-                        inFlightNoteSaveRef.current = null
-                    }
-                })
-            inFlightNoteSaveRef.current = savePromise
-
-            return savePromise
-        },
-        [noteSaveMutation],
-    )
-
-    const currentNote = noteForm.values.resubmissionNote
-    const singleUserEditing = useSingleUserEditing()
-
-    // In collaborative mode the Yjs doc is the live persistence; in single-user mode this debounce
-    // is the only persistence.
-    useEffect(() => {
-        pendingNoteRef.current = currentNote
-        if (!singleUserEditing) return
-        if (currentNote === lastSavedNoteRef.current) return
-        const handle = setTimeout(() => {
-            void flushNoteSave(currentNote)
-        }, AUTOSAVE_DEBOUNCE_MS)
-        return () => clearTimeout(handle)
-    }, [currentNote, singleUserEditing, flushNoteSave])
-
-    // Without this a note typed inside the last debounce window is lost on navigation. Returns
-    // false on failure so Back can block.
-    const flushNote = useCallback(() => flushNoteSave(pendingNoteRef.current), [flushNoteSave])
-
     const { resubmit, isSubmitting } = useResubmitProposal({
         studyId,
         form,
         noteForm,
         flushNote,
+        canSubmitNote,
     })
 
     const value = useMemo(
@@ -175,8 +94,10 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             flushNote,
             resubmit,
             isSubmitting,
-            isSavingNote: noteSaveMutation.isPending,
+            isSavingNote,
             noteLastSavedAt,
+            isAwaitingSavedNote,
+            publishNoteProvider,
             websocketProvider,
             yjsForm,
         }),
@@ -187,8 +108,10 @@ export function EditResubmitProvider({ children, studyId, draftData, initialNote
             flushNote,
             resubmit,
             isSubmitting,
-            noteSaveMutation.isPending,
+            isSavingNote,
             noteLastSavedAt,
+            isAwaitingSavedNote,
+            publishNoteProvider,
             websocketProvider,
             yjsForm,
         ],

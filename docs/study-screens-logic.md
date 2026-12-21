@@ -113,6 +113,11 @@ correctly reads "under review again." Counting handles both shapes and is permut
 
 **Other key facts:**
 
+- `hasAnyJob` = a job row exists. A draft that launched the IDE from Explore example data has one
+  and keeps it through review, so this alone does not mean the study has code.
+- `hasCodeRound` = `hasAnyJob && (status === 'APPROVED' || hasSubmittedCode)`: the job carries a
+  code round. The dashboard and pill rules read this, never `hasAnyJob` alone. The one reader of
+  `hasAnyJob` is the `requireOpenedCodeRound` gate, which asks only whether a job row exists.
 - `hasSubmittedCode` = latest job has `CODE-SUBMITTED`.
 - `codeAwaitingDecision` = `hasSubmittedCode && codeDecision === null`.
 - `isExecuting` = latest job has a running status (`JOB-PROVISIONING/PACKAGING/READY/RUNNING`).
@@ -122,8 +127,10 @@ correctly reads "under review again." Counting handles both shapes and is permut
   layer: a written Step 2 column (`draftHasStep2Progress`) or an existing Step 2 collaborative
   document (`hasStep2CollabDoc`, see `server/db/step2-collab-doc.ts`). Both are needed because
   collaborative Step 2 autosaves into Yjs and flushes the columns only on Previous / View as
-  reviewer / Submit, so the columns alone under-report progress (OTTER-572). Gated on `isDraft`:
-  neither layer clears itself on submit, so a non-DRAFT study reports `false` regardless.
+  reviewer / Submit, so the columns alone under-report progress (OTTER-572). A round job counts
+  too: launching the IDE from the Explore example data tab opens one before any proposal text
+  exists. Gated on `isDraft`: none of these clears itself on submit, so a non-DRAFT study reports
+  `false` regardless.
 - `nextCodeRoundInDraft` = the newest job, **`INITIATED` included**, is `INITIATED` on a round
   above 1: Edit code reopened the code after a `FILES-*` decision closed the round, and nothing is
   submitted on the new round yet. Read off the newest job rather than `latestJob`, so the dashboard
@@ -317,17 +324,20 @@ end. A Submit / View action that opens a modal or decrypts is not navigation and
 "Previous step" is anchored **per phase**, not to the page the user arrived from, which keeps the
 table a pure function of state. The one exception is a step back from an edit page (OTTER-673): the
 page it lands on has the same state as when it is reached from the status page, but its `Next step`
-must return to the edit page. So Edit proposal and Edit code step back with `?from=edit-proposal` or
-`?from=edit-code`, and `/edit` and `/submitted` read it into `NavCtx.from`. It lasts one hop, and a
-page ignores it once the edit page would no longer render. A round Edit code reopened needs no
-origin: while it is in draft, `/submitted` returns to `/resubmit` from any entry (OTTER-1073).
+must return to the edit page. So Edit code steps back with `?from=edit-code`, and `/submitted` reads
+it into `NavCtx.from`. It lasts one hop, and a page ignores it once the edit page would no longer
+render. A round Edit code reopened needs no origin: while it is in draft, `/submitted` returns to
+`/resubmit` from any entry (OTTER-1073).
+
+A submitted proposal has no `Previous step` (OTTER-1093): not on `/submitted` in any state, and not on
+Edit proposal. Of the proposal pages, only the draft's Step 2 steps back to Step 1.
 
 **Researcher table:**
 
 | Screen                                       | back → (`Previous step`, subtle) | forward (solid unless noted)                                                                                                                                                                                                                     |
 | -------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `study-overview` (submitted)                 | `/edit` (read-only Step 1)       | `Back to my studies` (draft: empty, the wizard footer owns forward)                                                                                                                                                                              |
-| `proposal-feedback`                          | `/edit` (read-only Step 1)       | code submitted: `Next step` → `/view/code` (`from=edit-code` and `canResearcherResubmitCode`, or `isCodeResubmissionInDraft`: → `/resubmit`); CHANGE-REQUESTED: `Edit proposal`; REJECTED: `Back to my studies`; APPROVED: `Next step` → `/code` |
+| `study-overview` (submitted)                 | —                                | `Back to my studies` (draft: empty, the wizard footer owns forward)                                                                                                                                                                              |
+| `proposal-feedback`                          | —                                | code submitted: `Next step` → `/view/code` (`from=edit-code` and `canResearcherResubmitCode`, or `isCodeResubmissionInDraft`: → `/resubmit`); CHANGE-REQUESTED: `Edit proposal`; REJECTED: `Back to my studies`; APPROVED: `Next step` → `/code` |
 | `code-under-review`                          | `/submitted`                     | `Back to my studies`                                                                                                                                                                                                                             |
 | `code-approved`                              | `/submitted`                     | `Next step` → `/view` (unconditional: `/view` serves outputs from approval)                                                                                                                                                                      |
 | `code-feedback`                              | `/submitted`                     | CHANGES-REQUESTED: `Edit code` → `/resubmit`; REJECTED: `Back to my studies`                                                                                                                                                                     |
@@ -366,23 +376,25 @@ screen. Edit code reached from `CODE-CHANGES-REQUESTED` gets no `View outputs` (
 `canResearcherResubmitCode` is false (Back after resubmitting, a teammate's resubmit, a stale link)
 the page redirects to `/view` instead of rendering (OTTER-949).
 
-`/edit-and-resubmit` (Edit proposal) takes its `Previous step` from `editProposalPreviousStep(ctx)`:
-→ `/edit?from=edit-proposal`, Step 1. The footer saves the proposal and note drafts before following
-it (OTTER-673).
+`/edit-and-resubmit` (Edit proposal) has no step navigation: its footer carries only `View as
+reviewer` and `Resubmit proposal` (OTTER-1093).
 
-`/edit` (Step 1) resolves its forward step through `setupStepNav(status, ctx)`. For a submitted study
-its only action is `Next step`: → `/edit-and-resubmit` when `from=edit-proposal` and the study is still
-`CHANGE-REQUESTED`, else → `/submitted` (OTTER-673).
+`/edit` (Step 1) takes no step nav: for a submitted study its CTA is `Next step`, which always goes to
+`/submitted`. Neither `/submitted` nor Edit proposal links to Step 1.
 
 Being outside the screen table does not put `/code` outside the state machine. It renders **view-only**
-once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, once the round has a
-`CODE-SUBMITTED`, whatever the reviewer has decided since — because its confirmation modal promises
-no changes after submitting (OTTER-693). `study.status` stays `APPROVED` through submission, so the
-answer comes from the job statuses, not the study row. Post-decision editing lives on `/resubmit`,
-gated by `canResearcherResubmitCode`, which requires a resubmission note. Both rules are enforced
-server-side as well as in the page: `requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and
-`requireChangeableCodeFiles` — the union of the two, since the workspace-file actions serve both
-pages — guards every upload, delete, main-file and IDE-launch action (`server/study-code-gate.ts`).
+once `canResearcherSubmitCodeForReview` (`eligibility.ts`) is false — that is, before the proposal
+is `APPROVED`, or once the round has a `CODE-SUBMITTED`, whatever the reviewer has decided since —
+because its confirmation modal promises no changes after submitting (OTTER-693). `study.status`
+stays `APPROVED` through submission, so the answer comes from the job statuses, not the study row.
+Post-decision editing lives on `/resubmit`, gated by `canResearcherResubmitCode`, which requires a
+resubmission note. Both rules are enforced server-side as well as in the page:
+`requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and `requireChangeableCodeFiles`
+guards every delete, main-file and IDE-launch action (`server/study-code-gate.ts`). Its rule,
+`canResearcherChangeCodeFiles`, is the union of the two plus a `DRAFT`, whose Explore example data
+tab launches the IDE before the proposal is submitted; a proposal under review, needing revision or
+declined cannot change files. Uploads have their own guard, `requireUploadableCodeFiles`
+(`canResearcherUploadCodeFiles`), which also requires `APPROVED`: Explore example data has no upload.
 The one exception: while a round reopened by Edit code is in draft (`isCodeResubmissionInDraft`:
 `nextCodeRoundInDraft` and `canResearcherResubmitCode`), `/code` redirects to `/resubmit`, where that
 round is resubmitted, instead of showing the decided round view-only (OTTER-1073).
@@ -399,16 +411,16 @@ column: `href` is the study title link, and `secondaryAction: 'delete-draft'` pu
 the status badge for the draft's author. A reviewer row's title links to `studyReview`. The table is
 faithful to the old `useStudyHref`.
 
-| #   | When                                                                                       | Link                               |
-| --- | ------------------------------------------------------------------------------------------ | ---------------------------------- |
-| 1   | `isDraft && hasStep2Progress`                                                              | `studyProposal` (+ `delete-draft`) |
-| 2   | `isDraft`                                                                                  | `studyEdit` (+ `delete-draft`)     |
-| 3   | `nextCodeRoundInDraft`                                                                     | `studyResubmit`                    |
-| 4   | `APPROVED && hasAnyJob && !hasSubmittedCode`                                               | `studyCode`                        |
-| 5   | `hasAnyJob`                                                                                | `studyView`                        |
-| 6   | `APPROVED && researcherAgreementsAcked`                                                    | `studyCode`                        |
-| 7   | post-submission status, no job (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
-| 8   | fallback                                                                                   | `studyView`                        |
+| #   | When                                                                               | Link                               |
+| --- | ---------------------------------------------------------------------------------- | ---------------------------------- |
+| 1   | `isDraft && hasStep2Progress`                                                      | `studyProposal` (+ `delete-draft`) |
+| 2   | `isDraft`                                                                          | `studyEdit` (+ `delete-draft`)     |
+| 3   | `nextCodeRoundInDraft`                                                             | `studyResubmit`                    |
+| 4   | `hasCodeRound && !hasSubmittedCode`                                                | `studyCode`                        |
+| 5   | `hasCodeRound`                                                                     | `studyView`                        |
+| 6   | `APPROVED && researcherAgreementsAcked`                                            | `studyCode`                        |
+| 7   | post-submission status (`PENDING-REVIEW`/`APPROVED`/`REJECTED`/`CHANGE-REQUESTED`) | `studySubmitted`                   |
+| 8   | fallback                                                                           | `studyView`                        |
 
 Rule 1 is the draft-resume rule (OTTER-572): a draft left on Step 2 reopens on Step 2, and only a
 draft that never got there lands on the Step 1 data-partner picker. `/edit` itself stays
@@ -418,6 +430,12 @@ Rule 3 precedes the code-draft rule. The dashboard reads the current round, so a
 reopened after an outputs decision is still a **Code draft**, but `/code` serves the decided round
 view-only and its Submit is the first submission, not a resubmission with a note. The row opens Edit
 code instead (OTTER-1073).
+
+Rules 4 and 5 read `hasCodeRound`, not just a job, because a draft that launched the IDE from
+Explore example data keeps that round job through review: a proposal under review, needing revision
+or declined still opens `/submitted` (rule 7). Rule 4 takes the approved round with no submission,
+so rule 5 is left with submitted code. A study a code rejection ended is `REJECTED` with submitted
+code, and keeps opening `/view`.
 
 ---
 
@@ -437,7 +455,9 @@ The pill cannot be keyed on a status value alone, which is why it has a table ra
   **Outputs reviewed**, which is what the `RESULTS-VIEWED` job status records. Reading means
   decrypting for `FILES-APPROVED` and opening the page for `FILES-REJECTED`; an errored run never
   gets there (OTTER-999);
-- a reviewer sees **Outputs reviewed** as soon as they submit the decision, because they made it.
+- a reviewer sees **Outputs reviewed** as soon as they submit the decision on a clean run, because
+  they made it. An errored run stays **Code errored** for the reviewer after they share feedback
+  only or logs and feedback, as it does for the lab (OTTER-1100).
 
 `RESULTS-VIEWED` is the one status a user's reading writes, appended to the latest job by
 `markOutputsDecisionViewedAction`. For feedback-only, a client leaf (`MarkOutputsDecisionViewed`)
@@ -499,7 +519,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 7   | `codeDecision === 'CODE-REJECTED'`                                 | `code-declined`           |
 | 8   | `codeDecision === 'CODE-CHANGES-REQUESTED'`                        | `code-needs-revision`     |
 | 9   | `codeAwaitingDecision`                                             | `code-submitted`          |
-| 10  | `APPROVED` with a job but no submitted code                        | `code-draft`              |
+| 10  | `hasCodeRound && !hasSubmittedCode`                                | `code-draft`              |
 | 11  | `status === 'APPROVED'`                                            | `proposal-approved`       |
 | 12  | `status === 'REJECTED'`                                            | `proposal-declined`       |
 | 13  | `status === 'CHANGE-REQUESTED'`                                    | `proposal-needs-revision` |
@@ -510,7 +530,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 
 | #   | Condition                                             | Pill                          |
 | --- | ----------------------------------------------------- | ----------------------------- |
-| 1   | `awaitingFilesDecisionOnError`                        | `code-errored`                |
+| 1   | `resultsErrored`                                      | `code-errored`                |
 | 2   | `isAwaitingOutputsReviewOutcome`                      | `outputs-need-review`         |
 | 3   | `resultsApproved` or `resultsRejected`                | `outputs-reviewed`            |
 | 4   | `executionStage === 'JOB-RUNNING'`                    | `code-running`                |
@@ -520,7 +540,7 @@ the template without opening a round, and `submitStudyCodeAction` refuses until 
 | 8   | `codeDecision === 'CODE-REJECTED'`                    | `code-declined`               |
 | 9   | `codeDecision === 'CODE-CHANGES-REQUESTED'`           | `code-revision-requested`     |
 | 10  | `codeAwaitingDecision`                                | `code-needs-review`           |
-| 11  | `APPROVED` with a job but no submitted code           | `code-awaiting`               |
+| 11  | `hasCodeRound && !hasSubmittedCode`                   | `code-awaiting`               |
 | 12  | `status === 'APPROVED'`                               | `proposal-approved`           |
 | 13  | `status === 'REJECTED'`                               | `proposal-declined`           |
 | 14  | `status === 'CHANGE-REQUESTED'`                       | `proposal-revision-requested` |
@@ -722,7 +742,7 @@ re-architecting — exactly as the design intended.
 | `database/job-status-writer.ts`        | `writeJobStatus`, `openStudyJob`: the only writes to the status log                                         |
 | `server/job-transitions.ts`            | `transitionJob`, the app's entry to the writer (logging, `JOB-ERRORED` email)                               |
 | `nav.ts`                               | `RESEARCHER_STEP_NAV`, `REVIEWER_STEP_NAV`, `resolveStepNav`, `resolveReviewerStepNav`, `codeSubmissionNav` |
-| `nav.ts`                               | `codeResubmissionNav` (`/resubmit`, OTTER-837), `setupStepNav` (`/edit`, OTTER-673)                         |
+| `nav.ts`                               | `codeResubmissionNav` (`/resubmit`, OTTER-837)                                                              |
 | `components/study/step-navigation.tsx` | `StepNavigation` — lays out a `StepNav` (+ optional form-owned action)                                      |
 | `index.ts`                             | public barrel                                                                                               |
 | `server/db/study-state-query.ts`       | `rawStudyStateForStudy` — the single fetch                                                                  |

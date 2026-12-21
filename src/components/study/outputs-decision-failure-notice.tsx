@@ -1,5 +1,6 @@
 'use client'
 
+import { notifications } from '@mantine/notifications'
 import { ReloadNotice } from '@/components/errors'
 import { showSystemNotification } from '@/components/system-notifications'
 import { showToast } from '@/components/toast-notifications'
@@ -38,4 +39,10 @@ export function showOutputsDecisionFailure({ error, isSaved }: { error: unknown;
         title: OUTPUTS_DECISION_FAILURE.title,
         message: retryMessage(isSaved),
     })
+}
+
+// Error notices never auto-close and the decided page keeps the same path, so an earlier failure
+// has to be taken down when a retry starts or when any tab's decision closes the round.
+export function hideOutputsDecisionFailure() {
+    notifications.hide(FAILURE_NOTIFICATION_ID)
 }

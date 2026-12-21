@@ -71,7 +71,10 @@ export async function CodeReview({ orgSlug, study, entries, nav }: CodeReviewPro
                     initiallyExpanded={!isResubmission}
                 />
                 <FeedbackAndNotesSection isVisible={isResubmission} entries={entries} compact />
+                {/* A resubmission keeps the job, so the round is part of the key: a new round needs a fresh form,
+                    or the last round's decision would seed the new draft. */}
                 <CodeReviewClient
+                    key={`${job.id}-${job.round}`}
                     orgSlug={orgSlug}
                     study={study}
                     job={job}

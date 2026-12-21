@@ -18,8 +18,8 @@ import { RequireLegalAcknowledgement } from './require-acknowledgement'
 import { queryKeys } from '@/lib/query-keys'
 
 // A ropa is a pdf, whose body is a signed link; only the AWS boundary is stubbed.
-vi.mock('@/server/aws', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@/server/aws')>()
+vi.mock(import('@/server/aws'), async (importOriginal) => {
+    const actual = await importOriginal()
     return {
         ...actual,
         signedUrlForFile: vi.fn(async () => 'https://mock-signed-url.example.com/file'),

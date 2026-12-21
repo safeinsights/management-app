@@ -162,6 +162,6 @@ describe('YourFilesTable hover cards from the keyboard', () => {
         screen.getByRole('button', { name: 'View main.R' }).focus()
         await user.tab()
         expect(screen.getByRole('button', { name: 'Template' })).toHaveFocus()
-        expect(await screen.findByText(/It is a template from Test Data Partner/)).toBeVisible()
+        expect(await screen.findByText(/A template from Test Data Partner/)).toBeVisible()
     })
 })
