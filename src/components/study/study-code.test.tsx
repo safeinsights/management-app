@@ -450,8 +450,8 @@ describe('StudyCode component', () => {
         it('renders the copy exactly', async () => {
             await renderIDE()
 
-            // toHaveTextContent normalises whitespace, which is what lets this assert the copy as
-            // one sentence run across the emphasised span the design calls for.
+            // toHaveTextContent normalizes whitespace, which is what lets this assert the copy as
+            // one sentence run across the emphasized span the design calls for.
             expect(await screen.findByTestId('submit-code-intro')).toHaveTextContent(
                 'Develop and test code in the SafeInsights IDE (Integrated Development Environment) with ' +
                     `preloaded example data from ${DATA_PARTNER}. The IDE opens in a new tab, and newly created ` +
@@ -1352,7 +1352,7 @@ describe('StudyCode component', () => {
             )
         })
 
-        it('categorises its toasts so later logic can key on the kind, not the colour', async () => {
+        it('categorizes its toasts so later logic can key on the kind, not the color', async () => {
             await renderWithFiles()
 
             await userEvent.setup().upload(fileInput(), codeFile('extra.R'))
