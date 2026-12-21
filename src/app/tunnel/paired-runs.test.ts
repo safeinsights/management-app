@@ -31,15 +31,15 @@ vi.mock('@/server/aws', async () => ({
     ...(await vi.importActual('@/server/aws')),
     triggerBuildImageForJob: vi.fn(),
 }))
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 
 // Unit tests run with simulated builds; these cover the real ones, and one test switches back.
 const simulated = vi.hoisted(() => ({ builds: false }))
-vi.mock('@/server/config', async (importOriginal) => {
-    const config = await importOriginal<typeof import('@/server/config')>()
+vi.mock(import('@/server/config'), async (importOriginal) => {
+    const config = await importOriginal()
     return Object.defineProperty({ ...config }, 'SIMULATE_CODE_BUILD', { get: () => simulated.builds })
 })
 
