@@ -51,7 +51,7 @@ jobs:
                   persist-credentials: false
             # OTTER-682 (RISK-139): runs before pnpm install and covers every tracked file, which ESLint's
             # anti-trojan-source rule does not (it skips dotfiles and non-JS files such as CLAUDE.md).
-            - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
+            - uses: safeinsights/ci-workflows/.github/actions/invisible-unicode@da2aeb1d4b7e95e7b811325ffb99046e5ad5eb1d # v5.0.0
             - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
