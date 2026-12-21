@@ -123,7 +123,7 @@ jobs:
         permissions:
             contents: read
             pull-requests: write
-        uses: safeinsights/ci-workflows/.github/workflows/semgrep.yaml@42ac9ad5e7b7dd46c6e7d63332fd289b30a424c6 # v4.3.0
+        uses: safeinsights/ci-workflows/.github/workflows/semgrep.yaml@da2aeb1d4b7e95e7b811325ffb99046e5ad5eb1d # v5.0.0
 
     # Unit tests run in their own job (parallel with e2e) AND are sharded across runners
     # via vitest --shard so the suite's wall-clock is ~total/N instead of total. Each shard
