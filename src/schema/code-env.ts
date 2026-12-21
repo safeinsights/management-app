@@ -35,7 +35,7 @@ const dockerImageRefRegex = new RegExp(`^${domain}?${pathComponent}(?:/${pathCom
 
 const imageRefSchemeRegex = /^[a-z][a-z0-9+.-]*:\/\//i
 
-// Rows saved before the schema rejected a scheme still carry one, so the Coder parameter is normalized too.
+// Rows saved before the schema rejected a scheme still carry one, so the Coder parameter is normalised too.
 export const normalizeImageRef = (value: string) => value.trim().replace(imageRefSchemeRegex, '')
 
 export const dockerImageRefSchema = z
