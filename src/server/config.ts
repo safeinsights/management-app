@@ -10,6 +10,7 @@ const envSchema = z.object({
     SIMULATE_CODE_BUILD: z.string().optional(),
     SINGLE_USER_EDITING: z.string().optional(),
     SECRETS_ARN: z.string().optional(),
+    MICROVM_RECONCILE_SECRET_ARN: z.string().optional(),
     DB_SECRET_ARN: z.string().optional(),
     DATABASE_URL: z.string().optional(),
     AWS_REGION: z.string().optional(),
@@ -24,16 +25,14 @@ const envSchema = z.object({
     CODE_BUILD_REPOSITORY_DOMAIN: z.string().optional(),
     CONTAINERIZER_PROJECT_NAME: z.string().optional(),
     SCANNER_PROJECT_NAME: z.string().optional(),
+    MICROVM_IMAGE_PROJECT_NAME: z.string().optional(),
+    MICROVM_CONFIG_PARAMETER: z.string().optional(),
     SEMGREP_RULES_BUCKET: z.string().optional(),
     SEMGREP_RULES_BUCKET_OWNER: z.string().optional(),
     SEMGREP_RULESET_ENV: z.string().optional(),
     SEMGREP_RULESET_UPSTREAM_ENV: z.string().optional(),
     SEMGREP_RUNNER_FUNCTION_NAME: z.string().optional(),
     CODEBUILD_WEBHOOK_SECRET: z.string().optional(),
-    CODER_API_ENDPOINT: z.string().optional(),
-    CODER_TOKEN: z.string().optional(),
-    CODER_TEMPLATE: z.string().optional(),
-    CODER_FILES: z.string().optional(),
     CLERK_SECRET_KEY: z.string().optional(),
     CLERK_JWT_KEY: z.string().optional(),
     CLERK_AUTHORIZED_PARTIES: z.string().optional(),
@@ -95,7 +94,6 @@ export const SINGLE_USER_EDITING = env.SINGLE_USER_EDITING === 't'
 export const clerkOrgSyncEnabled = (vars: Record<string, string | undefined> = process.env) =>
     (vars.ENVIRONMENT_ID || 'local') !== 'local' && !/^pr\d+$/.test(vars.DEPLOY_ID ?? '')
 export const DEPLOYED_ENV = !CI_ENV && ENVIRONMENT_ID !== 'local'
-export const CODER_DISABLED = Boolean(CI_ENV || DEV_ENV)
 
 export const APP_BASE_URL = `http${PROD_BUILD ? 's' : ''}://${env.DOMAIN_NAME || 'safeinsights.org'}`
 
@@ -134,6 +132,13 @@ export async function getConfigValue(key: ConfigKey, throwIfNotFound = true): Pr
     if (throwIfNotFound && !secret[key]) throw new Error(`failed to find ${key} in config`)
 
     return secret[key] ?? null
+}
+
+// The image reconcile schedule has its own secret, so that caller can read none of SECRETS_ARN.
+export async function getReconcileToken(): Promise<string | null> {
+    const arn = env.MICROVM_RECONCILE_SECRET_ARN
+    if (!arn) return null
+    return (await cachedSecrets(arn)).token || null
 }
 
 export async function databaseURL(): Promise<string> {

@@ -7,8 +7,6 @@ import {
     insertTestOrg,
     insertTestStudyJobData,
     insertTestStudyJobUsers,
-    insertTestStudyOnly,
-    insertTestUser,
     mockClerkSession,
     readTestSupportFile,
     testEmail,
@@ -32,7 +30,6 @@ import {
     getInfoForStudyId,
     findOrgIdBySlug,
     getDataSourcesForOrg,
-    getIdeOwnerForStudy,
     jobRound,
     siUser,
     upcomingCodeResubmissionNoteVersion,
@@ -562,27 +559,5 @@ describe('upcomingCodeResubmissionNoteVersion', () => {
             round: 2,
         })
         expect(await upcomingCodeResubmissionNoteVersion(study.id)).toBe(1)
-    })
-})
-
-describe('getIdeOwnerForStudy', () => {
-    it('returns the researcher who claimed the IDE, not the proposal submitter', async () => {
-        const org = await insertTestOrg({ slug: 'otter817-queries-lab', type: 'lab' })
-        const { user: submitter } = await insertTestUser({ org, email: 'otter817-submitter@test.com' })
-        const { user: claimant } = await insertTestUser({ org, email: 'otter817-claimant@test.com' })
-        const { study } = await insertTestStudyOnly({ org, researcherId: submitter.id })
-
-        await db.updateTable('study').set({ ideOwnerId: claimant.id }).where('id', '=', study.id).execute()
-
-        const owner = await getIdeOwnerForStudy(study.id)
-
-        expect(owner).toMatchObject({ userId: claimant.id, email: 'otter817-claimant@test.com' })
-        expect(owner?.userId).not.toBe(submitter.id)
-    })
-
-    it('returns null while the IDE is unclaimed', async () => {
-        const { study } = await insertTestStudyOnly()
-
-        expect(await getIdeOwnerForStudy(study.id)).toBeNull()
     })
 })

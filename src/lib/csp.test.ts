@@ -60,6 +60,16 @@ describe('csp', () => {
         expect(cspHeaderValue('abc123')).not.toContain('report')
     })
 
+    // OTTER-1186: a blocked frame is the clickjacking defence working, not a fault to report.
+    it('enforces frame-ancestors in a second policy that sends no reports', () => {
+        const policies = cspHeaderValue('abc123', 'https://r.example/csp').split(', ')
+
+        expect(policies).toHaveLength(2)
+        expect(policies[0]).toContain('report-uri')
+        expect(policies[0]).not.toContain('frame-ancestors')
+        expect(policies[1]).toBe("frame-ancestors 'none'")
+    })
+
     it('names the report endpoint the policy refers to', () => {
         expect(reportingEndpointsValue('https://r.example/csp')).toBe('csp-report="https://r.example/csp"')
     })

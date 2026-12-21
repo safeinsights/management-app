@@ -10,8 +10,8 @@ import type { SaveStatusValue } from '@/components/save-status'
 import { NO_CHANGES_MESSAGE, SELECT_MAIN_FILE_MESSAGE } from '@/components/study/submit-code-error'
 import { showUploadFailed, showUploadSucceeded } from '@/components/study/upload-notifications'
 import { showToast } from '@/components/toast-notifications'
+import { showIdeChangesMissing } from '@/contexts/proposal/hooks/submission-toasts'
 import { useUploadQueue } from './use-upload-queue'
-import { useIdeOwnership } from './use-ide-ownership'
 import { useMainFile } from './use-main-file'
 import { useWorkspaceLauncher } from './use-workspace-launcher'
 import { useWorkspaceFiles, type WorkspaceFileInfo } from './use-workspace-files'
@@ -93,39 +93,17 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
     // than claiming a page nobody has touched is saved.
     const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null)
 
-    const { canEditInIde, isIdeClaimed, ideOwnerName } = useIdeOwnership(studyId)
-
     const workspace = useWorkspaceFiles({ studyId, enabled: true, refetchInterval: 15000 })
 
-    const {
-        launchWorkspace,
-        abandonLaunch,
-        isLaunching: isLaunchingWorkspace,
-        isCreatingWorkspace,
-        error: launchError,
-        errorEventId: launchErrorEventId,
-        failureReason: launchFailureReason,
-        clearError: clearLaunchError,
-        status: launchStatus,
-        lastUpdatedAt: launchLastUpdatedAt,
-        buildLog: launchBuildLog,
-        agentLog: launchAgentLog,
-    } = useWorkspaceLauncher({
-        studyId,
-        // The launch claims the IDE and opens the round's job; a new round also stamps the study opened.
-        invalidates: () => [
-            queryKeys.ideOwner(studyId),
-            queryKeys.lastJob(studyId),
-            queryKeys.studyTables(),
-            queryKeys.navUnreadAll(),
-        ],
-        // The workspace files exist only once its url arrives, after the launch call settles.
-        onSuccess: workspace.refetch,
-    })
+    // The IDE tab opens the round's job and copies the starter code; the 15 s refetches pick those up.
+    const { launchWorkspace } = useWorkspaceLauncher({ studyId })
 
     const { data: lastJob } = useQuery({
         queryKey: queryKeys.lastJob(studyId),
         queryFn: () => getLastSubmissionInfoAction({ studyId }),
+        // No job until a launch or an upload opens the round. A launch runs in the IDE tab, so nothing
+        // here invalidates this query, and without the job Submit reads as "no changes".
+        refetchInterval: (query) => (query.state.data === null ? 15000 : false),
     })
 
     const { data: starterCodeInfo } = useQuery({
@@ -164,7 +142,6 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             .map((f) => f.name)
     }, [starterCodeInfo, lastJob, workspace.files])
 
-    const isLaunching = isLaunchingWorkspace || isCreatingWorkspace
     const showEmptyState = fileNames.length === 0 && !workspace.isLoading && !userEditedFiles
     /**
      * Why a submit would be refused, or null when it would go through. OTTER-647: the main file has
@@ -218,19 +195,24 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
 
     const closeFileViewer = useCallback(() => setViewingFile(null), [])
 
-    // Recorded before launching so Last activity reflects the pencil even if the launch then fails.
     const { mutate: recordFileEdit } = useMutation({
         mutationFn: (fileName: string) => recordWorkspaceFileEditAction({ studyId, fileName }),
         invalidates: () => [queryKeys.workspaceFiles(studyId)],
-        // Reported, and the launch still goes ahead: a permission denial or a DB failure must not
-        // vanish along with the Last activity row.
+        // Reported, not swallowed: a permission denial or a DB failure must not vanish along with
+        // the Last activity row.
         onError: reportMutationError('Failed to record file edit'),
-        onSettled: () => launchWorkspace(),
     })
-    const editFileInIde = useCallback((fileName: string) => recordFileEdit(fileName), [recordFileEdit])
+    // The tab opens inside the click, ahead of the record, or the popup blocker refuses it.
+    const editFileInIde = useCallback(
+        (fileName: string) => {
+            launchWorkspace()
+            recordFileEdit(fileName)
+        },
+        [launchWorkspace, recordFileEdit],
+    )
 
-    // Reuses the same read as the viewer rather than a download route: workspace files live on disk
-    // under the study's coder path, not in S3, so there is nothing to link to (OTTER-693).
+    // Reuses the same read as the viewer rather than a download route, so the access check stays the
+    // viewer's own (OTTER-693).
     const downloadFile = useCallback(
         async (fileName: string) => {
             const result = await readWorkspaceFileAction({ studyId, fileName })
@@ -292,7 +274,6 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             submitStudyCodeAction({
                 studyId,
                 mainFileName: mainFile,
-                fileNames,
                 originTabId: tabId,
             }),
         invalidates: () => [
@@ -302,8 +283,9 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             queryKeys.workspaceFiles(studyId),
             queryKeys.lastJob(studyId),
         ],
-        onSuccess: () => {
+        onSuccess: ({ ideChangesMayBeMissing }) => {
             showToast({ category: 'success', title: SUBMIT_SUCCESS_TITLE })
+            if (ideChangesMayBeMissing) showIdeChangesMissing()
 
             if (onSubmitSuccess) {
                 onSubmitSuccess()
@@ -330,16 +312,6 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
 
     return {
         launchWorkspace,
-        isLaunching,
-        abandonLaunch,
-        launchError,
-        launchErrorEventId,
-        launchFailureReason,
-        clearLaunchError,
-        launchStatus,
-        launchLastUpdatedAt,
-        launchBuildLog,
-        launchAgentLog,
 
         isLoadingFiles: workspace.isLoading,
         showEmptyState,
@@ -357,9 +329,6 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
         viewingFile,
         closeFileViewer,
 
-        canEditInIde,
-        isIdeClaimed,
-        ideOwnerName,
         uploadFiles,
         pendingDuplicate,
         resolveDuplicate,

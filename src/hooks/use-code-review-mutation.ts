@@ -36,9 +36,10 @@ export function useCodeReviewMutation({ studyId, orgSlug }: UseCodeReviewMutatio
             submitCodeReviewDecisionAction({ orgSlug, studyId, ...args, originTabId: tabId }),
         invalidates: () => [queryKeys.reviewerOrgStudies(orgSlug)],
         onError: async (err) => {
-            captureException(err)
-            // A peer may have decided first, and then a retry can never succeed.
+            // A peer may have decided first, and then a retry can never succeed. That refusal is
+            // expected, so only a failure on an open round goes to Sentry.
             if (await triggerKickOut({ reportFailure: false })) return
+            captureException(err)
             showToast(DECISION_NOTICES.failed)
         },
         onSuccess: () => {

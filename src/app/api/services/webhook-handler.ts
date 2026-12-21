@@ -13,12 +13,15 @@ function secretsMatch(a: string, b: string): boolean {
     return timingSafeEqual(bufA, bufB)
 }
 
-async function authenticateRequest(req: Request): Promise<boolean> {
+const codebuildWebhookSecret = () => getConfigValue('CODEBUILD_WEBHOOK_SECRET', false)
+
+async function authenticateRequest(req: Request, expectedToken: () => Promise<string | null>): Promise<boolean> {
     const authHeader = req.headers.get('Authorization')
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null
-    const expectedSecret = await getConfigValue('CODEBUILD_WEBHOOK_SECRET', false)
+    if (!token) return false
+    const expectedSecret = await expectedToken()
 
-    return !!token && !!expectedSecret && secretsMatch(token, expectedSecret)
+    return !!expectedSecret && secretsMatch(token, expectedSecret)
 }
 
 interface WebhookHandlerOptions<T extends z.ZodType> {
@@ -29,6 +32,8 @@ interface WebhookHandlerOptions<T extends z.ZodType> {
     // expected and is not a Sentry event. The 404 still stops the build.
     entityMayBeDeleted?: boolean
     handler: (body: z.infer<T>) => Promise<void>
+    // Each caller gets its own token, so one leaked token opens only that caller's routes.
+    expectedToken?: () => Promise<string | null>
 }
 
 export function createWebhookHandler<T extends z.ZodType>({
@@ -37,9 +42,10 @@ export function createWebhookHandler<T extends z.ZodType>({
     entityNotFoundMessage,
     entityMayBeDeleted = false,
     handler,
+    expectedToken = codebuildWebhookSecret,
 }: WebhookHandlerOptions<T>) {
     return async function POST(req: Request) {
-        if (!(await authenticateRequest(req))) {
+        if (!(await authenticateRequest(req, expectedToken))) {
             return NextResponse.json({ error: 'unauthorized' }, { status: 401 })
         }
 

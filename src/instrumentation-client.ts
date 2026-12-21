@@ -2,8 +2,9 @@
 
 import * as Sentry from '@sentry/nextjs'
 import type { ErrorEvent, EventHint } from '@sentry/nextjs'
-import { scrubSentryEvent, sentryScrubOptions } from '@/lib/sentry'
+import { scrubSentryEvent, sentryMessageOptions, sentryScrubOptions } from '@/lib/sentry'
 import { sentryDeployOptionsFromDocument } from '@/lib/sentry-deploy'
+import { installServerActionResponseProbe } from '@/lib/server-action-response-probe'
 import { z } from 'zod'
 
 // Leaving the page aborts its in-flight requests, and their rejections reach our error handlers
@@ -25,6 +26,7 @@ Sentry.init({
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN || '',
 
     ...sentryScrubOptions,
+    ...sentryMessageOptions,
 
     beforeSend,
 
@@ -36,6 +38,8 @@ Sentry.init({
 
     ...sentryDeployOptionsFromDocument(),
 })
+
+installServerActionResponseProbe()
 
 // Zod probes `new Function` to pick its JIT, which the CSP reports as an eval violation (OTTER-679).
 z.config({ jitless: true })

@@ -54,6 +54,16 @@ export function isScannerProbe(rawPathname: string): boolean {
     return hasDotSegment || PROBE_EXTENSION_RE.test(pathname)
 }
 
+// Next only makes 42-character hex action ids. Scanners for the server-action RCE (CVE-2025-55182)
+// send `Next-Action: x`, also to /api paths, and Next reports each as an error (OTTER-1131, OTTER-1132).
+const SERVER_ACTION_ID_RE = /^[0-9a-f]{42}$/i
+
+export function isServerActionProbe(req: NextRequest): boolean {
+    const actionId = req.headers.get('next-action')
+    if (actionId === null) return false
+    return !SERVER_ACTION_ID_RE.test(actionId) || req.nextUrl.pathname.startsWith('/api/')
+}
+
 function isClerkRateLimit(error: unknown): boolean {
     return isClerkAPIResponseError(error) && error.status === 429
 }
@@ -62,20 +72,30 @@ function getOrgFromSlug(session: UserSession, orgSlug: string): Org | null {
     return Object.values(session.orgs).find((org) => org.slug === orgSlug) || null
 }
 
+// A server action's fetch follows a 3xx by replaying the POST, and then throws on the HTML page it gets
+// back (MANAGEMENT-APP-3K1). Next's client reads `x-action-redirect` instead and loads the page itself.
+function redirectTo(req: NextRequest, url: URL | NextRequest['nextUrl']): NextResponse {
+    if (!req.headers.has('next-action')) return NextResponse.redirect(url)
+
+    return new NextResponse(null, {
+        status: 200,
+        headers: { 'content-type': 'text/plain', 'x-action-redirect': `${url.pathname}${url.search};replace` },
+    })
+}
+
 function redirectToDashboard(request: NextRequest, route: string, session: UserSession) {
     log.warn(`Blocking unauthorized ${route} route access to: `, request.url, `user: ${session.user.id}`)
-    return NextResponse.redirect(new URL(Routes.dashboard, request.url))
+    return redirectTo(request, new URL(Routes.dashboard, request.url))
 }
 
 const isMfaSetupPath = (pathname: string) =>
     pathname === Routes.accountMfa || pathname.startsWith(`${Routes.accountMfa}/`)
 
-// Server actions get a 403, not a redirect: their fetch would follow it by replaying the POST.
 function refuseUnverifiedSession(req: NextRequest, clerkUserId: string | null) {
-    if (!req.headers.has('next-action')) return NextResponse.redirect(new URL(Routes.accountMfa, req.url))
-
-    log.warn(`Refusing a server action without a verified second factor on ${req.nextUrl.pathname}`, clerkUserId)
-    return new NextResponse(null, { status: 403 })
+    if (req.headers.has('next-action')) {
+        log.warn(`Refusing a server action without a verified second factor on ${req.nextUrl.pathname}`, clerkUserId)
+    }
+    return redirectTo(req, new URL(Routes.accountMfa, req.url))
 }
 
 function sanitizeRedirectParam(req: NextRequest): NextResponse | null {
@@ -91,7 +111,7 @@ function sanitizeRedirectParam(req: NextRequest): NextResponse | null {
     } else {
         cleanUrl.searchParams.set('redirect_url', sanitized)
     }
-    return NextResponse.redirect(cleanUrl)
+    return redirectTo(req, cleanUrl)
 }
 
 const SIGNIN_PARAM_VALIDATORS: Record<string, (value: string) => boolean> = {
@@ -116,7 +136,7 @@ function sanitizeSigninParams(req: NextRequest): NextResponse | null {
 
     const cleanUrl = req.nextUrl.clone()
     invalid.forEach((param) => cleanUrl.searchParams.delete(param))
-    return NextResponse.redirect(cleanUrl)
+    return redirectTo(req, cleanUrl)
 }
 
 // Every document-rendering path goes through here rather than NextResponse.next() directly, so no
@@ -146,7 +166,7 @@ export function continueWithNonce(req: NextRequest): NextResponse {
 export const proxy = clerkMiddleware(async (auth, req) => {
     const pathname = req.nextUrl.pathname
 
-    if (isScannerProbe(pathname)) return new NextResponse(null, { status: 404 })
+    if (isScannerProbe(pathname) || isServerActionProbe(req)) return new NextResponse(null, { status: 404 })
 
     const redirectSanitized = sanitizeRedirectParam(req)
     if (redirectSanitized) return redirectSanitized
@@ -197,7 +217,7 @@ export const proxy = clerkMiddleware(async (auth, req) => {
             signInUrl.searchParams.set(BOUNCE_PARAM, BOUNCE_VALUE)
             // Expired sessions and unknown paths land here; neither is a fault.
             log.info('attempted to load %s while not logged in, redirecting to %s', pathname, signInUrl.toString())
-            return NextResponse.redirect(signInUrl)
+            return redirectTo(req, signInUrl)
         }
     }
 
@@ -241,5 +261,7 @@ export const config = {
         // node env. robots.txt is exempt by exact path: ANON_ROUTES only covers signed-out requests,
         // and the org guard would read it as an org slug and redirect signed-in non-members.
         '/((?!_next|api|robots\\.txt$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+        // The app posts no server action to /api, so only a probe sends one there.
+        { source: '/api/:path*', has: [{ type: 'header', key: 'next-action' }] },
     ],
 }

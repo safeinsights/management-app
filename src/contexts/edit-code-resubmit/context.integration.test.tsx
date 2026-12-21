@@ -40,7 +40,7 @@ function ResubmitHarness() {
         publishNoteProvider(SYNCED_NOTE_PROVIDER)
     }, [publishNoteProvider])
     return (
-        <button type="button" onClick={() => resubmit({ mainFileName: 'main.R', fileNames: ['main.R'] })}>
+        <button type="button" onClick={() => resubmit({ mainFileName: 'main.R' })}>
             Resubmit
         </button>
     )

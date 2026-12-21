@@ -17,7 +17,6 @@ import { useEditCodeResubmit } from '@/contexts/edit-code-resubmit'
 
 interface EditStudyCodeFooterProps {
     mainFileName: string
-    fileNames: string[]
     /** Why a resubmit would be refused, or null when it would go through. */
     blockedReason: string | null
     onSubmitAttempt: () => void
@@ -121,7 +120,6 @@ const LeaveNavButton: FC<LeaveNavButtonProps> = ({ action, withCaret = false, on
 
 export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
     mainFileName,
-    fileNames,
     blockedReason,
     onSubmitAttempt,
     filesEdited,
@@ -152,7 +150,7 @@ export const EditStudyCodeFooter: FC<EditStudyCodeFooterProps> = ({
     }
 
     const handleConfirmResubmit = () => {
-        if (!resubmit({ mainFileName, fileNames })) closeConfirm()
+        if (!resubmit({ mainFileName })) closeConfirm()
     }
 
     return (
