@@ -52,9 +52,7 @@ const findingDiagnostic = (finding: SemgrepFinding): LineDiagnostic => ({
     message: `${finding.check_id}: ${finding.extra.message}`,
 })
 
-// The runner keeps Semgrep's error objects loose; most carry spans with a start line.
-const errorLine = (error: SemgrepError) =>
-    (error as { spans?: { start?: { line?: number } }[] }).spans?.[0]?.start?.line ?? 1
+const errorLine = (error: SemgrepError) => error.spans?.[0]?.start.line ?? 1
 
 // A Python traceback ends with the line that names the problem.
 const lastLine = (text: string) => text.trim().split('\n').at(-1) ?? text

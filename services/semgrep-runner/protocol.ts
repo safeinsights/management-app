@@ -13,6 +13,11 @@ const semgrepErrorSchema = z.object({
     type: z.unknown().optional(),
     message: z.string().optional(),
     path: z.string().optional(),
+    // A malformed location must not refuse the whole response; the editor then puts the error on line 1.
+    spans: z
+        .array(z.object({ start: z.object({ line: z.number().int().positive() }) }))
+        .optional()
+        .catch(undefined),
 })
 export type SemgrepError = z.infer<typeof semgrepErrorSchema>
 

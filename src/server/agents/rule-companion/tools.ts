@@ -104,19 +104,27 @@ function draftPath(runnerPath: string): string {
 
 const ruleId = (checkId: string) => checkId.split('.').pop() ?? checkId
 
-function listed(title: string, lines: string[], shown: number, omitted = 0): string {
-    const total = lines.length + omitted
+// Formats only the items it shows: a run can return thousands.
+function listed<T>(title: string, items: T[], format: (item: T) => string, shown: number, omitted = 0): string {
+    const total = items.length + omitted
     if (total === 0) return `${title}: none`
-    const hidden = total - Math.min(lines.length, shown)
+    const hidden = total - Math.min(items.length, shown)
     const more = hidden > 0 ? [`(${hidden} more are not shown)`] : []
-    return [`${title} (${total}):`, ...lines.slice(0, shown), ...more].join('\n')
+    return [`${title} (${total}):`, ...items.slice(0, shown).map(format), ...more].join('\n')
 }
 
-function findingLine({ check_id, path, start, extra }: SemgrepFinding, draft: Draft): string {
-    const file = draftPath(path)
-    const code = fileContent(file, draft)?.split('\n')[start.line - 1]?.trim()
-    const head = `- ${file}:${start.line} ${ruleId(check_id)} (${extra.severity}): ${clip(extra.message)}`
-    return code ? `${head}\n    > ${clip(code)}` : head
+function findingFormatter(draft: Draft) {
+    const sourceLines = new Map<string, string[] | undefined>()
+    const linesOf = (file: string) => {
+        if (!sourceLines.has(file)) sourceLines.set(file, fileContent(file, draft)?.split('\n'))
+        return sourceLines.get(file)
+    }
+    return ({ check_id, path, start, extra }: SemgrepFinding) => {
+        const file = draftPath(path)
+        const code = linesOf(file)?.[start.line - 1]?.trim()
+        const head = `- ${file}:${start.line} ${ruleId(check_id)} (${extra.severity}): ${clip(extra.message)}`
+        return code ? `${head}\n    > ${clip(code)}` : head
+    }
 }
 
 const errorLine = ({ path, message, type }: SemgrepError) =>
@@ -161,13 +169,8 @@ function fixtureChecksReport({ tests, testsError }: TestResponse): string {
 function testRunReport(response: TestResponse, draft: Draft): string {
     return [
         `Outcome: ${response.outcome}${response.error ? `. The runner stopped with the error ${response.error}.` : ''}`,
-        listed(
-            'Findings',
-            response.findings.map((finding) => findingLine(finding, draft)),
-            FINDINGS_SHOWN,
-            response.findingsOmitted,
-        ),
-        listed('Semgrep errors', response.errors.map(errorLine), ERRORS_SHOWN, response.errorsOmitted),
+        listed('Findings', response.findings, findingFormatter(draft), FINDINGS_SHOWN, response.findingsOmitted),
+        listed('Semgrep errors', response.errors, errorLine, ERRORS_SHOWN, response.errorsOmitted),
         fixtureChecksReport(response),
     ].join('\n\n')
 }

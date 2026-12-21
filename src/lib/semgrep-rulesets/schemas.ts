@@ -32,7 +32,10 @@ export const SCRATCH_DIR = '_scratch'
 // A test run sends scratch files to the runner under this folder, so a ruleset file there would collide
 // with one of them and read as a scratch file in the results.
 export const isScratchDirPath = (path: string) =>
-    path.startsWith(`${RULESET_RULES_DIR}/${SCRATCH_DIR}/`) || path.startsWith(`${RULESET_TESTS_DIR}/${SCRATCH_DIR}/`)
+    [RULESET_RULES_DIR, RULESET_TESTS_DIR].some((dir) => {
+        const scratchDir = `${dir}/${SCRATCH_DIR}`
+        return path === scratchDir || path.startsWith(`${scratchDir}/`)
+    })
 
 // Files in the editor, which are not a ruleset yet: the list can be empty or have no rule file.
 export const rulesetFilesSchema = z

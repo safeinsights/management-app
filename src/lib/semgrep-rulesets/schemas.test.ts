@@ -1,6 +1,12 @@
 import { describe, expect, it } from '@/tests/unit.helpers'
 import { passingGate } from '@/tests/semgrep-rules-s3.helpers'
-import { rulesetDraftFilesSchema, rulesetPointerSchema, rulesetRequestSchema, rulesetVersionNumber } from './schemas'
+import {
+    isScratchDirPath,
+    rulesetDraftFilesSchema,
+    rulesetPointerSchema,
+    rulesetRequestSchema,
+    rulesetVersionNumber,
+} from './schemas'
 
 const person = { userId: '0195f1a4-6b52-7a3c-9e21-3f4d5c6b7a80', name: 'Ada Admin' }
 
@@ -54,6 +60,8 @@ describe('rulesetDraftFilesSchema', () => {
             [rule, { path: 'rules/README.md', content: '' }],
             [rule, { path: 'tests/_scratch/a.py', content: '' }],
             [rule, { path: 'rules/_scratch/a.yaml', content: 'rules: []' }],
+            [rule, { path: 'tests/_scratch', content: '' }],
+            [rule, { path: 'rules/_scratch', content: '' }],
         ]) {
             expect(rulesetDraftFilesSchema.safeParse(files).success).toBe(false)
         }
@@ -92,5 +100,16 @@ describe('rulesetRequestSchema', () => {
 describe('rulesetVersionNumber', () => {
     it('reads the number of a version id', () => {
         expect(rulesetVersionNumber('v12')).toBe(12)
+    })
+})
+
+describe('isScratchDirPath', () => {
+    it('reserves the scratch folder and everything in it, and nothing else', () => {
+        for (const path of ['tests/_scratch', 'rules/_scratch', 'tests/_scratch/a.R', 'rules/_scratch/a.yaml']) {
+            expect(isScratchDirPath(path)).toBe(true)
+        }
+        for (const path of ['tests/_scratchy.R', 'tests/corpus/_scratch', 'rules/secrets.yaml']) {
+            expect(isScratchDirPath(path)).toBe(false)
+        }
     })
 })

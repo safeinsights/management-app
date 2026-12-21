@@ -41,8 +41,13 @@ const columnsFor = (publishedVersion: string | null): DataTableColumn<RulesetMan
     { accessor: 'changeNote', title: 'Change note' },
 ]
 
+const shownText = (data: VersionList) =>
+    data.totalVersions > data.versions.length
+        ? ` · Showing the newest ${data.versions.length} of ${data.totalVersions} versions`
+        : ''
+
 const environmentText = (data: VersionList) =>
-    `Environment: ${data.env} · Published: ${data.published?.version ?? 'none'}`
+    `Environment: ${data.env} · Published: ${data.published?.version ?? 'none'}${shownText(data)}`
 
 export function useRulesetVersions() {
     return useQuery({

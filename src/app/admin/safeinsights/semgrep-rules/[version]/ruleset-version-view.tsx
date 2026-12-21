@@ -9,23 +9,15 @@ import { getSemgrepRulesetVersionAction } from '@/server/actions/semgrep-ruleset
 import { Anchor, Group, Loader, Stack, Text, Title } from '@mantine/core'
 import Link from 'next/link'
 import type { RulesetManifest } from '../../../../../../services/semgrep-runner/protocol'
-import { StatusBadge, useRulesetVersions } from '../ruleset-versions'
+import { StatusBadge } from '../ruleset-versions'
 import { RulesetWorkspace } from './ruleset-workspace'
 
 function useRulesetVersion(version: string) {
-    const versionQuery = useQuery({
+    return useQuery({
         queryKey: semgrepRulesetQueryKeys.version(version),
         queryFn: () => getSemgrepRulesetVersionAction({ version }),
         retry: false,
     })
-    const listQuery = useRulesetVersions()
-    return {
-        data: versionQuery.data,
-        isLoading: versionQuery.isLoading || listQuery.isLoading,
-        error: versionQuery.error ?? listQuery.error,
-        isPublished: listQuery.data?.published?.version === version,
-        canRunTests: listQuery.data?.canRunTests ?? false,
-    }
 }
 
 const sourceText = (manifest: RulesetManifest) =>
@@ -49,15 +41,15 @@ const VersionHeader: FC<{ manifest: RulesetManifest; isPublished: boolean }> = (
 )
 
 export const RulesetVersionView: FC<{ version: string }> = ({ version }) => {
-    const { data, isLoading, error, isPublished, canRunTests } = useRulesetVersion(version)
+    const { data, isLoading, error } = useRulesetVersion(version)
 
     if (isLoading) return <Loader />
     if (!data) return <ErrorAlert title="Could not load this version" error={error ?? 'Not found'} />
 
     return (
         <Stack gap="xl">
-            <VersionHeader manifest={data.manifest} isPublished={isPublished} />
-            <RulesetWorkspace key={version} initialFiles={data.files} canRunTests={canRunTests} />
+            <VersionHeader manifest={data.manifest} isPublished={data.isPublished} />
+            <RulesetWorkspace key={version} initialFiles={data.files} canRunTests={data.canRunTests} />
         </Stack>
     )
 }

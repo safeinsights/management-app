@@ -40,23 +40,30 @@ export const listSemgrepRulesetVersionsAction = new Action('listSemgrepRulesetVe
     .requireAbilityTo('view', 'SemgrepRuleset')
     .handler(async () => {
         const { env, upstreamEnv, runnerFunctionName } = storeConfig()
-        const [manifests, published] = await Promise.all([listManifests(env), readPublished(env)])
+        const [{ manifests, total }, published] = await Promise.all([listManifests(env), readPublished(env)])
         return {
             env,
             upstreamEnv,
             canRunTests: runnerFunctionName !== null,
             published: published?.pointer ?? null,
             versions: manifests,
+            totalVersions: total,
         }
     })
 
+// Carries what the version page needs, so opening a version does not wait for the version list.
 export const getSemgrepRulesetVersionAction = new Action('getSemgrepRulesetVersionAction')
     .params(semgrepRulesetVersionSchema)
     .requireAbilityTo('view', 'SemgrepRuleset')
     .handler(async ({ params: { version } }) => {
-        const found = await readVersion(storeConfig().env, version)
+        const { env, runnerFunctionName } = storeConfig()
+        const [found, published] = await Promise.all([readVersion(env, version), readPublished(env)])
         if (!found) throw new ActionFailure({ version: 'does not exist' })
-        return found
+        return {
+            ...found,
+            isPublished: published?.pointer.version === version,
+            canRunTests: runnerFunctionName !== null,
+        }
     })
 
 // The upstream environment's published version, which a promote would copy.

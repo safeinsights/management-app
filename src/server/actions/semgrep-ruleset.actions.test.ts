@@ -163,6 +163,7 @@ describe('semgrep ruleset read actions', () => {
             upstreamEnv: 'dev',
             canRunTests: true,
             published: { version: 'v1' },
+            totalVersions: 2,
         })
         expect(result.versions.map((v) => [v.version, v.changeNote])).toEqual([
             ['v2', 'second'],
@@ -174,10 +175,17 @@ describe('semgrep ruleset read actions', () => {
         await mockSessionWithTestData({ isSiAdmin: true })
         stubRulesBucket()
         await seedVersion('dev', 'first')
+        await seedVersion('dev', 'second')
+        await publish('dev', 'v1')
 
         expect(actionResult(await getSemgrepRulesetVersionAction({ version: 'v1' }))).toMatchObject({
             manifest: { version: 'v1', changeNote: 'first' },
             files,
+            isPublished: true,
+            canRunTests: true,
+        })
+        expect(actionResult(await getSemgrepRulesetVersionAction({ version: 'v2' }))).toMatchObject({
+            isPublished: false,
         })
         expect(await getSemgrepRulesetVersionAction({ version: 'v7' })).toEqual({
             error: { version: 'does not exist' },

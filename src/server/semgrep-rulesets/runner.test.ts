@@ -68,6 +68,22 @@ describe('invokeTest', () => {
         await expect(invokeTest(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
     })
 
+    it('keeps the line of a Semgrep error, which the editor marks', async () => {
+        const error = { message: 'Syntax error', path: 'secrets.r', spans: [{ start: { line: 12 } }] }
+        stubTestRunner(() => testResponse({ outcome: 'PARTIALLY-SCANNED', errors: [error] }))
+
+        expect((await invokeTest(request, RUNNER_FUNCTION)).errors).toEqual([error])
+    })
+
+    it('drops a malformed Semgrep error location instead of refusing the reply', async () => {
+        const error = { message: 'Syntax error', path: 'secrets.r', spans: [{ start: {} }] }
+        stubTestRunner(() => testResponse({ errors: [error] } as unknown as Partial<TestResponse>))
+
+        expect((await invokeTest(request, RUNNER_FUNCTION)).errors).toEqual([
+            { message: 'Syntax error', path: 'secrets.r' },
+        ])
+    })
+
     it('gives up after the runner stops a test run, so its "did not complete" reply arrives', () => {
         expect(TEST_RUN_DEADLINE_MS).toBeLessThan(TEST_INVOKE_TIMEOUT_MS)
     })

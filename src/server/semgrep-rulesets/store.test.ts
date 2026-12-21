@@ -1,8 +1,16 @@
-import { PutObjectCommand } from '@aws-sdk/client-s3'
+import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3'
 import { describe, expect, it } from '@/tests/unit.helpers'
 import { stubRulesBucket } from '@/tests/semgrep-rules-s3.helpers'
 import type { RulesetManifest } from '../../../services/semgrep-runner/protocol'
-import { createVersion, listVersionNumbers, readManifest, readPublished, readVersionFiles, writePointer } from './store'
+import {
+    createVersion,
+    listManifests,
+    listVersionNumbers,
+    readManifest,
+    readPublished,
+    readVersionFiles,
+    writePointer,
+} from './store'
 
 const author = { userId: '0195f1a4-6b52-7a3c-9e21-3f4d5c6b7a80', name: 'Ada Admin' }
 const files = [
@@ -103,5 +111,24 @@ describe('reading the store', () => {
         expect(await readManifest('dev', 'v1')).toEqual(manifest)
         expect(await readVersionFiles('dev', manifest)).toEqual(files)
         expect(await listVersionNumbers('dev')).toEqual([1])
+    })
+})
+
+describe('listManifests', () => {
+    it('reads only the newest versions, newest first, and counts them all', async () => {
+        const bucket = stubRulesBucket()
+        for (const note of ['one', 'two', 'three', 'four']) await createVersion({ ...draft, changeNote: note })
+        bucket.put('rulesets/dev/v5/rules/secrets.yaml', 'rules: []')
+        bucket.s3.resetHistory()
+
+        const { manifests, total } = await listManifests('dev', 3)
+
+        expect(manifests.map((m) => [m.version, m.changeNote])).toEqual([
+            ['v4', 'four'],
+            ['v3', 'three'],
+        ])
+        expect(total).toBe(5)
+        const read = bucket.s3.commandCalls(GetObjectCommand).map((call) => call.args[0].input.Key)
+        expect(read.sort()).toEqual(['rulesets/dev/v3/version.json', 'rulesets/dev/v4/version.json'])
     })
 })

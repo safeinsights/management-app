@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@/tests/unit.helpers'
 import { testResponse } from '@/tests/semgrep-rules-s3.helpers'
+import { testResponseSchema } from '../../../../../../services/semgrep-runner/protocol'
 import { fixtureLineResults, runDiagnostics, yamlDiagnostics } from './ruleset-diagnostics'
 
 const validRule = `rules:
@@ -32,6 +33,15 @@ describe('yamlDiagnostics', () => {
 })
 
 describe('runDiagnostics', () => {
+    it('puts a Semgrep error on the line its span names, after the reply is parsed', () => {
+        const reply = testResponse({
+            errors: [{ path: 'secrets.r', message: 'Syntax error', spans: [{ start: { line: 12 } }] }],
+        })
+
+        expect(runDiagnostics(testResponseSchema.parse(reply), { kind: 'ruleset', path: 'tests/secrets.r' })).toEqual([
+            { line: 12, severity: 'error', message: 'Syntax error' },
+        ])
+    })
     it('puts findings and errors on the file they came from', () => {
         const result = testResponse({
             findings: [

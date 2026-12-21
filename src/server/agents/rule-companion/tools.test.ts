@@ -277,6 +277,23 @@ describe('run_tests', () => {
         expect(result.content).toContain('(5 more are not shown)')
     })
 
+    it('splits a source file once, however many findings it has', async () => {
+        const big = 'system("id")\n'.repeat(5000)
+        const turn = draft({ scratchFiles: [{ name: 'big.r', content: big }] })
+        const findings = Array.from({ length: 5000 }, (_, i) => finding('_scratch/big.r', i + 1))
+        const run = vi.fn<RunTests>().mockResolvedValue(testResponse({ outcome: 'FINDINGS-FOUND', findings }))
+        const split = vi.spyOn(String.prototype, 'split')
+
+        const { result } = await runOne(call('run_tests'), turn, run)
+
+        expect(split.mock.contexts.filter((text) => String(text) === big)).toHaveLength(1)
+        expect(result.content).toContain('Findings (5000):')
+        expect(result.content).toContain(
+            '- scratch/big.r:40 shell-command (WARNING): The code runs a shell command.\n    > system("id")',
+        )
+        expect(result.content).toContain('(4960 more are not shown)')
+    })
+
     it('reports a run that did not complete and a fixture test that gave no result', async () => {
         const run = vi.fn<RunTests>().mockResolvedValue(
             testResponse({
