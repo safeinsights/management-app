@@ -48,14 +48,14 @@ test('scan verdicts reach the reviewer', { tag: '@webhook' }, async ({ browser, 
     await withRole(browser, 'reviewer', async (page) => {
         await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId: passed.studyId }))
         const panel = page.getByTestId('security-scan-results')
-        await expect(panel.getByRole('status')).toContainText('Semgrep: Passed')
+        await expect(panel.getByRole('status')).toHaveText('Passed')
         const toggle = panel.getByTestId('scan-details-toggle')
         if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
         await expect(panel.getByTestId('scan-details-body')).toContainText('Checked 3 files.')
         await expect(panel.getByTestId('scan-details-body')).not.toContainText('semgrep scan:')
 
         await goto(page, Routes.studyReview({ orgSlug: ENCLAVE_SLUG, studyId: failed.studyId }))
-        await expect(page.getByTestId('security-scan-results').getByRole('status')).toContainText('Semgrep: Failed')
+        await expect(page.getByTestId('security-scan-results').getByRole('status')).toHaveText('Needs review')
     })
 })
 
