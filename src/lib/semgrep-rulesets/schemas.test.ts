@@ -52,6 +52,8 @@ describe('rulesetDraftFilesSchema', () => {
             [rule, rule],
             [rule, { path: 'version.json', content: '{}' }],
             [rule, { path: 'rules/README.md', content: '' }],
+            [rule, { path: 'tests/_scratch/a.py', content: '' }],
+            [rule, { path: 'rules/_scratch/a.yaml', content: 'rules: []' }],
         ]) {
             expect(rulesetDraftFilesSchema.safeParse(files).success).toBe(false)
         }

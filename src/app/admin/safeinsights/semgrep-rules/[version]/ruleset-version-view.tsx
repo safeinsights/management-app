@@ -5,13 +5,11 @@ import { ErrorAlert } from '@/components/errors'
 import { formatInstant } from '@/lib/dates'
 import { Routes } from '@/lib/routes'
 import { semgrepRulesetQueryKeys } from '@/schema/semgrep-ruleset'
-import {
-    getSemgrepRulesetVersionAction,
-    listSemgrepRulesetVersionsAction,
-} from '@/server/actions/semgrep-ruleset.actions'
-import { Anchor, Badge, Group, Loader, Stack, Text, Title } from '@mantine/core'
+import { getSemgrepRulesetVersionAction } from '@/server/actions/semgrep-ruleset.actions'
+import { Anchor, Group, Loader, Stack, Text, Title } from '@mantine/core'
 import Link from 'next/link'
 import type { RulesetManifest } from '../../../../../../services/semgrep-runner/protocol'
+import { StatusBadge, useRulesetVersions } from '../ruleset-versions'
 import { RulesetWorkspace } from './ruleset-workspace'
 
 function useRulesetVersion(version: string) {
@@ -20,11 +18,7 @@ function useRulesetVersion(version: string) {
         queryFn: () => getSemgrepRulesetVersionAction({ version }),
         retry: false,
     })
-    const listQuery = useQuery({
-        queryKey: semgrepRulesetQueryKeys.versions(),
-        queryFn: listSemgrepRulesetVersionsAction,
-        retry: false,
-    })
+    const listQuery = useRulesetVersions()
     return {
         data: versionQuery.data,
         isLoading: versionQuery.isLoading || listQuery.isLoading,
@@ -44,7 +38,7 @@ const VersionHeader: FC<{ manifest: RulesetManifest; isPublished: boolean }> = (
         </Anchor>
         <Group gap="sm">
             <Title order={1}>Semgrep rules {manifest.version}</Title>
-            <Badge color={isPublished ? 'green' : 'grey'}>{isPublished ? 'Published' : 'Draft'}</Badge>
+            <StatusBadge isPublished={isPublished} />
         </Group>
         <Text size="sm" c="dimmed">
             {manifest.author.name} · {formatInstant(new Date(manifest.createdAt))}

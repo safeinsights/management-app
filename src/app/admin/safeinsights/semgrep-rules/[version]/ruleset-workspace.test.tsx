@@ -10,6 +10,7 @@ import {
     renderWithProviders,
     screen,
     userEvent,
+    vi,
     waitFor,
 } from '@/tests/unit.helpers'
 import { stubRulesBucket, stubTestRunner, testResponse } from '@/tests/semgrep-rules-s3.helpers'
@@ -80,8 +81,46 @@ describe('RulesetWorkspace', () => {
         expect(sent.files).toContainEqual({ path: '_scratch/mine.R', content: 'x <- 1\ntoken <- "b"' })
 
         await userEvent.click(screen.getByRole('tab', { name: 'Fixture results' }))
-        expect(await screen.findByText('1 of 1 fixture lines fail')).toBeInTheDocument()
+        expect(await screen.findByText('1 fixture checks fail')).toBeInTheDocument()
+        expect(screen.getByText(/secrets\.yaml: hardcoded-token failed/)).toBeInTheDocument()
         expect(screen.getByText('Missed')).toBeInTheDocument()
+    })
+
+    it('drops the last run when a file changes, so no result describes files that were not run', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        stubRulesBucket()
+        stubTestRunner(() => testResponse({ outcome: 'NO-FINDINGS' }))
+        renderWithProviders(<RulesetWorkspace initialFiles={files} canRunTests />)
+
+        await userEvent.click(screen.getByRole('button', { name: 'Run tests' }))
+        expect(await screen.findByText('NO-FINDINGS')).toBeInTheDocument()
+
+        await userEvent.click(screen.getByRole('button', { name: 'Remove tests/secrets.r' }))
+
+        expect(screen.queryByText('NO-FINDINGS')).not.toBeInTheDocument()
+        await userEvent.click(screen.getByRole('tab', { name: 'Fixture results' }))
+        expect(screen.getByText('Run the tests to see the fixture results.')).toBeInTheDocument()
+    })
+
+    it('shows the gate failure when no fixture check ran, not a pass', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        stubRulesBucket()
+        const noChecks = {
+            results: {},
+            fixtest_results: {},
+            config_missing_tests: [],
+            config_missing_fixtests: [],
+            config_with_errors: [],
+        }
+        stubTestRunner(() => testResponse({ outcome: 'NO-FINDINGS', tests: noChecks }))
+        renderWithProviders(<RulesetWorkspace initialFiles={files} canRunTests />)
+
+        await userEvent.click(screen.getByRole('button', { name: 'Run tests' }))
+        await screen.findByText('NO-FINDINGS')
+        await userEvent.click(screen.getByRole('tab', { name: 'Fixture results' }))
+
+        expect(screen.queryByText(/All .* fixture lines pass/)).not.toBeInTheDocument()
+        expect(screen.getByText('no fixture checks ran')).toBeInTheDocument()
     })
 
     it('marks invalid YAML in the rule editor', async () => {
@@ -136,8 +175,19 @@ describe('RulesetWorkspace', () => {
 })
 
 describe('useRulesetFiles', () => {
+    it('reports every change to the files, so the caller can drop a stale run', () => {
+        const onChange = vi.fn()
+        const { result } = renderHook(() => useRulesetFiles(files, onChange))
+
+        act(() => result.current.updateSelected('rules: []'))
+        act(() => result.current.putFile({ path: 'tests/secrets.r', content: 'token <- "b"\n' }))
+        act(() => result.current.removeFile('tests/secrets.r'))
+
+        expect(onChange).toHaveBeenCalledTimes(3)
+    })
+
     it('tracks unsaved edits to the selected file', () => {
-        const { result } = renderHook(() => useRulesetFiles(files))
+        const { result } = renderHook(() => useRulesetFiles(files, () => {}))
         expect(result.current.selected?.path).toBe('rules/secrets.yaml')
         expect(result.current.isDirty).toBe(false)
 

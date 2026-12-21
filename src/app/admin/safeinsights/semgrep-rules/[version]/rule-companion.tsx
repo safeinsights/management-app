@@ -53,18 +53,14 @@ export type DiffRow = { key: number; kind: 'same' | 'added' | 'removed' | 'gap';
 // Without the last line break, which would show as one more, empty line.
 const lines = (content: string) => (content === '' ? [] : content.replace(/\n$/, '').split('\n'))
 
-// A line diff by longest common subsequence. The table is lines × lines, which is small once the
-// unchanged start and end are set aside, as Claude's edits are short.
-export function lineDiff(before: string, after: string): DiffRow[] {
-    const a = lines(before)
-    const b = lines(after)
-    let start = 0
-    while (start < a.length && start < b.length && a[start] === b[start]) start++
-    let end = 0
-    while (end < a.length - start && end < b.length - start && a.at(-1 - end) === b.at(-1 - end)) end++
-    const oldLines = a.slice(start, a.length - end)
-    const newLines = b.slice(start, b.length - end)
+// The table is built during render, so it has a size limit: past it, two edits far apart in a long
+// fixture would freeze the tab and lose the unsaved draft.
+export const MAX_DIFF_CELLS = 1_000_000
 
+type ChangedRow = Omit<DiffRow, 'key'>
+
+// A line diff by longest common subsequence.
+function commonSubsequenceRows(oldLines: string[], newLines: string[]): ChangedRow[] {
     const common = Array.from({ length: oldLines.length + 1 }, () => new Array<number>(newLines.length + 1).fill(0))
     for (let i = oldLines.length - 1; i >= 0; i--) {
         for (let j = newLines.length - 1; j >= 0; j--) {
@@ -73,7 +69,7 @@ export function lineDiff(before: string, after: string): DiffRow[] {
         }
     }
 
-    const rows: Omit<DiffRow, 'key'>[] = a.slice(0, start).map((text) => ({ kind: 'same', text }))
+    const rows: ChangedRow[] = []
     let i = 0
     let j = 0
     while (i < oldLines.length || j < newLines.length) {
@@ -87,7 +83,31 @@ export function lineDiff(before: string, after: string): DiffRow[] {
             rows.push({ kind: 'removed', text: oldLines[i++] })
         }
     }
-    for (const text of a.slice(a.length - end)) rows.push({ kind: 'same', text })
+    return rows
+}
+
+export function lineDiff(before: string, after: string): DiffRow[] {
+    const a = lines(before)
+    const b = lines(after)
+    let start = 0
+    while (start < a.length && start < b.length && a[start] === b[start]) start++
+    let end = 0
+    while (end < a.length - start && end < b.length - start && a.at(-1 - end) === b.at(-1 - end)) end++
+    const oldLines = a.slice(start, a.length - end)
+    const newLines = b.slice(start, b.length - end)
+
+    const changed: ChangedRow[] =
+        oldLines.length * newLines.length > MAX_DIFF_CELLS
+            ? [
+                  ...oldLines.map((text) => ({ kind: 'removed' as const, text })),
+                  ...newLines.map((text) => ({ kind: 'added' as const, text })),
+              ]
+            : commonSubsequenceRows(oldLines, newLines)
+    const rows: ChangedRow[] = [
+        ...a.slice(0, start).map((text) => ({ kind: 'same' as const, text })),
+        ...changed,
+        ...a.slice(a.length - end).map((text) => ({ kind: 'same' as const, text })),
+    ]
     return rows.map((row, key) => ({ ...row, key }))
 }
 
@@ -202,9 +222,12 @@ const ChatEntryRow: FC<{ entry: ChatEntry }> = ({ entry }) => {
             <Text size="xs" fw={fontWeight.semibold}>
                 Claude
             </Text>
-            {/* No rehype-raw: a reply can repeat text from a test file, so embedded HTML stays escaped. */}
+            {/* A reply can repeat text from a test file. So embedded HTML stays escaped (no rehype-raw), and
+                images are dropped: the browser would load one with no click, and its URL can carry file text. */}
             <Typography fz="sm">
-                <Markdown remarkPlugins={REMARK_PLUGINS}>{entry.text}</Markdown>
+                <Markdown remarkPlugins={REMARK_PLUGINS} disallowedElements={['img']} unwrapDisallowed>
+                    {entry.text}
+                </Markdown>
             </Typography>
         </Stack>
     )

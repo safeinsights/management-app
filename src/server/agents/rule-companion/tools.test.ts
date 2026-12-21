@@ -130,6 +130,15 @@ describe('propose_edit', () => {
         expect(proposedFiles).toEqual([{ path: 'tests/shell/extra.r', content: 'system("id")\n' }])
     })
 
+    it('fills an empty file that the admin added, from an empty old_text', async () => {
+        const turn = draft({ files: [...draft().files, { path: 'rules/new.yaml', content: '' }] })
+
+        const { result, proposedFiles } = await runOne(edit('rules/new.yaml', '', RULE), turn)
+
+        expect(result.is_error).toBeUndefined()
+        expect(proposedFiles).toEqual([{ path: 'rules/new.yaml', content: RULE }])
+    })
+
     it('edits on top of an earlier pending edit of the same file', async () => {
         const turn = draft({ proposedFiles: [{ path: 'tests/shell.r', content: 'system("a")\n' }] })
 
@@ -170,6 +179,7 @@ describe('propose_edit', () => {
         ['a scratch file', edit('scratch/mine.r', 'whoami', 'id'), 'You cannot edit scratch/mine.r'],
         ['a path outside rules/ and tests/', edit('../etc/passwd', '', 'x'), 'You cannot edit ../etc/passwd'],
         ['a rule file that is not YAML', edit('rules/shell.txt', '', 'x'), 'You cannot edit rules/shell.txt'],
+        ['a path in the test files folder', edit('tests/_scratch/a.r', '', 'x'), 'You cannot edit tests/_scratch/a.r'],
         ['a path under a file of the draft', edit('tests/shell.r/extra.r', '', 'x'), 'cannot be a file'],
     ])('fails for %s and leaves the pending edits alone', async (_case, toolCall, message) => {
         const pending = [{ path: 'tests/other.r', content: 'kept' }]

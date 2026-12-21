@@ -44,27 +44,19 @@ const FileRow: FC<{
     isSelected: boolean
     onSelect: (path: string) => void
     onRemove: (path: string) => void
-}> = ({ path, isSelected, onSelect, onRemove }) => {
-    // The remove button sits inside the row, so its click must not also select the file.
-    const remove = (event: React.MouseEvent) => {
-        event.stopPropagation()
-        onRemove(path)
-    }
-
-    return (
+}> = ({ path, isSelected, onSelect, onRemove }) => (
+    <Group gap={0} wrap="nowrap">
         <NavLink
             label={path}
             active={isSelected}
             leftSection={<FileCodeIcon size={16} />}
             onClick={() => onSelect(path)}
-            rightSection={
-                <ActionIcon component="span" variant="subtle" size="sm" aria-label={`Remove ${path}`} onClick={remove}>
-                    <TrashIcon size={14} />
-                </ActionIcon>
-            }
         />
-    )
-}
+        <ActionIcon variant="subtle" size="sm" aria-label={`Remove ${path}`} onClick={() => onRemove(path)}>
+            <TrashIcon size={14} />
+        </ActionIcon>
+    </Group>
+)
 
 export const FileList: FC<{
     files: RulesetDraftFile[]

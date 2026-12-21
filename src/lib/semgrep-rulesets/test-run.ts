@@ -1,12 +1,11 @@
 import { z } from 'zod'
-import { RULESET_RULES_DIR, RULESET_TESTS_DIR, type TestRequest } from '../../../services/semgrep-runner/protocol'
-import type { RulesetDraftFile } from './schemas'
-
-// The runner's folder for scanned files (SUBMISSION_ROOT in services/semgrep-runner/semgrep.ts).
-const SUBMISSION_ROOT = 'src'
-
-// A subfolder keeps a scratch file from pairing with a rule of the same stem in the fixture test.
-export const SCRATCH_DIR = '_scratch'
+import {
+    RULESET_RULES_DIR,
+    RULESET_TESTS_DIR,
+    SUBMISSION_ROOT,
+    type TestRequest,
+} from '../../../services/semgrep-runner/protocol'
+import { SCRATCH_DIR, type RulesetDraftFile } from './schemas'
 
 const scratchFileSchema = z.object({
     name: z
@@ -18,10 +17,20 @@ const scratchFileSchema = z.object({
 })
 export type ScratchFile = z.infer<typeof scratchFileSchema>
 
+// A server action body is limited to 6 MB (next.config.ts), and every run and companion turn sends the
+// ruleset files with these, so the test files get a share well below it.
+export const MAX_SCRATCH_FILE_BYTES = 1024 * 1024
+export const MAX_SCRATCH_TOTAL_BYTES = 3 * 1024 * 1024
+export const MAX_SCRATCH_FILES = 20
+
+export const scratchBytes = (files: { content: string }[]) =>
+    files.reduce((total, file) => total + new TextEncoder().encode(file.content).length, 0)
+
 export const scratchFilesSchema = z
     .array(scratchFileSchema)
-    .max(20)
+    .max(MAX_SCRATCH_FILES, `at most ${MAX_SCRATCH_FILES} test files`)
     .refine((files) => new Set(files.map((file) => file.name)).size === files.length, 'duplicate test file names')
+    .refine((files) => scratchBytes(files) <= MAX_SCRATCH_TOTAL_BYTES, 'test files are larger than 3 MB in total')
 
 const under = (dir: string, path: string) => (path.startsWith(`${dir}/`) ? path.slice(dir.length + 1) : null)
 

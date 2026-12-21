@@ -1,7 +1,14 @@
 'use client'
 
 import { useForm, useState, type FC } from '@/common'
-import type { ScratchFile } from '@/lib/semgrep-rulesets/test-run'
+import {
+    MAX_SCRATCH_FILE_BYTES,
+    MAX_SCRATCH_FILES,
+    MAX_SCRATCH_TOTAL_BYTES,
+    scratchBytes,
+    scratchFilesSchema,
+    type ScratchFile,
+} from '@/lib/semgrep-rulesets/test-run'
 import { Button, Chip, Group, Paper, Stack, Text, Textarea, TextInput } from '@mantine/core'
 import { Dropzone } from '@mantine/dropzone'
 import { FileArrowUpIcon } from '@phosphor-icons/react/dist/ssr'
@@ -9,14 +16,22 @@ import { fontWeight, semanticColor } from '@/theme/tokens'
 import { CodeEditor } from './code-editor'
 import type { LineDiagnostic } from './ruleset-diagnostics'
 
-// The runner takes at most 6 MB in one synchronous call, rules and fixtures included.
-const MAX_SCRATCH_BYTES = 1024 * 1024
+// A file with the same name replaces the one in the list, so it does not count twice.
+export function fitsScratchBudget(files: ScratchFile[], added: ScratchFile[]): boolean {
+    const addedNames = new Set(added.map((file) => file.name))
+    const kept = files.filter((file) => !addedNames.has(file.name))
+    return (
+        kept.length + added.length <= MAX_SCRATCH_FILES && scratchBytes([...kept, ...added]) <= MAX_SCRATCH_TOTAL_BYTES
+    )
+}
 
-function useScratchUpload(onAdd: (file: ScratchFile) => void) {
+function useScratchUpload(files: ScratchFile[], onAdd: (file: ScratchFile) => void) {
     const [wasRejected, setWasRejected] = useState(false)
     const onDrop = async (dropped: File[]) => {
-        setWasRejected(false)
-        for (const file of dropped) onAdd({ name: file.name, content: await file.text() })
+        const added = await Promise.all(dropped.map(async (file) => ({ name: file.name, content: await file.text() })))
+        const fits = fitsScratchBudget(files, added)
+        setWasRejected(!fits)
+        if (fits) added.forEach(onAdd)
     }
     return { wasRejected, onDrop, onReject: () => setWasRejected(true) }
 }
@@ -26,18 +41,19 @@ const RejectionNotice: FC<{ isVisible: boolean }> = ({ isVisible }) => {
 
     return (
         <Text size="sm" c={semanticColor('error.text')}>
-            That file was not accepted. Upload files smaller than 1 MB.
+            Those files were not accepted. Upload files smaller than 1 MB, at most {MAX_SCRATCH_FILES} files and 3 MB in
+            total.
         </Text>
     )
 }
 
-const UploadDropzone: FC<{ onAdd: (file: ScratchFile) => void }> = ({ onAdd }) => {
-    const { wasRejected, onDrop, onReject } = useScratchUpload(onAdd)
+const UploadDropzone: FC<{ files: ScratchFile[]; onAdd: (file: ScratchFile) => void }> = ({ files, onAdd }) => {
+    const { wasRejected, onDrop, onReject } = useScratchUpload(files, onAdd)
 
     return (
         <Stack gap="xxs">
             <Paper withBorder>
-                <Dropzone onDrop={onDrop} onReject={onReject} maxSize={MAX_SCRATCH_BYTES} p="md">
+                <Dropzone onDrop={onDrop} onReject={onReject} maxSize={MAX_SCRATCH_FILE_BYTES} p="md">
                     <Group gap="xs" justify="center">
                         <FileArrowUpIcon size={24} />
                         <Text size="sm" c="dimmed">
@@ -51,11 +67,18 @@ const UploadDropzone: FC<{ onAdd: (file: ScratchFile) => void }> = ({ onAdd }) =
     )
 }
 
-function usePasteForm(onAdd: (file: ScratchFile) => void) {
+function usePasteForm(files: ScratchFile[], onAdd: (file: ScratchFile) => void) {
     const form = useForm({
         initialValues: { name: '', content: '' },
         validate: {
-            name: (name) => (/^[^/\0]+$/.test(name.trim()) ? null : 'Give the file a name, such as analysis.R'),
+            name: (name) =>
+                scratchFilesSchema.element.shape.name.safeParse(name.trim()).success
+                    ? null
+                    : 'Give the file a name, such as analysis.R',
+            content: (content, { name }) =>
+                fitsScratchBudget(files, [{ name: name.trim(), content }])
+                    ? null
+                    : `Test files can be at most ${MAX_SCRATCH_FILES} files and 3 MB in total`,
         },
     })
     const onSubmit = form.onSubmit(({ name, content }) => {
@@ -65,8 +88,8 @@ function usePasteForm(onAdd: (file: ScratchFile) => void) {
     return { form, onSubmit }
 }
 
-const PasteForm: FC<{ onAdd: (file: ScratchFile) => void }> = ({ onAdd }) => {
-    const { form, onSubmit } = usePasteForm(onAdd)
+const PasteForm: FC<{ files: ScratchFile[]; onAdd: (file: ScratchFile) => void }> = ({ files, onAdd }) => {
+    const { form, onSubmit } = usePasteForm(files, onAdd)
 
     return (
         <form onSubmit={onSubmit}>
@@ -115,8 +138,8 @@ export const ScratchFiles: FC<{
         <Text size="sm" c="dimmed">
             Test files are only scanned: findings show at their lines after a run. They are not saved with the version.
         </Text>
-        <UploadDropzone onAdd={onAdd} />
-        <PasteForm onAdd={onAdd} />
+        <UploadDropzone files={files} onAdd={onAdd} />
+        <PasteForm files={files} onAdd={onAdd} />
         <Chip.Group value={selected?.name ?? null} onChange={onSelect}>
             <Group gap="xs">
                 {files.map((file) => (

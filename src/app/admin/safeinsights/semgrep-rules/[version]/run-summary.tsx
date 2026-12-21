@@ -8,7 +8,7 @@ const OUTCOME_COLORS: Record<SemgrepOutcome, string> = {
     'FINDINGS-FOUND': 'orange',
     'NO-FINDINGS': 'green',
     'PARTIALLY-SCANNED': 'yellow',
-    'NOTHING-SCANNED': 'gray',
+    'NOTHING-SCANNED': 'grey',
     'DID-NOT-COMPLETE': 'red',
 }
 

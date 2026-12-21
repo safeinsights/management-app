@@ -1,5 +1,24 @@
 import { describe, expect, it } from '@/tests/unit.helpers'
-import { buildTestRequest, testRunTarget } from './test-run'
+import { buildTestRequest, MAX_SCRATCH_FILE_BYTES, scratchFilesSchema, testRunTarget } from './test-run'
+
+describe('scratchFilesSchema', () => {
+    const file = (name: string, bytes = 1) => ({ name, content: 'x'.repeat(bytes) })
+
+    it('refuses more test files than one server action can carry', () => {
+        const fourMegabytes = [1, 2, 3, 4].map((n) => file(`${n}.R`, MAX_SCRATCH_FILE_BYTES))
+        const tooMany = Array.from({ length: 21 }, (_, n) => file(`${n}.R`))
+
+        expect(scratchFilesSchema.safeParse(fourMegabytes.slice(0, 3)).success).toBe(true)
+        expect(scratchFilesSchema.safeParse(fourMegabytes).success).toBe(false)
+        expect(scratchFilesSchema.safeParse(tooMany).success).toBe(false)
+    })
+
+    it('refuses names the runner cannot use', () => {
+        for (const name of ['.', '..', 'a/b.R', 'x'.repeat(201)]) {
+            expect(scratchFilesSchema.safeParse([file(name)]).success).toBe(false)
+        }
+    })
+})
 
 describe('buildTestRequest', () => {
     it('lays out rules, fixtures and scratch files as a gate does', () => {

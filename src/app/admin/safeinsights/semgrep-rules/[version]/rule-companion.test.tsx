@@ -13,13 +13,13 @@ import {
 } from '@/tests/unit.helpers'
 import { vi } from 'vitest'
 import type { TestRequest } from '../../../../../../services/semgrep-runner/protocol'
-import { lineDiff } from './rule-companion'
+import { lineDiff, MAX_DIFF_CELLS } from './rule-companion'
 import { RulesetWorkspace } from './ruleset-workspace'
 
 // The SDK does not build a client where it sees a browser, and happy-dom looks like one. The action
 // that builds it runs on the server.
-vi.mock('@anthropic-ai/sdk', async (importOriginal) => {
-    const sdk = await importOriginal<typeof import('@anthropic-ai/sdk')>()
+vi.mock(import('@anthropic-ai/sdk'), async (importOriginal) => {
+    const sdk = await importOriginal()
     class ServerSideAnthropic extends sdk.default {
         constructor(options: ConstructorParameters<typeof sdk.default>[0]) {
             super({ ...options, dangerouslyAllowBrowser: true })
@@ -172,6 +172,18 @@ describe('RuleCompanion', () => {
         expect(sentToRunner(lambda, 0).files).toContainEqual({ path: '_scratch/mine.R', content: 'x <- 1' })
     })
 
+    it('drops an image from a reply, so its URL is never loaded', async () => {
+        await mockSessionWithTestData({ isSiAdmin: true })
+        stubRulesetEnv({ env: 'dev' })
+        stubClaude([{ content: [{ type: 'text', text: 'Here: ![leak](https://example.com/?d=token) done.' }] }])
+        const { container } = renderWithProviders(<RulesetWorkspace initialFiles={files} canRunTests />)
+
+        await ask('Summarize the test file')
+
+        expect(await screen.findByText(/done\./)).toBeInTheDocument()
+        expect(container.querySelector('img')).toBeNull()
+    })
+
     it('shows a failed hop and takes the chat up again', async () => {
         await mockSessionWithTestData({ isSiAdmin: true })
         stubRulesetEnv({ env: 'dev' })
@@ -214,5 +226,18 @@ describe('lineDiff', () => {
 
     it('keeps a line that only moved past an insertion', () => {
         expect(kinds('a\nc', 'a\nb\nc\nb')).toEqual(['same a', 'added b', 'same c', 'added b'])
+    })
+
+    it('shows a block too large to compare as removed lines, then added lines', () => {
+        const middle = Array.from({ length: Math.sqrt(MAX_DIFF_CELLS) + 1 }, (_, n) => `line ${n}`)
+        const before = ['first', ...middle, 'last'].join('\n')
+        const after = ['FIRST', ...middle, 'LAST'].join('\n')
+
+        const rows = kinds(before, after)
+
+        expect(rows[0]).toBe('removed first')
+        expect(rows.at(-1)).toBe('added LAST')
+        expect(rows.filter((row) => row.startsWith('same'))).toEqual([])
+        expect(rows).toHaveLength(2 * (middle.length + 2))
     })
 })

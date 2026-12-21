@@ -2,9 +2,10 @@
 
 import { useMemo, type FC } from '@/common'
 import type { RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
-import { Alert, Badge, Stack, Text } from '@mantine/core'
+import { Alert, Badge, List, Stack, Text } from '@mantine/core'
 import { DataTable, type DataTableColumn } from 'mantine-datatable'
 import { fontWeight } from '@/theme/tokens'
+import { evaluateFixtures } from '../../../../../../services/semgrep-runner/gate-checks'
 import type { TestResponse } from '../../../../../../services/semgrep-runner/protocol'
 import { fixtureLineResults, type FixtureLineResult, type FixtureLineStatus } from './ruleset-diagnostics'
 
@@ -28,14 +29,20 @@ const COLUMNS: DataTableColumn<FixtureLineResult>[] = [
 
 const rowId = (row: FixtureLineResult) => `${row.ruleFile}:${row.ruleId}:${row.testFile}:${row.line}`
 
+// The same checks as the publish gate, so the editor cannot show a pass that the gate then refuses. A
+// rule that does not load fails the gate's rules check, so it counts here too.
+export function fixtureGateFailures(result: TestResponse): string[] {
+    const configErrors = (result.tests?.config_with_errors ?? []).map((config) => `${config.filename}: ${config.error}`)
+    return [...evaluateFixtures(result.tests, result.testsError).failures, ...configErrors]
+}
+
 function useFixtureResults(result: TestResponse | null, files: RulesetDraftFile[]) {
     return useMemo(() => {
         const rows = fixtureLineResults(result?.tests ?? null, files)
-        const failed = rows.filter((row) => row.status !== 'passed').length
-        const missingTests = result?.tests?.config_missing_tests ?? []
+        const failures = result ? fixtureGateFailures(result) : []
         const summary =
-            failed === 0 ? `All ${rows.length} fixture lines pass` : `${failed} of ${rows.length} fixture lines fail`
-        return { rows, summary, missingTests }
+            failures.length === 0 ? `All ${rows.length} fixture lines pass` : `${failures.length} fixture checks fail`
+        return { rows, summary, failures }
     }, [result, files])
 }
 
@@ -54,18 +61,19 @@ const Notice: FC<{ isVisible: boolean; title: string; children: React.ReactNode 
 }
 
 export const FixtureResults: FC<{ result: TestResponse | null; files: RulesetDraftFile[] }> = ({ result, files }) => {
-    const { rows, summary, missingTests } = useFixtureResults(result, files)
+    const { rows, summary, failures } = useFixtureResults(result, files)
 
     if (!result) return <Text c="dimmed">Run the tests to see the fixture results.</Text>
 
     return (
         <Stack gap="md">
             <Text fw={fontWeight.semibold}>{summary}</Text>
-            <Notice isVisible={Boolean(result.testsError)} title="Fixture test output unavailable">
-                The runner could not return the fixture results ({result.testsError}).
-            </Notice>
-            <Notice isVisible={missingTests.length > 0} title="Rules without fixtures">
-                {missingTests.join(', ')}
+            <Notice isVisible={failures.length > 0} title="The publish gate would refuse this ruleset">
+                <List size="sm">
+                    {failures.map((failure) => (
+                        <List.Item key={failure}>{failure}</List.Item>
+                    ))}
+                </List>
             </Notice>
             <DataTable
                 records={rows}

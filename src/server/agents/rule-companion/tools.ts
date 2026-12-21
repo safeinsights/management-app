@@ -6,7 +6,7 @@ import {
     type CompanionToolUse,
     type CompanionTurn,
 } from '@/lib/semgrep-rulesets/companion'
-import type { RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
+import { isScratchDirPath, type RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
 import { buildTestRequest, testRunTarget } from '@/lib/semgrep-rulesets/test-run'
 import { runSemgrepRulesTestSchema } from '@/schema/semgrep-ruleset'
 import { SemgrepRunnerFailed } from '@/server/semgrep-rulesets/runner'
@@ -63,7 +63,10 @@ function editedContent({ path, old_text, new_text }: Edit, current: string | und
     if (current === undefined) {
         return old_text === '' ? new_text : failure(`${path} does not exist. To create it, give an empty old_text.`)
     }
-    if (old_text === '') return failure(`${path} exists. Give the exact text to replace as old_text.`)
+    // A file the admin added is empty, and an empty old_text is the only way to fill it.
+    if (old_text === '') {
+        return current === '' ? new_text : failure(`${path} exists. Give the exact text to replace as old_text.`)
+    }
     const places = current.split(old_text).length - 1
     if (places === 0) return failure(`old_text is not in ${path}. Read the file again: it can have changed.`)
     if (places > 1) return failure(`old_text is in ${path} ${places} times. Add lines around it to name one place.`)
@@ -73,7 +76,7 @@ function editedContent({ path, old_text, new_text }: Edit, current: string | und
 
 function proposeEdit(edit: Edit, draft: Draft): ToolOutcome {
     const { path } = edit
-    if (!isRulesetFilePath(path)) {
+    if (!isRulesetFilePath(path) || isScratchDirPath(path)) {
         return failure(`You cannot edit ${path}. Edit rules/<name>.yaml or a file under ${RULESET_TESTS_DIR}/.`)
     }
     const content = editedContent(edit, fileContent(path, draft))

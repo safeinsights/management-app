@@ -20,9 +20,10 @@ import {
 } from './use-ruleset-workspace'
 
 function useRulesetWorkspace(initialFiles: RulesetDraftFile[]) {
-    const ruleset = useRulesetFiles(initialFiles)
-    const scratch = useScratchFiles()
     const testRun = useRulesTestRun()
+    // A run's results describe the files as they were, so any change drops them.
+    const ruleset = useRulesetFiles(initialFiles, testRun.reset)
+    const scratch = useScratchFiles(testRun.reset)
     const fileDiagnostics = useFileDiagnostics(ruleset.selected, testRun.result)
     const scratchDiagnostics = useScratchDiagnostics(scratch.selected, testRun.result)
     const runTests = () => testRun.run({ files: ruleset.files, scratchFiles: scratch.scratchFiles })

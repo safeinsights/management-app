@@ -16,7 +16,7 @@ type VersionList = ActionSuccessType<typeof listSemgrepRulesetVersionsAction>
 
 const NO_VERSIONS: RulesetManifest[] = []
 
-const StatusBadge: FC<{ isPublished: boolean }> = ({ isPublished }) => {
+export const StatusBadge: FC<{ isPublished: boolean }> = ({ isPublished }) => {
     if (!isPublished) return <Badge color="grey">Draft</Badge>
     return <Badge color="green">Published</Badge>
 }
@@ -44,7 +44,7 @@ const columnsFor = (publishedVersion: string | null): DataTableColumn<RulesetMan
 const environmentText = (data: VersionList) =>
     `Environment: ${data.env} · Published: ${data.published?.version ?? 'none'}`
 
-function useRulesetVersions() {
+export function useRulesetVersions() {
     return useQuery({
         queryKey: semgrepRulesetQueryKeys.versions(),
         queryFn: listSemgrepRulesetVersionsAction,
