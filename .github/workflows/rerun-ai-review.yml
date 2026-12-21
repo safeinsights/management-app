@@ -13,6 +13,11 @@ on:
 
 permissions: {}
 
+# A second approval waits for the first job, then finds the re-run in progress and skips it, so it
+# does not leave a failed POST on the PR.
+concurrency:
+    group: rerun-ai-review-${{ github.event.pull_request.number }}
+
 jobs:
     rerun:
         if: github.event.review.state == 'approved'
@@ -26,19 +31,35 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   HEAD_SHA: ${{ github.event.pull_request.head.sha }}
                   REVIEW_SHA: ${{ github.event.review.commit_id }}
+                  REVIEWER: ${{ github.event.review.user.login }}
               run: |
                   # The check only counts an approval of the head commit.
                   if [ "$REVIEW_SHA" != "$HEAD_SHA" ]; then
                       echo "The approval is for $REVIEW_SHA, not the head commit $HEAD_SHA. Nothing to re-run."
                       exit 0
                   fi
+                  # The check counts only approvals from people with write access, and a re-run that sees
+                  # any other approval does a full, paid AI review again. Ask for the permission:
+                  # author_association shows a private org member as CONTRIBUTOR to this token.
+                  permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$REVIEWER/permission" --jq .permission 2>/dev/null || echo none)
+                  case "$permission" in
+                      admin | maintain | write) ;;
+                      *)
+                          echo "$REVIEWER has $permission access, so the check does not count the approval. Nothing to re-run."
+                          exit 0
+                          ;;
+                  esac
+                  runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&per_page=100")
                   # A ruleset run has a required_workflows URL, which a workflow file in the repo cannot have.
-                  run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$HEAD_SHA&event=pull_request&per_page=100" --jq '
+                  run=$(jq -r '
                       [.workflow_runs[]
-                       | select(.path == ".github/workflows/ai-code-review.yaml" and (.workflow_url | contains("/actions/required_workflows/")))]
-                      | max_by(.created_at) // empty | "\(.id) \(.status) \(.conclusion)"')
+                       | select(.event == "pull_request" and .path == ".github/workflows/ai-code-review.yaml"
+                                and (.workflow_url | contains("/actions/required_workflows/")))]
+                      | max_by(.created_at) // empty | "\(.id) \(.status) \(.conclusion)"' <<< "$runs")
                   if [ -z "$run" ]; then
-                      echo "No AI review run for $HEAD_SHA. Nothing to re-run."
+                      # Show what the filter saw, so a change in how GitHub reports ruleset runs is visible.
+                      echo "No AI review run for $HEAD_SHA matched. Nothing to re-run. The runs of this commit:"
+                      jq -r '.workflow_runs[] | "  \(.path) event=\(.event) conclusion=\(.conclusion) \(.workflow_url)"' <<< "$runs"
                       exit 0
                   fi
                   read -r id status conclusion <<< "$run"
