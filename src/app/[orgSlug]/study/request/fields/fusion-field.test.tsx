@@ -49,6 +49,12 @@ const renderStep = (labSlug: string, draftData?: DraftStudyData) =>
 
 const fusionCheckbox = () => screen.findByRole('checkbox', { name: /^Fusion study/ })
 
+const partnersSelect = () => screen.findByTestId('fusion-partners-select')
+const choosePartner = async (name: string) => {
+    await userEvent.click(await partnersSelect())
+    await userEvent.click(await screen.findByRole('option', { name }))
+}
+
 describe('FusionField', () => {
     it('is not shown to a lab that is not enabled for fusion', async () => {
         const { lab } = await setup({ isLabEnabled: false })
@@ -58,33 +64,53 @@ describe('FusionField', () => {
         // The eligibility query has answered by the time the Data Partner list is enabled.
         await waitFor(() => expect(screen.getByTestId('org-select')).toBeEnabled())
         expect(screen.queryByRole('checkbox', { name: /^Fusion study/ })).toBeNull()
-        expect(screen.queryByTestId('fusion-sources-select')).toBeNull()
+        expect(screen.queryByTestId('fusion-partners-select')).toBeNull()
     })
 
-    it('offers the other enabled Data Partners once the box is checked', async () => {
+    it('replaces the single Data Partner with one list of the enabled Data Partners', async () => {
         const { lab, first, second, plain } = await setup({ isLabEnabled: true })
         renderStep(lab.slug)
 
-        expect(screen.queryByTestId('fusion-sources-select')).toBeNull()
+        expect(screen.queryByTestId('fusion-partners-select')).toBeNull()
         await userEvent.click(await fusionCheckbox())
-        await userEvent.click(await screen.findByTestId('fusion-sources-select'))
+        expect(screen.queryByTestId('org-select')).toBeNull()
+        await userEvent.click(await partnersSelect())
 
         expect(await screen.findByRole('option', { name: first.name })).toBeDefined()
         expect(screen.getByRole('option', { name: second.name })).toBeDefined()
         expect(screen.queryByRole('option', { name: plain.name })).toBeNull()
     })
 
-    it('asks for at least one more Data Partner before continuing', async () => {
-        const { lab } = await setup({ isLabEnabled: true })
+    it('asks which Data Partner runs the analysis once two are chosen', async () => {
+        const { lab, first, second, plain } = await setup({ isLabEnabled: true })
         renderStep(lab.slug)
 
         await userEvent.click(await fusionCheckbox())
+        await choosePartner(second.name)
+        expect(screen.queryByTestId('org-select')).toBeNull()
+        await choosePartner(first.name)
+
+        // The first one chosen runs the analysis until the researcher says otherwise.
+        const analysis = await screen.findByTestId('org-select')
+        expect(analysis).toHaveValue(second.name)
+        await userEvent.click(analysis)
+        expect(await screen.findByRole('option', { name: first.name })).toBeDefined()
+        expect(screen.queryByRole('option', { name: plain.name })).toBeNull()
+    })
+
+    it('asks for two or more Data Partners before continuing', async () => {
+        const { lab, first } = await setup({ isLabEnabled: true })
+        renderStep(lab.slug)
+
+        await userEvent.click(await fusionCheckbox())
+        await choosePartner(first.name)
+        await userEvent.keyboard('{Escape}')
         await userEvent.click(screen.getByRole('button', { name: 'Save & continue' }))
 
         expect(await screen.findByText(FUSION_SOURCES_REQUIRED_ERROR)).toBeDefined()
     })
 
-    it('shows the other Data Partners of a saved fusion study as text', async () => {
+    it('shows every Data Partner of a saved fusion study as one line of text', async () => {
         const { lab, first, second } = await setup({ isLabEnabled: true })
         renderStep(lab.slug, {
             id: faker.string.uuid(),
@@ -96,7 +122,8 @@ describe('FusionField', () => {
             fusionSourceNames: [second.name],
         })
 
-        expect(await screen.findByText(second.name)).toBeDefined()
+        expect(await screen.findByText(`${first.name}, ${second.name}`)).toBeDefined()
+        expect(screen.getByText('Runs the analysis')).toBeDefined()
         expect(screen.queryByRole('checkbox', { name: /^Fusion study/ })).toBeNull()
     })
 })

@@ -44,26 +44,37 @@ export const SetupForm: FC<SetupFormProps> = ({
     lockedLanguageLabel,
     lockedFusionSourceNames = [],
     isIntroVisible,
-}) => (
-    <ProposalStepHeader stepLabel={SET_UP_STUDY_STEP.label} heading={SET_UP_STUDY_STEP.heading}>
-        <Stack gap="lg">
-            <SetupIntro isVisible={isIntroVisible} />
-            <Stack gap="xl">
-                <StudyTitleField
-                    value={titleValue}
-                    error={titleError}
-                    onChange={onTitleChange}
-                    onBlur={onTitleBlur}
-                    isLocked={isTitleLocked}
-                />
-                <DataPartnerField form={form} isLocked={isOrgLocked} lockedOrgName={lockedOrgName} />
-                <FusionField form={form} isLocked={isOrgLocked} lockedSourceNames={lockedFusionSourceNames} />
-                <ProgrammingLanguageField
-                    form={form}
-                    isLocked={isLanguageLocked}
-                    lockedLanguageLabel={lockedLanguageLabel}
-                />
+}) => {
+    // Every Data Partner of a saved fusion study, in one list. Empty for an ordinary study.
+    const lockedPartnerNames =
+        lockedFusionSourceNames.length > 0 ? [lockedOrgName ?? '', ...lockedFusionSourceNames] : []
+
+    return (
+        <ProposalStepHeader stepLabel={SET_UP_STUDY_STEP.label} heading={SET_UP_STUDY_STEP.heading}>
+            <Stack gap="lg">
+                <SetupIntro isVisible={isIntroVisible} />
+                <Stack gap="xl">
+                    <StudyTitleField
+                        value={titleValue}
+                        error={titleError}
+                        onChange={onTitleChange}
+                        onBlur={onTitleBlur}
+                        isLocked={isTitleLocked}
+                    />
+                    <FusionField form={form} isLocked={isOrgLocked} lockedPartnerNames={lockedPartnerNames} />
+                    <DataPartnerField
+                        form={form}
+                        isLocked={isOrgLocked}
+                        lockedOrgName={lockedOrgName}
+                        isLockedFusion={lockedPartnerNames.length > 0}
+                    />
+                    <ProgrammingLanguageField
+                        form={form}
+                        isLocked={isLanguageLocked}
+                        lockedLanguageLabel={lockedLanguageLabel}
+                    />
+                </Stack>
             </Stack>
-        </Stack>
-    </ProposalStepHeader>
-)
+        </ProposalStepHeader>
+    )
+}

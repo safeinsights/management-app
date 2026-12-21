@@ -1,75 +1,37 @@
 'use client'
 
-import { FC, useState } from 'react'
+import { FC } from 'react'
 import { Checkbox, MultiSelect, Stack } from '@mantine/core'
 import { UseFormReturnType } from '@mantine/form'
-import { useQuery } from '@/common'
-import { useStudyRequest } from '@/contexts/study-request'
 import { FormField, nativeFieldProps } from '@/components/form-field'
 import { ReadOnlyField } from '@/components/read-only-field'
-import { queryKeys } from '@/lib/query-keys'
 import { StudyProposalFormValues } from '@/schema/study-request'
-import { getFusionEnabledEnclaveOrgsAction } from '@/server/actions/org.actions'
 import { FUSION_SOURCES_ID } from './field-ids'
+import { useDataPartners } from './use-data-partners'
 
 const CHECKBOX_LABEL = 'Fusion study'
-const CHECKBOX_DESCRIPTION = 'Combine data from more than one Data Partner. Each Data Partner reviews the study.'
-const SOURCES_LABEL = 'Additional Data Partners'
-const SOURCES_DESCRIPTION = 'Your code at each of these Data Partners answers queries from the Data Partner above.'
+const CHECKBOX_DESCRIPTION = 'Combine data from two or more Data Partners. Each Data Partner reviews the study.'
+// "Data Partners" with both words capitalized is an intentional product exception, not a typo.
+const PARTNERS_LABEL = 'Data Partners'
+const PARTNERS_DESCRIPTION = 'Select every Data Partner whose data the study combines.'
 
-const NOT_ENABLED = { isLabEnabled: false, orgs: [] }
-
-// What the submitting lab may combine. A lab that is not enabled for fusion gets an empty answer.
-export function useFusionOrgs() {
-    const { submittingOrgSlug: labSlug } = useStudyRequest()
-    const { data = NOT_ENABLED } = useQuery({
-        queryKey: queryKeys.fusionOrgs(labSlug),
-        queryFn: () => getFusionEnabledEnclaveOrgsAction({ labSlug }),
-        enabled: !!labSlug,
-    })
-    return data
-}
+type Form = UseFormReturnType<StudyProposalFormValues>
 
 interface FusionFieldProps {
-    form: UseFormReturnType<StudyProposalFormValues>
+    form: Form
     isLocked: boolean
-    /** Names of the other Data Partners of a persisted fusion study. Empty for an ordinary study. */
-    lockedSourceNames: string[]
+    /** Names of every Data Partner of a persisted fusion study. Empty for an ordinary study. */
+    lockedPartnerNames: string[]
 }
 
-const LockedSources: FC<{ names: string[] }> = ({ names }) => {
+const LockedPartners: FC<{ names: string[] }> = ({ names }) => {
     if (names.length === 0) return null
 
-    return <ReadOnlyField label={SOURCES_LABEL} value={names.join(', ')} />
+    return <ReadOnlyField label={PARTNERS_LABEL} value={names.join(', ')} />
 }
 
-function useFusionFieldState(form: UseFormReturnType<StudyProposalFormValues>) {
-    const { isLabEnabled, orgs } = useFusionOrgs()
-
-    // Mirrored because the form is uncontrolled: reading form.values during render would be stale.
-    const [isFusion, setIsFusion] = useState(form.getValues().isFusion)
-    form.watch('isFusion', ({ value }) => setIsFusion(value))
-    const [destinationSlug, setDestinationSlug] = useState(form.getValues().orgSlug)
-    form.watch('orgSlug', ({ value }) => setDestinationSlug(value))
-
-    const onToggle = (checked: boolean) => {
-        form.setFieldValue('isFusion', checked)
-        // An unchecked study must not carry sources into the save.
-        if (!checked) form.setFieldValue('fusionSourceOrgSlugs', [])
-    }
-
-    const options = orgs
-        .filter((org) => org.slug !== destinationSlug)
-        .map((org) => ({ value: org.slug, label: org.name }))
-
-    return { isLabEnabled, isFusion, onToggle, options }
-}
-
-const SourcesSelect: FC<{
-    form: UseFormReturnType<StudyProposalFormValues>
-    options: { value: string; label: string }[]
-    isVisible: boolean
-}> = ({ form, options, isVisible }) => {
+const PartnersSelect: FC<{ form: Form; isVisible: boolean }> = ({ form, isVisible }) => {
+    const { fusionOptions, partnerSlugs, setPartners } = useDataPartners(form)
     if (!isVisible) return null
 
     const error = form.errors.fusionSourceOrgSlugs
@@ -77,31 +39,31 @@ const SourcesSelect: FC<{
     return (
         <FormField
             inputId={FUSION_SOURCES_ID}
-            label={SOURCES_LABEL}
+            label={PARTNERS_LABEL}
             required
-            description={SOURCES_DESCRIPTION}
+            description={PARTNERS_DESCRIPTION}
             error={error}
             validatesOnBlur
         >
             <MultiSelect
                 id={FUSION_SOURCES_ID}
-                data-testid="fusion-sources-select"
+                data-testid="fusion-partners-select"
                 w="50%"
-                key={form.key('fusionSourceOrgSlugs')}
-                data={options}
+                data={fusionOptions}
+                value={partnerSlugs}
+                onChange={setPartners}
                 searchable
                 nothingFoundMessage="Nothing found"
-                {...form.getInputProps('fusionSourceOrgSlugs')}
-                {...nativeFieldProps(error, { required: true, description: SOURCES_DESCRIPTION })}
+                {...nativeFieldProps(error, { required: true, description: PARTNERS_DESCRIPTION })}
             />
         </FormField>
     )
 }
 
-export const FusionField: FC<FusionFieldProps> = ({ form, isLocked, lockedSourceNames }) => {
-    const { isLabEnabled, isFusion, onToggle, options } = useFusionFieldState(form)
+export const FusionField: FC<FusionFieldProps> = ({ form, isLocked, lockedPartnerNames }) => {
+    const { isLabEnabled, isFusion, setFusion } = useDataPartners(form)
 
-    if (isLocked) return <LockedSources names={lockedSourceNames} />
+    if (isLocked) return <LockedPartners names={lockedPartnerNames} />
     if (!isLabEnabled) return null
 
     return (
@@ -110,9 +72,9 @@ export const FusionField: FC<FusionFieldProps> = ({ form, isLocked, lockedSource
                 label={CHECKBOX_LABEL}
                 description={CHECKBOX_DESCRIPTION}
                 checked={isFusion}
-                onChange={(event) => onToggle(event.currentTarget.checked)}
+                onChange={(event) => setFusion(event.currentTarget.checked)}
             />
-            <SourcesSelect form={form} options={options} isVisible={isFusion} />
+            <PartnersSelect form={form} isVisible={isFusion} />
         </Stack>
     )
 }

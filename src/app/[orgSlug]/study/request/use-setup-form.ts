@@ -13,6 +13,7 @@ import {
     ORG_SELECT_ID,
     TITLE_INPUT_ID,
 } from './fields/field-ids'
+import { isAnalysisChoiceShown } from './fields/use-data-partners'
 
 export interface SetupFormLocks {
     isTitleLocked: boolean
@@ -70,9 +71,11 @@ export function useSetupForm({
     const visibleFieldIds = useCallback(() => {
         const ids: string[] = []
         if (!isTitleLocked) ids.push(TITLE_INPUT_ID)
-        if (!isOrgLocked) ids.push(ORG_SELECT_ID)
-        // Rendered only while the fusion box is checked, and locked together with the Data Partner.
-        if (!isOrgLocked && form.getValues().isFusion) ids.push(FUSION_SOURCES_ID)
+        const values = form.getValues()
+        // A fusion study lists its Data Partners first, and asks which one runs the analysis only
+        // once there is a choice.
+        if (!isOrgLocked && values.isFusion) ids.push(FUSION_SOURCES_ID)
+        if (!isOrgLocked && (!values.isFusion || isAnalysisChoiceShown(values))) ids.push(ORG_SELECT_ID)
         if (!isLanguageLocked && form.getValues().orgSlug) ids.push(LANGUAGE_FIELD_ID)
         return ids
     }, [form, isTitleLocked, isOrgLocked, isLanguageLocked])

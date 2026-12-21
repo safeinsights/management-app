@@ -1,10 +1,11 @@
 import type { Page } from '@playwright/test'
 import { Routes } from '@/lib/routes/definitions'
-import { expect, test, visitAsRole, withRole } from './e2e.helpers'
+import { createEnclaveClient } from './api/enclave-client'
+import { expect, readTestSupportFile, test, visitAsRole, withRole } from './e2e.helpers'
 import {
     seedApprovedFusionStudy,
     fusionRunStatuses,
-    seedFailedFusionRun,
+    seedFusionRun,
     seedFusionOrgs,
     seedSubmittedFusionCode,
     submittedMainFilesByOrg,
@@ -20,15 +21,18 @@ const orgsOf = (lab: SeededOrgRef, enclave: SeededOrgRef) => ({ labSlug: lab.slu
 
 async function proposeFusionStudy(page: Page, { lab, destination, source }: SeededFusionOrgs, title: string) {
     await visitAsRole(page, Routes.studyRequest({ orgSlug: lab.slug }))
-    await flows.fillStep1(page, title, new RegExp(destination.name))
+    await expect(page.getByText('Step 1', { exact: true })).toBeVisible()
+    await page.getByLabel(/Study title/).fill(title)
 
+    // Every Data Partner is picked in one list; the first one picked runs the analysis by default.
     await page.getByRole('checkbox', { name: 'Fusion study' }).check()
-    const sources = page.getByTestId('fusion-sources-select')
-    await sources.click()
-    // The Data Partner above is never offered as one of its own sources.
-    await expect(page.getByRole('option', { name: destination.name })).toHaveCount(0)
+    await page.getByTestId('fusion-partners-select').click()
+    await page.getByRole('option', { name: destination.name }).click()
     await page.getByRole('option', { name: source.name }).click()
     await page.keyboard.press('Escape')
+    await expect(page.getByTestId('org-select')).toHaveValue(destination.name)
+
+    await page.getByRole('radio', { name: 'R', exact: true }).click()
     await flows.confirmStep1(page)
 
     await page.waitForURL(flows.onStudyPage(lab.slug, Routes.studyProposal))
@@ -119,7 +123,7 @@ test('a failed run is started again without another code review', async ({ brows
     const title = studyFeatures.uniqueTitle('fusion-run-again')
     const orgs = await seedFusionOrgs()
     const { studyId } = await seedApprovedFusionStudy(title, orgs)
-    await seedFailedFusionRun(studyId, orgs)
+    await seedFusionRun(studyId, orgs, 'FAILED')
 
     await withRole(browser, 'reviewer', async (page) => {
         await visitAsRole(page, Routes.studyReview({ orgSlug: orgs.destination.slug, studyId }))
@@ -132,6 +136,47 @@ test('a failed run is started again without another code review', async ({ brows
     })
 
     expect(await fusionRunStatuses(studyId)).toEqual(['FAILED', 'READY'])
+})
+
+test('the outputs are shared once the destination and then the source approve', async ({
+    browser,
+    request,
+    studyFeatures,
+}) => {
+    const title = studyFeatures.uniqueTitle('fusion-outputs')
+    const privateKey = await readTestSupportFile('private_key.pem')
+    const orgs = await seedFusionOrgs()
+    const { lab, destination, source } = orgs
+    const { studyId } = await seedApprovedFusionStudy(title, orgs)
+    const { destinationJobId } = await seedFusionRun(studyId, orgs, 'RUNNING')
+    const upload = await createEnclaveClient(request, { orgSlug: destination.slug }).uploadResults(destinationJobId, {
+        resultFile: 'tests/assets/safe-results.csv',
+    })
+    expect(upload.status(), await upload.text()).toBe(200)
+
+    await withRole(browser, 'reviewer', async (page) => {
+        const banner = page.getByTestId('status-alert')
+        await visitAsRole(page, Routes.studyReview({ orgSlug: source.slug, studyId }))
+        await expect(banner.filter({ hasText: `${destination.name} reviews the outputs first` })).toBeVisible()
+        await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toHaveCount(0)
+
+        await flows.reviewerDecryptsAvailableOutputs(page, orgsOf(lab, destination), title, privateKey)
+        await flows.reviewerSharesOutputs(page, 'Nothing here identifies our students.')
+        await expect(banner.filter({ hasText: `Waiting for ${source.name}` })).toBeVisible()
+
+        await flows.reviewerDecryptsAvailableOutputs(page, orgsOf(lab, source), title, privateKey)
+        await flows.reviewerSharesOutputs(page, 'Nothing here identifies our schools.')
+        await expect(banner.filter({ hasText: 'Outputs and feedback shared' })).toBeVisible()
+    })
+
+    await withRole(browser, 'researcher', async (page) => {
+        await visitAsRole(page, Routes.studyView({ orgSlug: lab.slug, studyId }))
+        await expect(page.getByRole('heading', { level: 2, name: 'Verify outputs' })).toBeVisible()
+        await expect(page.getByRole('textbox', { name: 'Security key', exact: true })).toBeVisible()
+        for (const feedback of ['identifies our students', 'identifies our schools']) {
+            await expect(page.getByText(feedback)).toBeVisible()
+        }
+    })
 })
 
 test('the code of a fusion study is submitted for every Data Partner at once', async ({ browser, studyFeatures }) => {
