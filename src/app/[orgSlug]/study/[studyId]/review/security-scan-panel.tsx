@@ -53,7 +53,7 @@ function SemgrepScanInfo() {
             multiline
             maw={250}
         >
-            <InfoIcon size={16} color={semanticColor('text.secondary')} aria-label="About the Semgrep scan" />
+            <InfoIcon size={16} aria-label="About the Semgrep scan" />
         </Tooltip>
     )
 }
