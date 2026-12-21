@@ -189,10 +189,10 @@ describe('test mode', () => {
         expect(response.log.split('\n')[0]).toBe('Semgrep Scan: findings found')
         if (response.mode !== 'test') throw new Error('expected a test response')
         expect(response.findings.map((f) => [f.path, f.start.line, f.check_id])).toEqual([
-            ['analysis.R', 3, 'r-eval-parse'],
-            ['study.Rmd', 4, 'secret-github-token'],
+            ['src/analysis.R', 3, 'r-eval-parse'],
+            ['src/study.Rmd', 4, 'secret-github-token'],
         ])
-        expect(response.errors).toEqual([{ type: 'Timeout', path: 'study.Rmd', message: 'Timeout' }])
+        expect(response.errors).toEqual([{ type: 'Timeout', path: 'src/study.Rmd', message: 'Timeout' }])
         expect(Object.keys(response.tests!.results)).toEqual(['rules/secrets.yaml'])
         expect(JSON.stringify(response.tests)).not.toContain(fake.scanCall().cwd)
         expect(fs.existsSync(fake.scanCall().cwd)).toBe(false)

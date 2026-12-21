@@ -242,7 +242,7 @@ describe('runSemgrepRulesTestAction', () => {
             findings: [
                 {
                     check_id: 'rules.secrets',
-                    path: '_scratch/mine.r',
+                    path: 'src/_scratch/mine.r',
                     start: { line: 1 },
                     extra: { severity: 'ERROR', message: 'secret' },
                 },

@@ -38,7 +38,7 @@ import {
     semgrepFindings,
     semgrepOutcome,
     semgrepPlaintextLog,
-    submissionPath,
+    workspacePath,
 } from './semgrep.ts'
 import { scanInvocation, testInvocation, validateInvocation, type SemgrepCommand } from './semgrep-command.ts'
 import {
@@ -216,7 +216,7 @@ async function runTestMode(request: TestRequest, deps: RunnerDeps): Promise<Test
                 mode: 'test',
                 outcome: semgrepOutcome(data),
                 log: semgrepPlaintextLog(data),
-                findings: semgrepFindings(data),
+                findings: semgrepFindings(data, workspacePath),
                 errors: (data.errors ?? []).map(mapErrorPath),
                 ...parseTestsResult(fixtureTest.value.stdout, work.root),
             })
@@ -317,5 +317,5 @@ function readTestFiles(dir: string, paths: string[]): Map<string, string> {
 }
 
 function mapErrorPath(error: SemgrepError): SemgrepError {
-    return error.path ? { ...error, path: submissionPath(error.path) } : error
+    return error.path ? { ...error, path: workspacePath(error.path) } : error
 }

@@ -45,10 +45,13 @@ describe('buildTestRequest', () => {
 
 describe('testRunTarget', () => {
     it('maps runner paths back to ruleset files and scratch files', () => {
-        expect(testRunTarget('r/secrets.r')).toEqual({ kind: 'ruleset', path: 'tests/r/secrets.r' })
         expect(testRunTarget('src/r/secrets.r')).toEqual({ kind: 'ruleset', path: 'tests/r/secrets.r' })
         expect(testRunTarget('rules/r/secrets.yaml')).toEqual({ kind: 'ruleset', path: 'rules/r/secrets.yaml' })
-        expect(testRunTarget('_scratch/mine.py')).toEqual({ kind: 'scratch', name: 'mine.py' })
         expect(testRunTarget('src/_scratch/mine.py')).toEqual({ kind: 'scratch', name: 'mine.py' })
+    })
+
+    it('keeps fixtures in folders named rules or src as fixtures', () => {
+        expect(testRunTarget('src/rules/x.py')).toEqual({ kind: 'ruleset', path: 'tests/rules/x.py' })
+        expect(testRunTarget('src/src/x.py')).toEqual({ kind: 'ruleset', path: 'tests/src/x.py' })
     })
 })

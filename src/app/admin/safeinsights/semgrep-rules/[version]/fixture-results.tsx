@@ -2,10 +2,10 @@
 
 import { useMemo, type FC } from '@/common'
 import type { RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
+import { fixtureGateFailures } from '@/lib/semgrep-rulesets/test-run'
 import { Alert, Badge, List, Stack, Text } from '@mantine/core'
 import { DataTable, type DataTableColumn } from 'mantine-datatable'
 import { fontWeight } from '@/theme/tokens'
-import { evaluateFixtures } from '../../../../../../services/semgrep-runner/gate-checks'
 import type { TestResponse } from '../../../../../../services/semgrep-runner/protocol'
 import { fixtureLineResults, type FixtureLineResult, type FixtureLineStatus } from './ruleset-diagnostics'
 
@@ -28,13 +28,6 @@ const COLUMNS: DataTableColumn<FixtureLineResult>[] = [
 ]
 
 const rowId = (row: FixtureLineResult) => `${row.ruleFile}:${row.ruleId}:${row.testFile}:${row.line}`
-
-// The same checks as the publish gate, so the editor cannot show a pass that the gate then refuses. A
-// rule that does not load fails the gate's rules check, so it counts here too.
-export function fixtureGateFailures(result: TestResponse): string[] {
-    const configErrors = (result.tests?.config_with_errors ?? []).map((config) => `${config.filename}: ${config.error}`)
-    return [...evaluateFixtures(result.tests, result.testsError).failures, ...configErrors]
-}
 
 function useFixtureResults(result: TestResponse | null, files: RulesetDraftFile[]) {
     return useMemo(() => {

@@ -42,7 +42,7 @@ describe('RulesetWorkspace', () => {
                 findings: [
                     {
                         check_id: 'hardcoded-token',
-                        path: '_scratch/mine.R',
+                        path: 'src/_scratch/mine.R',
                         start: { line: 2 },
                         extra: { severity: 'ERROR', message: 'A token is hardcoded' },
                     },

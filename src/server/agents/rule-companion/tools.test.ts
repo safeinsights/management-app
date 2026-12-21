@@ -214,9 +214,9 @@ describe('run_tests', () => {
         const run = vi.fn<RunTests>().mockResolvedValue(
             testResponse({
                 outcome: 'FINDINGS-FOUND',
-                findings: [finding('shell.r', 2), finding('_scratch/mine.r', 1)],
+                findings: [finding('src/shell.r', 2), finding('src/_scratch/mine.r', 1)],
                 findingsOmitted: 3,
-                errors: [{ path: 'shell.r', message: 'Syntax error\n  at line 4' }, { type: ['PartialParsing'] }],
+                errors: [{ path: 'src/shell.r', message: 'Syntax error\n  at line 4' }, { type: ['PartialParsing'] }],
                 tests: {
                     results: {
                         'rules/shell.yaml': {
@@ -255,18 +255,19 @@ describe('run_tests', () => {
                 '- tests/shell.r: Syntax error at line 4',
                 '- ["PartialParsing"]',
                 '',
-                'Fixture checks: 1 passed, 1 failed',
+                'Publish gate fixture checks: 3 failed',
+                '- rules/shell.yaml: shell-command failed (expected lines 2, reported none)',
+                '- rules/lonely.yaml: rule file has no test file',
+                '- rules/bad.yaml: invalid YAML',
+                'Failed checks by fixture:',
                 '- FAILED shell-command (rules/shell.yaml)',
                 '    tests/shell.r: expected lines 2, reported lines none',
-                'Rule files with errors:',
-                '- rules/bad.yaml: invalid YAML',
-                'Rule files with no fixture: rules/lonely.yaml',
             ].join('\n'),
         )
     })
 
     it('shows the first 40 findings and counts the rest', async () => {
-        const findings = Array.from({ length: 45 }, (_, i) => finding('shell.r', i + 1))
+        const findings = Array.from({ length: 45 }, (_, i) => finding('src/shell.r', i + 1))
         const run = vi.fn<RunTests>().mockResolvedValue(testResponse({ outcome: 'FINDINGS-FOUND', findings }))
 
         const { result } = await runOne(call('run_tests'), draft(), run)
@@ -280,7 +281,7 @@ describe('run_tests', () => {
     it('splits a source file once, however many findings it has', async () => {
         const big = 'system("id")\n'.repeat(5000)
         const turn = draft({ scratchFiles: [{ name: 'big.r', content: big }] })
-        const findings = Array.from({ length: 5000 }, (_, i) => finding('_scratch/big.r', i + 1))
+        const findings = Array.from({ length: 5000 }, (_, i) => finding('src/_scratch/big.r', i + 1))
         const run = vi.fn<RunTests>().mockResolvedValue(testResponse({ outcome: 'FINDINGS-FOUND', findings }))
         const split = vi.spyOn(String.prototype, 'split')
 
@@ -308,7 +309,34 @@ describe('run_tests', () => {
         expect(result.content).toContain('Outcome: DID-NOT-COMPLETE. The runner stopped with the error semgrep-failed.')
         expect(result.content).toContain('Findings: none')
         expect(result.content).toContain('Semgrep errors: none')
-        expect(result.content).toContain('Fixture checks: no result (unparseable-output).')
+        expect(result.content).toContain(
+            'Publish gate fixture checks: 1 failed\n- fixture test output unavailable (unparseable-output)',
+        )
+    })
+
+    it('fails on an autofix test that fails, as the publish gate does', async () => {
+        const tests = {
+            results: {
+                'rules/shell.yaml': {
+                    checks: {
+                        'shell-command': {
+                            passed: true,
+                            matches: { 'src/shell.r': { expected_lines: [2], reported_lines: [2] } },
+                            errors: [],
+                        },
+                    },
+                },
+            },
+            fixtest_results: { 'src/shell.r': { passed: false } },
+            config_missing_tests: [],
+            config_missing_fixtests: [],
+            config_with_errors: [],
+        }
+        const run = vi.fn<RunTests>().mockResolvedValue(testResponse({ tests }))
+
+        const { result } = await runOne(call('run_tests'), draft(), run)
+
+        expect(result.content).toContain('Publish gate fixture checks: 1 failed\n- src/shell.r: autofix test failed')
     })
 
     it('says when no fixture is paired with a rule file', async () => {
@@ -323,7 +351,9 @@ describe('run_tests', () => {
 
         const { result } = await runOne(call('run_tests'), draft(), run)
 
-        expect(result.content).toContain('Fixture checks: 0 passed, 0 failed\nNo fixture is paired with a rule file')
+        expect(result.content).toContain(
+            'Publish gate fixture checks: 1 failed\n- no fixture checks ran\nNo fixture is paired with a rule file',
+        )
     })
 
     it('fails where no runner is deployed', async () => {

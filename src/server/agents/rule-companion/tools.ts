@@ -7,7 +7,7 @@ import {
     type CompanionTurn,
 } from '@/lib/semgrep-rulesets/companion'
 import { isScratchDirPath, type RulesetDraftFile } from '@/lib/semgrep-rulesets/schemas'
-import { buildTestRequest, testRunTarget } from '@/lib/semgrep-rulesets/test-run'
+import { buildTestRequest, fixtureGateFailures, testRunTarget } from '@/lib/semgrep-rulesets/test-run'
 import { runSemgrepRulesTestSchema } from '@/schema/semgrep-ruleset'
 import { SemgrepRunnerFailed } from '@/server/semgrep-rulesets/runner'
 import {
@@ -132,37 +132,42 @@ const errorLine = ({ path, message, type }: SemgrepError) =>
 
 const lineNumbers = (lines: number[]) => (lines.length ? lines.join(', ') : 'none')
 
-function fixtureChecksReport({ tests, testsError }: TestResponse): string {
-    if (!tests) {
-        const cause = testsError ? ` (${testsError})` : ''
-        return `Fixture checks: no result${cause}. The usual cause is a rule file that Semgrep cannot load, or an annotation that it cannot read.`
-    }
-    const checks = Object.entries(tests.results).flatMap(([ruleFile, result]) =>
-        Object.entries(result.checks).map(([id, check]) => ({ ...check, ruleFile, id })),
+// The lines of each failed check, with the paths that read_file takes.
+function failedCheckDetails(tests: NonNullable<TestResponse['tests']>): string[] {
+    return Object.entries(tests.results).flatMap(([ruleFile, result]) =>
+        Object.entries(result.checks)
+            .filter(([, check]) => !check.passed)
+            .map(([id, { matches, errors }]) =>
+                [
+                    `- FAILED ${id} (${ruleFile})`,
+                    ...Object.entries(matches).map(
+                        ([file, { expected_lines, reported_lines }]) =>
+                            `    ${draftPath(file)}: expected lines ${lineNumbers(expected_lines)}, reported lines ${lineNumbers(reported_lines)}`,
+                    ),
+                    ...(errors.length ? [`    errors: ${clip(JSON.stringify(errors))}`] : []),
+                ].join('\n'),
+            ),
     )
-    const failed = checks
-        .filter((check) => !check.passed)
-        .map(({ ruleFile, id, matches, errors }) =>
-            [
-                `- FAILED ${id} (${ruleFile})`,
-                ...Object.entries(matches).map(
-                    ([file, { expected_lines, reported_lines }]) =>
-                        `    ${draftPath(file)}: expected lines ${lineNumbers(expected_lines)}, reported lines ${lineNumbers(reported_lines)}`,
-                ),
-                ...(errors.length ? [`    errors: ${clip(JSON.stringify(errors))}`] : []),
-            ].join('\n'),
-        )
-    const broken = tests.config_with_errors.map(({ filename, error }) => `- ${filename}: ${clip(error)}`)
+}
+
+// The verdict comes from the publish gate's own checks, so the companion cannot stop on a pass that
+// the gate refuses.
+function fixtureChecksReport(response: TestResponse): string {
+    const failures = fixtureGateFailures(response)
+    const verdict = failures.length
+        ? `Publish gate fixture checks: ${failures.length} failed`
+        : 'Publish gate fixture checks: all passed'
+    const details = response.tests ? failedCheckDetails(response.tests) : []
     return [
-        `Fixture checks: ${checks.length - failed.length} passed, ${failed.length} failed`,
-        ...(checks.length === 0
+        verdict,
+        ...failures.slice(0, FAILED_CHECKS_SHOWN).map((failure) => `- ${clip(failure)}`),
+        ...(response.tests
+            ? []
+            : ['The usual cause is a rule file that Semgrep cannot load, or an annotation that it cannot read.']),
+        ...(failures.includes('no fixture checks ran')
             ? ['No fixture is paired with a rule file: rules/<name>.yaml is tested with tests/<name>.<extension>.']
             : []),
-        ...failed.slice(0, FAILED_CHECKS_SHOWN),
-        ...(broken.length ? ['Rule files with errors:', ...broken] : []),
-        ...(tests.config_missing_tests.length
-            ? [`Rule files with no fixture: ${tests.config_missing_tests.join(', ')}`]
-            : []),
+        ...(details.length ? ['Failed checks by fixture:', ...details.slice(0, FAILED_CHECKS_SHOWN)] : []),
     ].join('\n')
 }
 

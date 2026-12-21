@@ -4,7 +4,9 @@ import {
     RULESET_TESTS_DIR,
     SUBMISSION_ROOT,
     type TestRequest,
+    type TestResponse,
 } from '../../../services/semgrep-runner/protocol'
+import { evaluateFixtures } from '../../../services/semgrep-runner/gate-checks'
 import { SCRATCH_DIR, type RulesetDraftFile } from './schemas'
 
 const scratchFileSchema = z.object({
@@ -50,12 +52,20 @@ export function buildTestRequest(files: RulesetDraftFile[], scratchFiles: Scratc
 
 export type TestRunTarget = { kind: 'ruleset'; path: string } | { kind: 'scratch'; name: string }
 
-// Findings and errors name scanned files relative to src/, while fixture test results keep the src/ and
-// rules/ prefixes. Maps any of them back to the ruleset file or scratch file it came from.
+// Every path of a test run keeps the runner's rules/ or src/ prefix (buildTestRequest's layout). Maps
+// one back to the ruleset file or scratch file it came from.
 export function testRunTarget(runnerPath: string): TestRunTarget {
-    if (runnerPath.startsWith(`${RULESET_RULES_DIR}/`)) return { kind: 'ruleset', path: runnerPath }
-    const scanned = under(SUBMISSION_ROOT, runnerPath) ?? runnerPath
+    if (under(RULESET_RULES_DIR, runnerPath) !== null) return { kind: 'ruleset', path: runnerPath }
+    const scanned = under(SUBMISSION_ROOT, runnerPath)
+    if (scanned === null) return { kind: 'ruleset', path: runnerPath }
     const scratch = under(SCRATCH_DIR, scanned)
     if (scratch !== null) return { kind: 'scratch', name: scratch }
     return { kind: 'ruleset', path: `${RULESET_TESTS_DIR}/${scanned}` }
+}
+
+// The same checks as the publish gate, so the editor and the companion cannot call a run a pass that
+// the gate then refuses. A rule that does not load fails the gate's rules check, so it counts here too.
+export function fixtureGateFailures(result: TestResponse): string[] {
+    const configErrors = (result.tests?.config_with_errors ?? []).map((config) => `${config.filename}: ${config.error}`)
+    return [...evaluateFixtures(result.tests, result.testsError).failures, ...configErrors]
 }

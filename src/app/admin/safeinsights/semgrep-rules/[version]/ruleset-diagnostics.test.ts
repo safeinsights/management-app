@@ -35,7 +35,7 @@ describe('yamlDiagnostics', () => {
 describe('runDiagnostics', () => {
     it('puts a Semgrep error on the line its span names, after the reply is parsed', () => {
         const reply = testResponse({
-            errors: [{ path: 'secrets.r', message: 'Syntax error', spans: [{ start: { line: 12 } }] }],
+            errors: [{ path: 'src/secrets.r', message: 'Syntax error', spans: [{ start: { line: 12 } }] }],
         })
 
         expect(runDiagnostics(testResponseSchema.parse(reply), { kind: 'ruleset', path: 'tests/secrets.r' })).toEqual([
@@ -47,13 +47,13 @@ describe('runDiagnostics', () => {
             findings: [
                 {
                     check_id: 'hardcoded-token',
-                    path: '_scratch/mine.R',
+                    path: 'src/_scratch/mine.R',
                     start: { line: 3 },
                     extra: { severity: 'WARNING', message: 'token' },
                 },
                 {
                     check_id: 'hardcoded-token',
-                    path: 'secrets.r',
+                    path: 'src/secrets.r',
                     start: { line: 5 },
                     extra: { severity: 'ERROR', message: 'token' },
                 },
