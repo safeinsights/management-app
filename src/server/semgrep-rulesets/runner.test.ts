@@ -7,7 +7,8 @@ import {
     stubTestRunner,
     testResponse,
 } from '@/tests/semgrep-rules-s3.helpers'
-import { invokeGate, invokeScan, invokeTest, SemgrepRunnerFailed } from './runner'
+import { TEST_RUN_DEADLINE_MS, type TestResponse } from '../../../services/semgrep-runner/protocol'
+import { invokeGate, invokeScan, invokeTest, SemgrepRunnerFailed, TEST_INVOKE_TIMEOUT_MS } from './runner'
 
 describe('invokeGate', () => {
     it('invokes the runner in gate mode and returns its response', async () => {
@@ -60,6 +61,15 @@ describe('invokeTest', () => {
     it('maps a payload that is not a test response', async () => {
         stubRunner(() => passingGate('v1'))
         await expect(invokeTest(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+
+    it('refuses a reply whose fields the run summary reads but the runner renamed', async () => {
+        stubTestRunner(() => ({ ...testResponse(), error: 'renamed-error' }) as unknown as TestResponse)
+        await expect(invokeTest(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+
+    it('gives up after the runner stops a test run, so its "did not complete" reply arrives', () => {
+        expect(TEST_RUN_DEADLINE_MS).toBeLessThan(TEST_INVOKE_TIMEOUT_MS)
     })
 })
 

@@ -1,15 +1,20 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import type { SemgrepError, SemgrepFinding, SemgrepOutcome, SemgrepOutput } from './protocol.ts'
+import {
+    SUBMISSION_ROOT,
+    type SemgrepError,
+    type SemgrepFinding,
+    type SemgrepOutcome,
+    type SemgrepOutput,
+} from './protocol.ts'
 
 export function prepareSemgrepReport(jsonPath: string): void {
     fs.mkdirSync(path.dirname(jsonPath), { recursive: true })
     fs.rmSync(jsonPath, { force: true })
 }
 
-// The relative targets Semgrep is given, run from the work dir. Paths in its report start with these,
-// and submissionPath() maps them back to the researcher's own file names.
-export const SUBMISSION_ROOT = 'src'
+// The relative targets Semgrep is given, run from the work dir, with SUBMISSION_ROOT. Paths in its
+// report start with these, and submissionPath() maps them back to the researcher's own file names.
 export const NOTEBOOK_ROOT = 'notebooks'
 
 const NOTEBOOK_FILE = /\.(rmd|rmarkdown|qmd)$/i

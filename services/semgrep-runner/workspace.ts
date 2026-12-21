@@ -3,8 +3,8 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import type { Readable } from 'node:stream'
 import { GetObjectCommand, ListObjectsV2Command, type S3Client } from '@aws-sdk/client-s3'
-import { distinctPaths, isSafeRelativePath, type RunnerError } from './protocol.ts'
-import { NOTEBOOK_ROOT, SUBMISSION_ROOT } from './semgrep.ts'
+import { distinctPaths, isSafeRelativePath, SUBMISSION_ROOT, type RunnerError } from './protocol.ts'
+import { NOTEBOOK_ROOT } from './semgrep.ts'
 
 export type Workspace = {
     root: string

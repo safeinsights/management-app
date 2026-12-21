@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3'
 import { parseRunnerConfig, type RulesetStorage } from './config.ts'
-import { runnerRequestSchema, type RunnerRequest, type RunnerResponse } from './protocol.ts'
+import { runnerRequestSchema, TEST_RUN_DEADLINE_MS, type RunnerRequest, type RunnerResponse } from './protocol.ts'
 import { runRequest } from './run.ts'
 import { spawnCommand } from './semgrep-command.ts'
 
@@ -27,6 +27,16 @@ export function deadlineSignal(context: LambdaContext): AbortSignal {
     }
     return AbortSignal.timeout(remaining - DEADLINE_MARGIN_MS)
 }
+
+// The app gives up on a test run long before the Lambda timeout, so a test run stops at its own deadline.
+export const runSignal = (
+    request: RunnerRequest,
+    context: LambdaContext,
+    testDeadlineMs = TEST_RUN_DEADLINE_MS,
+): AbortSignal =>
+    request.mode === 'test'
+        ? AbortSignal.any([deadlineSignal(context), AbortSignal.timeout(testDeadlineMs)])
+        : deadlineSignal(context)
 
 export const usesRulesBucket = (request: RunnerRequest) => request.mode === 'scan' || request.mode === 'gate'
 
@@ -58,7 +68,7 @@ export async function handler(event: unknown, context: LambdaContext): Promise<R
     const request = runnerRequestSchema.parse(event)
     const response = await runRequest(request, {
         semgrep: spawnCommand,
-        signal: deadlineSignal(context),
+        signal: runSignal(request, context),
         storage: usesRulesBucket(request) ? rulesetStorage() : undefined,
     })
     logRun(response, startedAt)

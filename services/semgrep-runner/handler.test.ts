@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from '../../tests/unit.helpers'
-import { DEADLINE_MARGIN_MS, deadlineSignal, logRun, usesRulesBucket } from './handler.ts'
+import { DEADLINE_MARGIN_MS, deadlineSignal, logRun, runSignal, usesRulesBucket } from './handler.ts'
 
 // Vitest drops a type-only import that lacks `import type`; Node's type stripping does not, and Lambda
 // loads the handler with plain Node. Only a real Node process shows that the image will start.
@@ -24,6 +24,23 @@ describe('deadlineSignal', () => {
 
     it('gives a run with time past the margin a signal that has not fired', () => {
         expect(deadlineSignal(context(DEADLINE_MARGIN_MS + 60_000)).aborted).toBe(false)
+    })
+})
+
+describe('runSignal', () => {
+    const context = { getRemainingTimeInMillis: () => 900_000 }
+
+    it('stops a test run at its own deadline, and a scan only near the Lambda timeout', async () => {
+        const test = runSignal({ mode: 'test', rules: [], files: [] }, context, 5)
+        const scan = runSignal(
+            { mode: 'scan', submission: { bucket: 'b', prefix: 'p' }, rulesetVersion: 'v1' },
+            context,
+            5,
+        )
+
+        await new Promise((resolve) => test.addEventListener('abort', resolve))
+
+        expect(scan.aborted).toBe(false)
     })
 })
 

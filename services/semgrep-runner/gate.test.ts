@@ -1,13 +1,6 @@
 import { describe, expect, it } from '../../tests/unit.helpers'
-import {
-    coverageCheck,
-    evaluateFixtures,
-    evaluateIntegrity,
-    evaluateRules,
-    gateCheck,
-    gateResult,
-    REGRESSION_FINDINGS,
-} from './gate.ts'
+import { coverageCheck, evaluateIntegrity, evaluateRules, gateResult, REGRESSION_FINDINGS } from './gate.ts'
+import { evaluateFixtures, gateCheck } from './gate-checks.ts'
 import {
     GATE_FAILURE_MAX_CHARS,
     GATE_FAILURES_CAP,
