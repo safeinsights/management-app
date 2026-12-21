@@ -42,6 +42,8 @@ export type LegalDocumentFormat = 'markdown' | 'pdf'
 
 export type LegalDocumentType = 'DOPA' | 'PN' | 'ROPA' | 'SLA' | 'TOS'
 
+export type MicrovmImageStatus = 'IMAGE-FAILED' | 'IMAGE-PENDING' | 'IMAGE-READY' | 'IMAGE-RUNNING'
+
 export type OrgType = 'enclave' | 'lab'
 
 export type ReviewDecision = 'APPROVE' | 'NEEDS-CLARIFICATION' | 'REJECT'
@@ -159,6 +161,20 @@ export interface LegalDocumentVersion {
     versionNumber: number | null
 }
 
+export interface MicrovmImage {
+    attemptedLayerHash: string | null
+    buildAttemptId: string | null
+    createdAt: Generated<Timestamp>
+    error: string | null
+    id: Generated<string>
+    imageArn: string | null
+    imageVersion: string | null
+    layerHash: string | null
+    status: MicrovmImageStatus
+    updatedAt: Generated<Timestamp>
+    url: string
+}
+
 export interface Org {
     createdAt: Generated<Timestamp>
     description: string | null
@@ -269,7 +285,6 @@ export interface Study {
     deletedAt: Timestamp | null
     descriptionDocPath: string | null
     id: Generated<string>
-    ideOwnerId: string | null
     impact: Json | null
     irbDocPath: string | null
     irbProtocols: string | null
@@ -422,6 +437,7 @@ export interface DB {
     legalDocument: LegalDocument
     legalDocumentAcknowledgement: LegalDocumentAcknowledgement
     legalDocumentVersion: LegalDocumentVersion
+    microvmImage: MicrovmImage
     org: Org
     orgCodeEnv: OrgCodeEnv
     orgDataSource: OrgDataSource

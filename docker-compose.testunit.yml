@@ -26,13 +26,6 @@ services:
             - AWS_REGION=us-east-1
             - NODE_ENV=test # Explicitly set NODE_ENV for tests
             - DOMAIN_NAME=localhost:4000 # APP_BASE_URL fallback; keeps test URLs stable
-            # Coder is simulated in tests (SIMULATE_CODE_BUILD=t) and coder tests mock
-            # getConfigValue(), but that helper throws on a truly-missing key, so set
-            # these (empty is fine) to mirror a local .env and avoid fresh-clone throws.
-            - CODER_FILES=./tests/coder-files
-            - CODER_API_ENDPOINT=
-            - CODER_TOKEN=
-            - CODER_TEMPLATE=
             # Corepack provisions pnpm@11.3.0 at runtime as the `node` user (the
             # build cached it for root). Disable the interactive download prompt so
             # a fresh container can't hang. COREPACK_HOME lives INSIDE the
