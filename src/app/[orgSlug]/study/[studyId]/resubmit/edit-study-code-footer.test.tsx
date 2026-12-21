@@ -57,8 +57,8 @@ const DraftControls = ({ edited, original }: { edited: string; original: string 
 }
 
 // A resubmit emails the reviewers once it commits. Spread the real module: mailer reads SI_EMAIL from it.
-vi.mock('@/server/mailgun', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailgun')>()),
+vi.mock(import('@/server/mailgun'), async (importOriginal) => ({
+    ...(await importOriginal()),
     deliver: vi.fn(),
 }))
 
@@ -190,7 +190,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
     })
 
     // OTTER-778: the click used to return silently when files or the main file were missing. It
-    // now reports the attempt so the Code files card can name the reason.
+    // now reports the attempt so the Files card can name the reason.
     it('reports the attempt so a blocked click can be explained', async () => {
         const user = userEvent.setup()
         const onSubmitAttempt = vi.fn()
@@ -226,7 +226,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
         )
     })
 
-    it('moves focus to the Code files error when the files are what block the submit', async () => {
+    it('moves focus to the files error when the files are what block the submit', async () => {
         const user = userEvent.setup()
         renderFooter({ initialNote: wordsString(5), blockedReason: SELECT_MAIN_FILE_MESSAGE, fileNames: ['a.R'] })
 
@@ -235,7 +235,7 @@ describe('EditStudyCodeFooter — Resubmit button', () => {
         expect(document.activeElement).toBe(document.getElementById(SUBMIT_CODE_ERROR_ID))
     })
 
-    it('prefers the Code files error over the note when both are unresolved', async () => {
+    it('prefers the files error over the note when both are unresolved', async () => {
         const user = userEvent.setup()
         renderFooter({ blockedReason: SELECT_MAIN_FILE_MESSAGE, withNoteInput: true })
 

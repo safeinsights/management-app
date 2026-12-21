@@ -13,8 +13,8 @@ import {
 import { sendInviteEmail } from '@/server/mailer'
 import { InviteButton } from './invitation'
 
-vi.mock('@/server/mailer', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@/server/mailer')>()),
+vi.mock(import('@/server/mailer'), async (importOriginal) => ({
+    ...(await importOriginal()),
     sendInviteEmail: vi.fn(),
 }))
 

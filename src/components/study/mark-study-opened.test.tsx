@@ -21,8 +21,8 @@ import logger from '@/lib/logger'
 import { MarkStudyOpened } from './mark-study-opened'
 import { queryKeys } from '@/lib/query-keys'
 
-vi.mock('@sentry/nextjs', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('@sentry/nextjs')>()),
+vi.mock(import('@sentry/nextjs'), async (importOriginal) => ({
+    ...(await importOriginal()),
     captureException: vi.fn(),
     // Called by Action when it has a session, and on a failure (OTTER-842).
     setUser: vi.fn(),

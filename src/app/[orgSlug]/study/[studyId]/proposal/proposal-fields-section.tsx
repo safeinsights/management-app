@@ -1,7 +1,7 @@
 'use client'
 
-import { FC } from 'react'
-import { Anchor, Box, Group, Paper, Select, Stack, Text } from '@mantine/core'
+import { FC, type ReactNode } from 'react'
+import { Anchor, Box, Group, Select, Stack, Text } from '@mantine/core'
 import { type UseFormReturnType } from '@mantine/form'
 import { type HocuspocusProviderWebsocket } from '@hocuspocus/provider'
 import { ArrowSquareOutIcon } from '@phosphor-icons/react'
@@ -18,12 +18,15 @@ import {
 import { useCollabFieldsSaveStatus } from '@/hooks/use-collab-fields-save-status'
 import { useIsAwaitingSavedValues, type useYjsFormMap } from '@/hooks/use-yjs-form-map'
 import { ExternalLinks } from '@/lib/routes'
+import { languageLabels } from '@/lib/languages'
+import type { Language } from '@/database/types'
 import { ResearcherField } from './researcher-field'
 import { DATASETS_FIELD_ID, PI_SELECT_ID } from './field-ids'
 import { editableTextFields } from './field-config'
 import { ProposalTextFieldEntry } from './collaborative-proposal-text-field'
 import { datasetsDescription, proposalIntroText } from './copy'
 import { type ProposalFormValues } from './schema'
+import { ProposalTabs, type ProposalTabState } from './proposal-tabs'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
 export interface MemberOption {
@@ -36,14 +39,20 @@ interface ProposalFieldsSectionProps {
     form: UseFormReturnType<ProposalFormValues>
     yjsForm: ReturnType<typeof useYjsFormMap>
     websocketProvider: HocuspocusProviderWebsocket | null
-    /** "Study proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
+    /** "Submit proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
     step: PageHeaderStep
     orgName: string
+    language: Language
     members: MemberOption[]
     researcherName: string
     enclaveOrgSlug?: string
     /** Whether the viewer is the researcher who created the draft. Gates the Researcher row's guidance. */
     isDraftCreator?: boolean
+    /** Step 2 only: the Explore example data link banner under the intro. */
+    banner?: ReactNode
+    /** Step 2 only: the Study proposal / Explore example data tabs, with this card's fields on the first. */
+    tabs?: ProposalTabState
+    explorePanel?: ReactNode
 }
 
 function useDatasetsField(
@@ -126,21 +135,163 @@ const DatasetsOfInterestField: FC<DatasetsOfInterestFieldProps> = ({
     )
 }
 
-// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
-// collaboration handles as props rather than reading either page's context, so the two cannot
-// drift apart again.
-export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+function usePrincipalInvestigatorHandlers(
+    form: UseFormReturnType<ProposalFormValues>,
+    yjsForm: ReturnType<typeof useYjsFormMap>,
+    members: MemberOption[],
+) {
+    // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
+    // the label, so the two are set together.
+    const onChange = (id: string | null) => {
+        const piUserId = id ?? ''
+        const piName = members.find((member) => member.value === id)?.label ?? ''
+        form.setFieldValue('piUserId', piUserId)
+        form.setFieldValue('piName', piName)
+        yjsForm.pushPI(piUserId, piName)
+    }
+    const onBlur = () => form.validateField('piName')
+
+    return { onChange, onBlur }
+}
+
+interface PrincipalInvestigatorFieldProps {
+    form: UseFormReturnType<ProposalFormValues>
+    yjsForm: ReturnType<typeof useYjsFormMap>
+    members: MemberOption[]
+    saveStatus: SaveStatusValue
+    isAwaitingSavedValues: boolean
+}
+
+const PrincipalInvestigatorField: FC<PrincipalInvestigatorFieldProps> = ({
+    form,
+    yjsForm,
+    members,
+    saveStatus,
+    isAwaitingSavedValues,
+}) => {
+    const { onChange, onBlur } = usePrincipalInvestigatorHandlers(form, yjsForm, members)
+
+    return (
+        <FormField
+            inputId={PI_SELECT_ID}
+            label="Principal Investigator"
+            required
+            description="Select the Principal Investigator for this study."
+            error={form.errors.piName}
+            validatesOnBlur
+        >
+            <Box w="30%">
+                <Select
+                    id={PI_SELECT_ID}
+                    aria-label="Principal Investigator"
+                    placeholder=""
+                    searchable
+                    data={members}
+                    value={form.values.piUserId || null}
+                    disabled={isAwaitingSavedValues}
+                    onChange={onChange}
+                    onBlur={onBlur}
+                    {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
+                />
+            </Box>
+            <SaveStatusIndicator status={saveStatus} announce={false} />
+        </FormField>
+    )
+}
+
+const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) => (
+    <Group gap="xs" wrap="nowrap">
+        <Text component="dt" w={200} fz="sm" fw={fontWeight.bold} lh="var(--si-line-height-tight)">
+            {label}
+        </Text>
+        <Text component="dd" m={0} fz="sm" lh="var(--si-line-height-normal)">
+            {value}
+        </Text>
+    </Group>
+)
+
+// Fixed on Step 1, so shown as plain values rather than fields.
+const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, language }) => (
+    <Stack component="dl" gap="xl" m={0}>
+        <SetupChoiceRow label="Data Partner" value={orgName} />
+        <SetupChoiceRow label="Programming language" value={languageLabels[language]} />
+    </Stack>
+)
+
+type ProposalFieldListProps = Pick<
+    ProposalFieldsSectionProps,
+    | 'studyId'
+    | 'form'
+    | 'yjsForm'
+    | 'websocketProvider'
+    | 'orgName'
+    | 'members'
+    | 'researcherName'
+    | 'enclaveOrgSlug'
+    | 'isDraftCreator'
+> & { datasetsSaveStatus: SaveStatusValue; piSaveStatus: SaveStatusValue; isAwaitingSavedValues: boolean }
+
+const ProposalFieldList: FC<ProposalFieldListProps> = ({
     studyId,
     form,
     yjsForm,
     websocketProvider,
-    step,
     orgName,
     members,
     researcherName,
     enclaveOrgSlug,
     isDraftCreator = false,
+    datasetsSaveStatus,
+    piSaveStatus,
+    isAwaitingSavedValues,
+}) => (
+    <Stack gap="xxl">
+        <Stack gap="xl">
+            <DatasetsOfInterestField
+                form={form}
+                yjsForm={yjsForm}
+                orgName={orgName}
+                enclaveOrgSlug={enclaveOrgSlug}
+                saveStatus={datasetsSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
+            />
+
+            {editableTextFields.map((field) => (
+                <ProposalTextFieldEntry
+                    key={field.id}
+                    field={field}
+                    form={form}
+                    studyId={studyId}
+                    websocketProvider={websocketProvider}
+                />
+            ))}
+
+            <PrincipalInvestigatorField
+                form={form}
+                yjsForm={yjsForm}
+                members={members}
+                saveStatus={piSaveStatus}
+                isAwaitingSavedValues={isAwaitingSavedValues}
+            />
+        </Stack>
+
+        <ResearcherField researcherName={researcherName} orgName={orgName} isDraftCreator={isDraftCreator} />
+    </Stack>
+)
+
+// One card for Step 2 and Edit proposal (OTTER-691, OTTER-762). It takes the page's form and
+// collaboration handles as props rather than reading either page's context, so the two cannot
+// drift apart again.
+export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
+    step,
+    orgName,
+    language,
+    banner,
+    tabs,
+    explorePanel,
+    ...fields
 }) => {
+    const { form, yjsForm } = fields
     // Datasets and PI write into the one proposal-fields Yjs doc, unlike the rich-text editors,
     // which each own a document and report their own status from inside the editor (OTTER-748).
     const saveStatusFor = useCollabFieldsSaveStatus(yjsForm)
@@ -157,80 +308,29 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
 
     const intro = proposalIntroText(orgName)
 
-    // Cannot spread getInputProps('piName'): the Select's value is the piUserId while piName holds
-    // the label, so the two are set together.
-    const handlePIChange = (id: string | null) => {
-        const piUserId = id ?? ''
-        const piName = members.find((member) => member.value === id)?.label ?? ''
-        form.setFieldValue('piUserId', piUserId)
-        form.setFieldValue('piName', piName)
-        yjsForm.pushPI(piUserId, piName)
-    }
-
     return (
         <Stack gap="xxl">
             <SaveStatusAnnouncer status={fieldsAnnouncedStatus} />
             {/* No study title anywhere in the card: Step 1 owns it (OTTER-690) and the card forbids
                 repeating it as body text. */}
-            <ProposalStepHeader stepLabel={step.label} heading={step.heading}>
-                <Stack gap="lg">
-                    <Text>{intro}</Text>
-
-                    <DatasetsOfInterestField
-                        form={form}
-                        yjsForm={yjsForm}
-                        orgName={orgName}
-                        enclaveOrgSlug={enclaveOrgSlug}
-                        saveStatus={datasetsSaveStatus}
-                        isAwaitingSavedValues={isAwaitingSavedValues}
-                    />
-                </Stack>
-            </ProposalStepHeader>
-
-            {editableTextFields.map((field) => (
-                <ProposalTextFieldEntry
-                    key={field.id}
-                    field={field}
-                    form={form}
-                    studyId={studyId}
-                    websocketProvider={websocketProvider}
-                />
-            ))}
-
-            <Paper p="xxl">
-                <Stack gap="xxl">
-                    <FormField
-                        inputId={PI_SELECT_ID}
-                        label="Principal Investigator"
-                        required
-                        description="Select the Principal Investigator for this study."
-                        error={form.errors.piName}
-                        validatesOnBlur
-                    >
-                        <Box w="30%">
-                            <Select
-                                id={PI_SELECT_ID}
-                                aria-label="Principal Investigator"
-                                placeholder=""
-                                searchable
-                                data={members}
-                                value={form.values.piUserId || null}
-                                disabled={isAwaitingSavedValues}
-                                onChange={handlePIChange}
-                                onBlur={() => form.validateField('piName')}
-                                {...nativeFieldProps(form.errors.piName, { required: true, description: true })}
+            <ProposalStepHeader stepLabel={step.label} heading={step.heading} hasRule={!tabs}>
+                <ProposalTabs tabs={tabs} explorePanel={explorePanel}>
+                    <Stack gap="lg">
+                        <Text>{intro}</Text>
+                        {banner}
+                        <Stack gap="xl">
+                            <SetupChoices orgName={orgName} language={language} />
+                            <ProposalFieldList
+                                {...fields}
+                                orgName={orgName}
+                                datasetsSaveStatus={datasetsSaveStatus}
+                                piSaveStatus={piSaveStatus}
+                                isAwaitingSavedValues={isAwaitingSavedValues}
                             />
-                        </Box>
-                        <SaveStatusIndicator status={piSaveStatus} announce={false} />
-                    </FormField>
-
-                    <ResearcherField
-                        researcherName={researcherName}
-                        orgName={orgName}
-                        isDraftCreator={isDraftCreator}
-                    />
-                </Stack>
-            </Paper>
+                        </Stack>
+                    </Stack>
+                </ProposalTabs>
+            </ProposalStepHeader>
         </Stack>
     )
 }
