@@ -14,8 +14,8 @@ import { useSubmissionRedirectListener } from '@/hooks/use-submission-redirect-l
 
 export type CodeSubmissionPresence = ReturnType<typeof useCodeSubmissionPresence>
 
-// The lab's code pages have no collaborative text, so this opens a content-less Yjs room purely for
-// "Also editing" awareness (OTTER-753).
+// A content-less Yjs room for "Also editing" awareness on the lab's code pages (OTTER-753). It covers
+// the whole page, files included, which the Edit code note's own document does not.
 export function useCodeSubmissionPresence(studyId: string, enabled = true) {
     const { orgSlug } = useParams<{ orgSlug: string }>()
     const socket = useYjsWebsocket()

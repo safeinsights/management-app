@@ -1,5 +1,20 @@
-import { BLANK_UUID, describe, expect, it, renderWithProviders, screen, userEvent, within } from '@/tests/unit.helpers'
+import {
+    BLANK_UUID,
+    beforeAll,
+    describe,
+    editorProviderFor,
+    expect,
+    it,
+    preloadEditor,
+    renderWithProviders,
+    screen,
+    syncEditorProvider,
+    syncProposalFieldsDoc,
+    userEvent,
+    within,
+} from '@/tests/unit.helpers'
 import { EditResubmitProvider, type EditResubmitDraftData } from '@/contexts/edit-resubmit'
+import { proposalResubmissionNoteDocNameForVersion } from '@/lib/collaboration-documents'
 import { lexicalJson } from '@/lib/lexical'
 import { DRAFT_REQUIRED_ERRORS } from '@/app/[orgSlug]/study/[studyId]/proposal/schema'
 import { DATASETS_FIELD_ID, PI_SELECT_ID, textFieldInputId } from '@/app/[orgSlug]/study/[studyId]/proposal/field-ids'
@@ -32,7 +47,7 @@ const emptyDraft: EditResubmitDraftData = {
 
 // Behind a null websocket the editors render as skeletons, and the note's error box sits inside
 // the editor's footer; single-user mode renders the real surfaces the focus rule needs.
-const renderForm = (draft: EditResubmitDraftData, initialNote = '') =>
+const renderForm = (draft: EditResubmitDraftData, initialNote = '', { singleUserEditing = true } = {}) =>
     renderWithProviders(
         <EditResubmitProvider studyId={STUDY_ID} draftData={draft} initialNote={initialNote}>
             <EditResubmitForm
@@ -47,7 +62,7 @@ const renderForm = (draft: EditResubmitDraftData, initialNote = '') =>
                 initialNote={initialNote}
             />
         </EditResubmitProvider>,
-        { singleUserEditing: true },
+        { singleUserEditing },
     )
 
 const clickResubmit = async () => {
@@ -154,5 +169,21 @@ describe('EditResubmitForm resubmission note (OTTER-762)', () => {
         renderForm(filledDraft)
 
         expect(screen.queryByText(/Summarize the modifications made to your initial request/)).not.toBeInTheDocument()
+    })
+})
+
+describe('EditResubmitForm in collaborative mode', () => {
+    beforeAll(preloadEditor)
+
+    // A resubmit deletes the shared note, so it must wait for what co-authors wrote there.
+    it('keeps Resubmit disabled until the shared note has synced, not only the fields', async () => {
+        renderForm(filledDraft, 'stale draft column', { singleUserEditing: false })
+        const resubmit = screen.getByRole('button', { name: 'Resubmit proposal' })
+
+        syncProposalFieldsDoc(STUDY_ID)
+        expect(resubmit).toBeDisabled()
+
+        syncEditorProvider(await editorProviderFor(proposalResubmissionNoteDocNameForVersion(STUDY_ID, 2)))
+        expect(resubmit).toBeEnabled()
     })
 })

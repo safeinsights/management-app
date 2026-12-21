@@ -20,9 +20,11 @@ interface UseResubmitProposalOptions {
     noteForm: UseFormReturnType<ResubmitNoteValue>
     /** Flushes the note draft; the failure branch relies on it so the toast can promise the work is saved. */
     flushNote: () => Promise<boolean>
+    /** False until the note holds the shared draft; a submit before that would delete co-authors' edits. */
+    canSubmitNote: () => boolean
 }
 
-export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseResubmitProposalOptions) {
+export function useResubmitProposal({ studyId, form, noteForm, flushNote, canSubmitNote }: UseResubmitProposalOptions) {
     const router = useRouter()
     const { tabId } = useStudyEvents()
     const { orgSlug } = useParams<{ orgSlug: string }>()
@@ -56,12 +58,14 @@ export function useResubmitProposal({ studyId, form, noteForm, flushNote }: UseR
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(mutation)
 
     const resubmit = useCallback(() => {
+        if (!canSubmitNote()) return false
         const proposalValidation = form.validate()
         const noteValidation = noteForm.validate()
-        if (proposalValidation.hasErrors || noteValidation.hasErrors) return
+        if (proposalValidation.hasErrors || noteValidation.hasErrors) return false
 
         submitOnce()
-    }, [form, noteForm, submitOnce])
+        return true
+    }, [canSubmitNote, form, noteForm, submitOnce])
 
     return { resubmit, isSubmitting }
 }

@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import * as Y from 'yjs'
 
-import { SLUG_TO_STUDY_COLUMN, seedYDocFromLexical, toLexicalJsonIfPlain } from './lexical-seed'
+import {
+    NOTE_DRAFT_COLUMN,
+    SLUG_TO_STUDY_COLUMN,
+    seedClientId,
+    seedYDocFromLexical,
+    toLexicalJsonIfPlain,
+} from './lexical-seed'
 
 const SAMPLE_LEXICAL_JSON = JSON.stringify({
     root: {
@@ -64,6 +70,39 @@ describe('seedYDocFromLexical', () => {
         expect(serialized).toContain('Hello, collaborator!')
     })
 
+    // OTTER-1123: the service restarts before the first edit, and a page that still holds the old seed reconnects.
+    it('keeps the content once when a page holding an earlier seed merges into a new one', () => {
+        const heldByPage = new Y.Doc()
+        seedYDocFromLexical(heldByPage, SAMPLE_LEXICAL_JSON)
+        const seededAgain = new Y.Doc()
+        seedYDocFromLexical(seededAgain, SAMPLE_LEXICAL_JSON)
+
+        Y.applyUpdate(seededAgain, Y.encodeStateAsUpdate(heldByPage))
+
+        // One paragraph, not two.
+        expect(seededAgain.get('root', Y.XmlText).length).toBe(1)
+        expect(Y.encodeStateAsUpdate(seededAgain)).toEqual(Y.encodeStateAsUpdate(heldByPage))
+    })
+
+    // Another Lexical version can write other operations for the same content. Under one id Yjs would skip them.
+    it('seeds under an id that changes with the Lexical version', () => {
+        expect(seedClientId(SAMPLE_LEXICAL_JSON, '0.53.0')).not.toBe(seedClientId(SAMPLE_LEXICAL_JSON, '0.54.0'))
+
+        const yDoc = new Y.Doc()
+        seedYDocFromLexical(yDoc, SAMPLE_LEXICAL_JSON)
+        const seededIds = [...Y.decodeStateVector(Y.encodeStateVector(yDoc)).keys()]
+        expect(seededIds).toHaveLength(1)
+        // Fails if lexical stops reporting its version.
+        expect(seededIds).not.toContain(seedClientId(SAMPLE_LEXICAL_JSON, 'undefined'))
+    })
+
+    it('leaves the document its own client id, so later edits do not collide with the seed', () => {
+        const yDoc = new Y.Doc()
+        const { clientID } = yDoc
+        seedYDocFromLexical(yDoc, SAMPLE_LEXICAL_JSON)
+        expect(yDoc.clientID).toBe(clientID)
+    })
+
     it('throws on malformed JSON so caller can decide how to handle corruption', () => {
         const yDoc = new Y.Doc()
         expect(() => seedYDocFromLexical(yDoc, '{ not json')).toThrow()
@@ -87,6 +126,15 @@ describe('SLUG_TO_STUDY_COLUMN', () => {
             'project-summary': 'project_summary',
             impact: 'impact',
             'additional-notes': 'additional_notes',
+        })
+    })
+})
+
+describe('NOTE_DRAFT_COLUMN', () => {
+    it('maps both resubmission note kinds to their draft column', () => {
+        expect(NOTE_DRAFT_COLUMN).toEqual({
+            'proposal-resubmission-note': 'proposal_resubmission_note_draft',
+            'code-resubmission-note': 'code_resubmission_note_draft',
         })
     })
 })
