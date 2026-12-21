@@ -149,10 +149,11 @@ function useProposedDiff(file: RulesetDraftFile, files: RulesetDraftFile[]) {
 const ProposedEdit: FC<{
     file: RulesetDraftFile
     files: RulesetDraftFile[]
+    acceptError: string | undefined
     isBusy: boolean
     onAccept: (file: RulesetDraftFile) => void
     onReject: (path: string) => void
-}> = ({ file, files, isBusy, onAccept, onReject }) => {
+}> = ({ file, files, acceptError, isBusy, onAccept, onReject }) => {
     const { rows, isNew } = useProposedDiff(file, files)
 
     return (
@@ -169,6 +170,7 @@ const ProposedEdit: FC<{
                         <DiffLine key={row.key} row={row} />
                     ))}
                 </Stack>
+                <ErrorAlert title="This edit cannot be accepted" error={acceptError} />
                 <Group gap="xs">
                     <Button
                         size="xs"
@@ -361,6 +363,7 @@ export const RuleCompanion: FC<{
                         key={file.path}
                         file={file}
                         files={files}
+                        acceptError={companion.acceptErrors[file.path]}
                         isBusy={companion.isPending}
                         onAccept={companion.accept}
                         onReject={companion.reject}
