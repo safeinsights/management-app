@@ -24,7 +24,7 @@ describe('urlForLegalDocumentVersion', () => {
     })
 
     // S3 echoes the disposition back verbatim, so a quote or newline in the name would break out.
-    it('neutralises a file name that would break out of the header', async () => {
+    it('neutralizes a file name that would break out of the header', async () => {
         await urlForLegalDocumentVersion({
             filePath: 'legal/SLA/doc/v1',
             fileName: 'ev"il\nname.pdf',
