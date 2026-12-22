@@ -6,14 +6,15 @@ import { TEST_CODE_ENVS } from '../seeds/1743608138837_test_users'
 
 export type PersonKey = 'researcher' | 'reviewer' | 'wanda' | 'ima' | 'barry'
 
-// Mailinator, like the test users: the app mails org members, and an undeliverable address bounces.
+// Our own mailbox, like the QA accounts: this seed runs in production, the app mails org members, and
+// anyone can read a mailinator inbox.
 export const FAKE_PEOPLE = [
     {
         key: 'wanda',
         id: fakeUserId(1),
         firstName: 'Wanda',
         lastName: 'Variance',
-        email: 'si-sample-wanda-dbfyq3@mailinator.com',
+        email: 'qa-review+sample-wanda@safeinsights.org',
         org: 'enclave',
         isAdmin: false,
     },
@@ -22,7 +23,7 @@ export const FAKE_PEOPLE = [
         id: fakeUserId(2),
         firstName: 'Ima',
         lastName: 'Hypothesis',
-        email: 'si-sample-ima-dbfyq3@mailinator.com',
+        email: 'qa-review+sample-ima@safeinsights.org',
         org: 'lab',
         isAdmin: false,
     },
@@ -31,13 +32,19 @@ export const FAKE_PEOPLE = [
         id: fakeUserId(3),
         firstName: 'Barry',
         lastName: 'Outlier',
-        email: 'si-sample-barry-dbfyq3@mailinator.com',
+        email: 'qa-review+sample-barry@safeinsights.org',
         org: 'enclave',
         isAdmin: true,
     },
 ] as const
 
 export const PENDING_INVITES = [
+    'qa-review+sample-newbie-grad@safeinsights.org',
+    'qa-review+sample-tenure-track@safeinsights.org',
+]
+
+// Invites that earlier versions of this seed wrote. A re-invite would send the join link to a public inbox.
+export const RETIRED_INVITES = [
     'si-sample-newbie-grad-dbfyq3@mailinator.com',
     'si-sample-tenure-track-dbfyq3@mailinator.com',
 ]
@@ -80,6 +87,11 @@ async function seedFakePeople(db: Kysely<DB>, refs: SampleRefs) {
 }
 
 async function seedInvites(db: Kysely<DB>, refs: SampleRefs) {
+    await db
+        .deleteFrom('pendingUser')
+        .where('email', 'in', RETIRED_INVITES)
+        .where('claimedByUserId', 'is', null)
+        .execute()
     for (const email of PENDING_INVITES) {
         const existing = await db
             .selectFrom('pendingUser')

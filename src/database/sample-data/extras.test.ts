@@ -1,6 +1,6 @@
 import { db, describe, expect, insertTestOrg, it } from '@/tests/unit.helpers'
 import { resolveRefs } from './refs'
-import { FAKE_PEOPLE, PENDING_INVITES, seedCodeEnvScans, seedExtras } from './extras'
+import { FAKE_PEOPLE, PENDING_INVITES, RETIRED_INVITES, seedCodeEnvScans, seedExtras } from './extras'
 import { TEST_CODE_ENVS } from '../seeds/1743608138837_test_users'
 
 const refsOrThrow = async () => {
@@ -92,8 +92,35 @@ describe('seedExtras', () => {
         expect(scanned).toHaveLength(envs.length)
     })
 
-    it('uses mailinator addresses, like the other test users, so no mail bounces', () => {
-        for (const person of FAKE_PEOPLE) expect(person.email).toMatch(/@mailinator\.com$/)
-        for (const email of PENDING_INVITES) expect(email).toMatch(/@mailinator\.com$/)
+    it('uses addresses of our own mailbox, so no mail reaches a public inbox', () => {
+        const ours = /^qa-review\+sample-[a-z-]+@safeinsights\.org$/
+        for (const person of FAKE_PEOPLE) expect(person.email).toMatch(ours)
+        for (const email of PENDING_INVITES) expect(email).toMatch(ours)
+    })
+
+    it('replaces the public addresses that an earlier seed wrote', async () => {
+        const refs = await refsOrThrow()
+        await seedExtras(db, refs)
+        const [wanda] = FAKE_PEOPLE
+        await db
+            .updateTable('user')
+            .set({ email: 'si-sample-wanda-dbfyq3@mailinator.com' })
+            .where('id', '=', wanda.id)
+            .execute()
+        await db
+            .insertInto('pendingUser')
+            .values(RETIRED_INVITES.map((email) => ({ email, orgId: refs.enclave.id, isAdmin: false })))
+            .execute()
+
+        await seedExtras(db, refs)
+
+        const user = await db.selectFrom('user').select('email').where('id', '=', wanda.id).executeTakeFirstOrThrow()
+        expect(user.email).toBe(wanda.email)
+        const invites = await db
+            .selectFrom('pendingUser')
+            .select('email')
+            .where('email', 'in', [...RETIRED_INVITES, ...PENDING_INVITES])
+            .execute()
+        expect(invites.map((invite) => invite.email).sort()).toEqual([...PENDING_INVITES].sort())
     })
 })
