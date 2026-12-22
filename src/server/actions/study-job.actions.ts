@@ -323,6 +323,13 @@ export const fetchStudyJobCodeFileAction = new Action('fetchStudyJobCodeFileActi
         return { fileName: file.name, contents }
     })
 
+// An archive names the job it was written for, so a row pointing into another job's folder can only
+// fail this job's integrity check. Early fusion reruns copied the scan log that way.
+const isArchiveOfAnotherJob = (path: string, jobId: string) => {
+    const owner = /\/jobs\/([^/]+)\//.exec(path)?.[1]
+    return owner !== undefined && owner !== jobId
+}
+
 export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAction')
     .params(
         z.object({
@@ -349,7 +356,9 @@ export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAc
         if (!fingerprint) return []
 
         const encryptedFiles = studyJob.files.filter(
-            (file) => isEncryptedLogType(file.fileType) || file.fileType === 'ENCRYPTED-RESULT',
+            (file) =>
+                (isEncryptedLogType(file.fileType) || file.fileType === 'ENCRYPTED-RESULT') &&
+                !isArchiveOfAnotherJob(file.path, studyJob.studyJobId),
         )
         if (!encryptedFiles.length) return []
 

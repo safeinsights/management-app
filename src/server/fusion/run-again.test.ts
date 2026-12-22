@@ -55,6 +55,8 @@ const startedStudy = async () => {
         await addFile(side, fusion.studyId, 'MAIN-CODE', 'main.r')
         await addFile(side, fusion.studyId, 'SUPPLEMENTAL-CODE', 'helper.r')
         await addFile(side, fusion.studyId, 'SECURITY-SCAN-LOG', 'scan.log')
+        // Bound to this job by its manifest, so a rerun must not carry it over.
+        await addFile(side, fusion.studyId, 'ENCRYPTED-SECURITY-SCAN-LOG', 'scan.zip')
         await move(side, 'CODE-SUBMITTED', 'CODE-CHANGES-REQUESTED', 'CODE-SUBMITTED', 'CODE-SCANNED', 'CODE-APPROVED')
     }
     await formFusionRuns(db, fusion.studyId)

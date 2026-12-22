@@ -53,7 +53,9 @@ async function copyApprovedCode(trx: DBExecutor, studyId: string, side: RanSide,
         .select(['name', 'path', 'fileType', 'semgrepRulesetVersion'])
         .where('studyJobId', '=', side.job.id)
         // Not the logs and results of the failed attempt, which stay with the job that produced them.
-        .where('fileType', 'in', [...CODE_FILE_TYPES, 'SECURITY-SCAN-LOG', 'ENCRYPTED-SECURITY-SCAN-LOG'])
+        // Nor the encrypted scan log: its archive names the job it was written for, so it would fail
+        // the new job's integrity check.
+        .where('fileType', 'in', [...CODE_FILE_TYPES, 'SECURITY-SCAN-LOG'])
         .execute()
 
     const copies: typeof files = []
