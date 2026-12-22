@@ -1,14 +1,15 @@
 'use client'
 
 import { errorToString } from '@/lib/errors'
-import { useSignIn } from '@clerk/nextjs/legacy'
-import type { SignInResource } from '@clerk/nextjs/types'
+import { useSignIn } from '@clerk/nextjs'
 import { useForm, useMutation } from '@/common'
 import { isEmail } from '@mantine/form'
+import { throwOnClerkError } from '@/app/account/signin/logic'
 import { ResetFormValues, ResetFormView } from './reset-form-view'
+import type { ResetAttempt } from './use-pending-reset'
 
 interface ResetFormProps {
-    onCompleteAction: (_reset: SignInResource) => void
+    onCompleteAction: (attempt: ResetAttempt) => void
 }
 
 export function ResetForm({ onCompleteAction }: ResetFormProps) {
@@ -25,24 +26,22 @@ export function ResetForm({ onCompleteAction }: ResetFormProps) {
 
     const { isPending, mutate: onSubmitEmail } = useMutation({
         async mutationFn(form: ResetFormValues) {
-            if (!signIn) return
-            return await signIn.create({
-                strategy: 'reset_password_email_code',
-                identifier: form.email,
-            })
+            await throwOnClerkError(signIn.create({ identifier: form.email }))
+            await throwOnClerkError(signIn.resetPasswordEmailCode.sendCode())
+            return signIn.id ? { identifier: form.email, attemptId: signIn.id } : null
         },
         onError(error: unknown) {
             // Clerk reporting email-not-found must not confirm whether an address is registered.
             const message = errorToString(error)
             if (message.includes('find your account')) {
-                onCompleteAction({} as SignInResource)
+                onCompleteAction({ identifier: null, attemptId: null })
                 return
             }
             emailForm.setErrors({ email: message })
         },
-        onSuccess(info?: SignInResource) {
-            if (info) {
-                onCompleteAction(info)
+        onSuccess(attempt: ResetAttempt | null) {
+            if (attempt) {
+                onCompleteAction(attempt)
             } else {
                 emailForm.setErrors({
                     email: 'An unknown error occurred, please try again later.',
