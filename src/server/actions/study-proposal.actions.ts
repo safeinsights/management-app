@@ -80,6 +80,21 @@ async function assertFusionDraftAllowed(
     }
 }
 
+// The sources were checked against the language the draft was created with, so a change is checked again.
+async function assertFusionSourcesRun(db: DBExecutor, studyId: string, language: Language | null) {
+    const sources = (await fusionParticipants(db, studyId)).filter((org) => org.role === 'source')
+    if (sources.length === 0 || !language) return
+    const missing = await orgsWithoutCodeEnv(
+        db,
+        sources.map((org) => org.orgId),
+        language,
+    )
+    if (missing.length > 0) {
+        const names = missing.map((org) => org.name).join(', ')
+        throw new ActionFailure({ language: `${names} cannot run ${language} code.` })
+    }
+}
+
 async function resolveFusionSourceOrgIds(db: DBExecutor, slugs: string[]) {
     if (slugs.length === 0) return []
     const rows = await db
@@ -247,6 +262,7 @@ export const onUpdateDraftStudyAction = new Action('onUpdateDraftStudyAction', {
 
         // Autosave resends the language every time, so only an actual change may replace the snapshot.
         if (studyInfo.language !== undefined && studyInfo.language !== before?.language) {
+            await assertFusionSourcesRun(db, studyId, studyInfo.language)
             await snapshotCodeEnv(db, studyId)
         }
 

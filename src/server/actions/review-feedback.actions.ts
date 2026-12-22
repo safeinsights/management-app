@@ -4,7 +4,7 @@ import { type DBExecutor } from '@/database'
 import { toOutputsFeedbackEntry } from '@/lib/outputs-review'
 import { ActionSuccessType } from '@/lib/types'
 import { getProposalFeedbackForStudy } from '@/server/db/queries'
-import { Action, z } from './action'
+import { Action, ActionFailure, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 
 export const getProposalFeedbackForStudyAction = new Action('getProposalFeedbackForStudyAction')
@@ -63,8 +63,17 @@ export const getCodeReviewFeedbackAction = new Action('getCodeReviewFeedbackActi
     .params(z.object({ studyId: z.uuid(), sourceOrgId: z.uuid().nullish() }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ params: { studyId, sourceOrgId }, db }) =>
-        loadCodeReviewFeedbackThread(db, studyId, sourceOrgId ?? null),
+    .handler(
+        async ({ params: { studyId, sourceOrgId }, db, session, orgId, submittedByOrgId, participatingOrgIds }) => {
+            // Each Data Partner of a fusion study reviews its own code, so a reviewer reads only its own thread.
+            if (participatingOrgIds.length > 0 && !session.user.isSiAdmin) {
+                const memberOf = new Set(Object.values(session.orgs).map((org) => org.id))
+                if (!memberOf.has(submittedByOrgId) && !memberOf.has(sourceOrgId ?? orgId)) {
+                    throw new ActionFailure({ feedback: 'on the code of another Data Partner cannot be read' })
+                }
+            }
+            return loadCodeReviewFeedbackThread(db, studyId, sourceOrgId ?? null)
+        },
     )
 
 export type CodeReviewFeedbackEntry = ActionSuccessType<typeof getCodeReviewFeedbackAction>[number]

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/database'
+import { isActionError } from '@/lib/errors'
 import logger from '@/lib/logger'
+import { MAX_STUDY_FILE_COUNT } from '@/lib/types'
 import { pathForStudyJobCodeFile } from '@/lib/paths'
 import * as aws from '@/server/aws'
 import {
@@ -262,6 +264,23 @@ describe('the files of a source organization', () => {
             'source.R',
         ])
         expect(sources.find((source) => source.slug === sourceB.slug)?.files).toEqual([])
+    })
+
+    it('refuses a file that takes the folder over the limit on the number of files', async () => {
+        const { studyId, root, sourceA } = await approvedFusionStudy()
+        const full = Object.fromEntries(Array.from({ length: MAX_STUDY_FILE_COUNT }, (_, n) => [`f${n}.R`, 'x']))
+        await writeSourceFiles(root, studyId, sourceA.slug, full)
+        quietErrors()
+
+        const result = await uploadFusionSourceFileAction({
+            studyId,
+            orgSlug: sourceA.slug,
+            file: new File(['x'], 'one-more.R'),
+        })
+
+        expect(isActionError(result)).toBe(true)
+        const { sources } = actionResult(await listFusionSourceFilesAction({ studyId }))
+        expect(sources.find((source) => source.slug === sourceA.slug)?.files).toHaveLength(MAX_STUDY_FILE_COUNT)
     })
 
     it('deletes a file, and is content when it is already gone', async () => {

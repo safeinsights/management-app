@@ -268,7 +268,10 @@ async function buildSides(trx: DBExecutor, studyId: string, sides: ApprovedSide[
     }
     const builds: Awaited<ReturnType<typeof prepareSideBuild>>[] = []
     for (const side of sides) builds.push(await prepareSideBuild(studyId, side))
-    localStorageContext.getStore()?.afterCommit?.(async () => {
+    const afterCommit = localStorageContext.getStore()?.afterCommit
+    // Without it the runs would wait for images nobody builds, and an open run blocks every retry.
+    if (!afterCommit) throw new Error('fusion runs can only be formed in a transaction with an after-commit hook')
+    afterCommit(async () => {
         try {
             for (const build of builds) await triggerBuildImageForJob(build)
         } catch (error) {

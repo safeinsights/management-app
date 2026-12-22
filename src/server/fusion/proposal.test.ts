@@ -8,7 +8,11 @@ import { getFusionEnabledEnclaveOrgsAction } from '@/server/actions/org.actions'
 import { submitProposalReviewAction } from '@/server/actions/proposal-review.actions'
 import { fetchStudiesForOrgAction } from '@/server/actions/study-dashboard.actions'
 import { getStudyAction } from '@/server/actions/study.actions'
-import { getDraftStudyAction, onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
+import {
+    getDraftStudyAction,
+    onSaveDraftStudyAction,
+    onUpdateDraftStudyAction,
+} from '@/server/actions/study-proposal.actions'
 import { withStudyAccessSubject } from '@/server/actions/study-subject'
 import { sessionFromClerk } from '@/server/clerk'
 import { fusionParticipants } from '@/server/db/fusion'
@@ -172,6 +176,19 @@ describe('starting a fusion study', () => {
         expect(isActionError(await saveDraft(orgs, [pythonOnly]))).toBe(true)
     })
 
+    it('refuses a later change to a language one of the sources cannot run', async () => {
+        const orgs = await fusionOrgs()
+        await insertTestCodeEnv({ orgId: orgs.destination.id, language: 'PYTHON', isTesting: false })
+        const { studyId } = actionResult(await saveDraft(orgs, [orgs.sourceA]))
+        quietErrors()
+
+        const result = await onUpdateDraftStudyAction({ studyId, studyInfo: { language: 'PYTHON' } })
+
+        expect(result).toMatchObject({ error: { language: expect.stringContaining('cannot run PYTHON code') } })
+        const study = await db.selectFrom('study').select('language').where('id', '=', studyId).executeTakeFirst()
+        expect(study?.language).toBe('R')
+    })
+
     it('refuses the destination as its own source, and a lab as a source', async () => {
         const orgs = await fusionOrgs()
         quietErrors()
@@ -295,6 +312,35 @@ describe('reviewing a fusion proposal', () => {
             expect(row.codeEnvSnapshot?.language).toBe('R')
             expect(row.containerLocation).toBe(`registry.test/${row.slug}`)
         }
+    })
+
+    it('pins the destination to the code environment the study has kept, not a newer one', async () => {
+        const { studyId, destination, sourceA, sourceB } = await submittedFusionStudy()
+        const kept = await db.selectFrom('study').select('codeEnvSnapshot').where('id', '=', studyId).executeTakeFirst()
+        await insertTestCodeEnv({ orgId: destination.id, language: 'R', isTesting: false })
+
+        for (const org of [sourceA, sourceB, destination]) actionResult(await decideAs(org, studyId, 'approve'))
+
+        const pinned = await db
+            .selectFrom('fusionStudyOrg')
+            .select('codeEnvSnapshot')
+            .where('studyId', '=', studyId)
+            .where('orgId', '=', destination.id)
+            .executeTakeFirstOrThrow()
+        expect(pinned.codeEnvSnapshot?.id).toBe(kept?.codeEnvSnapshot?.id)
+    })
+
+    it('refuses the last approval when a source no longer has a code environment', async () => {
+        const { studyId, destination, sourceA, sourceB } = await submittedFusionStudy()
+        await db.deleteFrom('orgCodeEnv').where('orgId', '=', sourceB.id).execute()
+        actionResult(await decideAs(sourceA, studyId, 'approve'))
+        actionResult(await decideAs(sourceB, studyId, 'approve'))
+        quietErrors()
+
+        expect(await decideAs(destination, studyId, 'approve')).toMatchObject({
+            error: { study: expect.stringContaining('has no code environment') },
+        })
+        expect(await statusOf(studyId)).toBe('PENDING-REVIEW')
     })
 
     it('pins nothing while the proposal is still waiting', async () => {

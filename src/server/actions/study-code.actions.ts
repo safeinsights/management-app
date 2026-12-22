@@ -23,7 +23,7 @@ import {
     requireUnsubmittedCodeRound,
 } from '@/server/study-code-gate'
 import { isFusionStudy } from '@/server/db/fusion'
-import { ensureFusionRoundJobs, ensureSourceRoundJob } from '@/server/fusion/code'
+import { ensureFusionRoundJobs, ensureSourceRoundJob, requireEverySideOfDecidedRound } from '@/server/fusion/code'
 import { FUSION_MAX_SOURCES } from '@/schema/study-request'
 import {
     attachCodeToJob,
@@ -262,6 +262,11 @@ export const resubmitStudyCodeAction = new Action('resubmitStudyCodeAction', { p
     .handler(async ({ orgSlug, params, session, db, resubmittable, afterCommit, ideChangesMayBeMissing }) => {
         const { studyId, mainFileName, fusionSources, resubmissionNote, originTabId } = params
         const userId = session.user.id
+
+        await requireEverySideOfDecidedRound(db, studyId, {
+            ownCode: mainFileName !== undefined,
+            sourceSlugs: (fusionSources ?? []).map((source) => source.orgSlug),
+        })
 
         const code: SubmittedCode[] = []
         if (mainFileName !== undefined) {

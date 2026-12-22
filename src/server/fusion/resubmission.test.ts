@@ -181,6 +181,21 @@ describe('resubmitting code a source asked to change', () => {
         expect(await filesOf(fusion.source)).toEqual(['old.R'])
     })
 
+    it('refuses to leave a side behind once the outputs were decided on', async () => {
+        const fusion = await reviewedStudy({ source: 'CODE-APPROVED', destination: 'CODE-APPROVED' })
+        for (const side of [fusion.source, fusion.destination]) {
+            await move(side, 'JOB-READY', 'JOB-RUNNING', 'RUN-COMPLETE', 'FILES-REJECTED')
+        }
+        const resubmit = (code: object) =>
+            resubmitStudyCodeAction({ studyId: fusion.studyId, resubmissionNote: NOTE, ...code })
+
+        expect(await resubmit(ownCode)).toMatchObject({ error: { code: expect.stringContaining('is missing for') } })
+        expect(await resubmit({ fusionSources: [sourceCode(fusion.source)] })).toMatchObject({
+            error: { code: expect.stringContaining('is missing for') },
+        })
+        expect(await jobOf(fusion.source)).toEqual({ currentStatus: 'FILES-REJECTED', round: 1 })
+    })
+
     it('refuses a second resubmission, and a side that did not ask, and changes nothing', async () => {
         const fusion = await reviewedStudy({ source: 'CODE-CHANGES-REQUESTED', destination: 'CODE-APPROVED' })
 

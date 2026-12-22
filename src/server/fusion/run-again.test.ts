@@ -250,11 +250,14 @@ describe('a study with several sources', () => {
         expect(await jobsOf(fusion, fusion.source)).toHaveLength(2)
     })
 
-    it('is not run again when every source completed', async () => {
+    it('is run again when the exchange completed and the destination then failed', async () => {
         const fusion = await failedStudy()
         await db.updateTable('fusionLegRun').set({ status: 'COMPLETE' }).where('legId', '=', fusion.legId).execute()
+        expect(await canRunFusionAgain(db, fusion.studyId)).toBe(true)
 
-        expect(await canRunFusionAgain(db, fusion.studyId)).toBe(false)
+        actionResult(await runAgain(fusion))
+
+        expect(await jobsOf(fusion, fusion.destination)).toHaveLength(2)
     })
 })
 

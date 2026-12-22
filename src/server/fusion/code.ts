@@ -7,6 +7,7 @@ import { isRoundClosing } from '@/lib/job-status-rules'
 import { fusionParticipants } from '@/server/db/fusion'
 import { isResearcherFacingJob, latestJobQuery, researcherFacingRank } from '@/server/db/latest-job'
 import { getOrCreateCurrentRoundJob, type RoundJob } from '@/server/db/mutations'
+import { currentSides } from './runs'
 
 export const fusionSourceOrgs = async (db: DBExecutor, studyId: string) =>
     (await fusionParticipants(db, studyId)).filter((org) => org.role === 'source')
@@ -58,4 +59,23 @@ export async function ensureFusionRoundJobs(db: Kysely<DB>, studyId: string) {
         sources.push({ orgId, slug, name, job: await ensureSourceRoundJob(db, studyId, orgId) })
     }
     return { primary, sources }
+}
+
+const OUTPUTS_DECIDED: readonly string[] = ['FILES-APPROVED', 'FILES-REJECTED']
+
+// An outputs decision closes every side's job at once, and the next run needs approved code on every
+// side, so the resubmission that follows has to carry them all. A change request reopens one side only.
+// Does nothing for an ordinary study.
+export async function requireEverySideOfDecidedRound(
+    db: DBExecutor,
+    studyId: string,
+    submitted: { ownCode: boolean; sourceSlugs: string[] },
+) {
+    const decided = (await currentSides(db, studyId)).filter(
+        (side) => side.job && OUTPUTS_DECIDED.includes(side.job.currentStatus),
+    )
+    const missing = decided.find((side) =>
+        side.role === 'destination' ? !submitted.ownCode : !submitted.sourceSlugs.includes(side.slug),
+    )
+    if (missing) throw new ActionFailure({ code: `is missing for ${missing.name}` })
 }

@@ -2,7 +2,14 @@
 
 import { Action, ActionFailure, z } from './action'
 import { withStudySubject } from './study-subject'
-import { fusionSourceFilesId, isStudyCodeFileName, listStudyFiles, studyFileStore } from '@/server/workspace-files'
+import {
+    exceedsStudyFileCount,
+    exceedsStudyTotal,
+    fusionSourceFilesId,
+    isStudyCodeFileName,
+    listStudyFiles,
+    studyFileStore,
+} from '@/server/workspace-files'
 import { sanitizeFileName } from '@/lib/utils'
 import { isCodeFileType } from '@/lib/file-type-helpers'
 import { latestJobQuery } from '@/server/db/latest-job'
@@ -11,6 +18,10 @@ import { requireChangeableSourceFiles, requireUploadableSourceFiles } from '@/se
 import {
     ACCEPTED_FILE_FORMATS_TEXT,
     hasAcceptedExtension,
+    MAX_STUDY_FILE_COUNT,
+    MAX_STUDY_FILE_COUNT_TEXT,
+    MAX_STUDY_FILES_BYTES,
+    MAX_STUDY_FILES_TEXT,
     MAX_UPLOAD_FILE_BYTES,
     MAX_UPLOAD_FILE_TEXT,
 } from '@/lib/types'
@@ -73,7 +84,17 @@ export const uploadFusionSourceFileAction = new Action('uploadFusionSourceFileAc
         if (!isStudyCodeFileName(fileName)) throw new ActionFailure(`${fileName} is not a study code file`)
 
         const store = await studyFileStore()
-        await store.write(fusionSourceFilesId(studyId, sourceOrg.slug), fileName, Buffer.from(await file.arrayBuffer()))
+        const filesId = fusionSourceFilesId(studyId, sourceOrg.slug)
+        // The gate above holds the study row, so two uploads cannot both fit under the limits.
+        const write = { name: fileName, size: file.size }
+        const current = await store.list(filesId)
+        if (exceedsStudyTotal(current, [write], [], MAX_STUDY_FILES_BYTES)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILES_TEXT} Delete files to make room.`)
+        }
+        if (exceedsStudyFileCount(current, [write], [], MAX_STUDY_FILE_COUNT)) {
+            throw new ActionFailure(`${fileName} does not fit. ${MAX_STUDY_FILE_COUNT_TEXT} Delete files to make room.`)
+        }
+        await store.write(filesId, fileName, Buffer.from(await file.arrayBuffer()))
         await db.updateTable('study').set({ labEditedAt: new Date() }).where('id', '=', studyId).execute()
 
         return { fileName }

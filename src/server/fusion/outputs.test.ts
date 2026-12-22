@@ -11,6 +11,7 @@ import {
     fetchLabPublicKeysAction,
     submitOutputsDecisionAction,
 } from '@/server/actions/study-job.actions'
+import { getCodeReviewFeedbackAction } from '@/server/actions/review-feedback.actions'
 import { rowStudyState } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
 import { fetchStudiesForOrgAction } from '@/server/actions/study-dashboard.actions'
@@ -365,6 +366,32 @@ describe('who can open the outputs', () => {
         expect(await recipients(fusion.destination)).toEqual(expect.arrayContaining(['destination-key', 'source-key']))
         expect(await recipients(fusion.destination)).not.toContain(LAB_FINGERPRINT)
         expect(await recipients(fusion.source)).not.toContain('destination-key')
+    })
+
+    it("not the destination's reviewer, for a source's own job", async () => {
+        const fusion = await ranStudy()
+        const sourceJob = { studyJobId: fusion.source.jobId, orgId: fusion.destination.org.id }
+        expect(await mayOpenOutputs(db, sourceJob)).toBe(false)
+
+        await signInAs(fusion, fusion.destination)
+        expect(await fetchEncryptedJobFilesAction({ jobId: fusion.source.jobId, type: 'reviewer' })).toHaveProperty(
+            'error',
+        )
+    })
+
+    it("a reviewer reads the code review of its own Data Partner, and the lab reads every one's", async () => {
+        const fusion = await ranStudy()
+        const thread = (sourceOrgId: string | null) =>
+            getCodeReviewFeedbackAction({ studyId: fusion.studyId, sourceOrgId })
+
+        await signInAs(fusion, fusion.source)
+        expect(actionResult(await thread(fusion.source.org.id))).toEqual([])
+        expect(await thread(null)).toHaveProperty('error')
+        expect(await thread(fusion.other.org.id)).toHaveProperty('error')
+
+        await signInAs(fusion, fusion.destination)
+        expect(actionResult(await thread(null))).toEqual([])
+        expect(await thread(fusion.source.org.id)).toHaveProperty('error')
     })
 
     it("a source's reviewer reads the lab's keys, to share the outputs with it", async () => {

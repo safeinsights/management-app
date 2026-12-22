@@ -123,7 +123,11 @@ export async function pinFusionParticipants(
     db: DBExecutor,
     { studyId, containerLocationFor }: { studyId: string; containerLocationFor: (orgSlug: string) => Promise<string> },
 ) {
-    const study = await db.selectFrom('study').select('language').where('id', '=', studyId).executeTakeFirstOrThrow()
+    const study = await db
+        .selectFrom('study')
+        .select(['language', 'codeEnvSnapshot'])
+        .where('id', '=', studyId)
+        .executeTakeFirstOrThrow()
     for (const participant of await fusionParticipants(db, studyId)) {
         const org = await db
             .selectFrom('org')
@@ -139,11 +143,20 @@ export async function pinFusionParticipants(
             .orderBy('createdAt', 'desc')
             .limit(1)
             .executeTakeFirst()
+        // The destination runs the study's own code, which was written and checked against the copy the
+        // study has kept since its language was chosen.
+        const ownSnapshot = participant.role === 'destination' ? study.codeEnvSnapshot : null
+        const codeEnvSnapshot = ownSnapshot ?? codeEnv ?? null
+        if (!codeEnvSnapshot) {
+            throw new ActionFailure({
+                study: `cannot be approved: ${participant.name} has no code environment for its language.`,
+            })
+        }
         await db
             .updateTable('fusionStudyOrg')
             .set({
                 pinnedPublicKeyPem: org.publicKey ?? null,
-                codeEnvSnapshot: codeEnv ?? null,
+                codeEnvSnapshot,
                 containerLocation: await containerLocationFor(participant.slug),
             })
             .where('studyId', '=', studyId)

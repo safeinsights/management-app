@@ -21,8 +21,9 @@ const hasRepeatableJob = (side: Side): side is RanSide =>
     !!side.job && REPEATABLE_STATUSES.includes(side.job.currentStatus)
 
 // The sides of a study whose last attempt failed and whose outputs nobody has decided on, or null when
-// there is nothing to run again. A run exists only once every side approved its code, so a failed run
-// for the current jobs is the proof that the code in them is approved.
+// there is nothing to run again. A run exists only once every side approved its code, so a settled run
+// for the current jobs is the proof that the code in them is approved. Every leg can be COMPLETE: the
+// destination can finish the exchange and then fail its analysis.
 async function failedSides(db: DBExecutor, studyId: string): Promise<RanSide[] | null> {
     const sides = await currentSides(db, studyId)
     if (sides.length === 0 || !sides.every(hasRepeatableJob)) return null
@@ -38,7 +39,7 @@ async function failedSides(db: DBExecutor, studyId: string): Promise<RanSide[] |
         .where('destinationJobId', '=', destination.job.id)
         .where('status', 'in', ['FAILED', 'COMPLETE'])
         .execute()
-    if (!settledRuns.some((run) => run.status === 'FAILED')) return null
+    if (settledRuns.length === 0) return null
     const ranJobIds = new Set(settledRuns.map((run) => run.sourceJobId))
     const isEverySourceInIt = sides.every((side) => side.role === 'destination' || ranJobIds.has(side.job.id))
     return isEverySourceInIt ? sides : null

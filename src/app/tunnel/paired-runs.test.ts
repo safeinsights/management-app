@@ -377,6 +377,20 @@ describe('a run', () => {
         expect(await jobStatus(fusion.source)).toBe('RUN-COMPLETE')
     })
 
+    it.skipIf(!s3Available)(
+        "keeps the run going when a source's log arrives before the destination finished",
+        async () => {
+            const fusion = await runningStudy()
+
+            expect((await deliverLog(fusion.source)).status).toBe(200)
+
+            expect(await runLogsOf(fusion.source)).toHaveLength(1)
+            expect(await jobStatus(fusion.source)).toBe('JOB-RUNNING')
+            expect((await latestRun(fusion.legId))?.status).toBe('RUNNING')
+            expect(await jobStatus(fusion.destination)).toBe('JOB-RUNNING')
+        },
+    )
+
     it('still refuses a delivery for a source that reported its own completion', async () => {
         const fusion = await runningStudy()
         await report(fusion.source, 'RUN-COMPLETE')

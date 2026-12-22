@@ -89,6 +89,12 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         return NextResponse.json({ status: 'success', detail: 'artifacts stored, the run is already complete' })
     }
 
+    // A fusion source has no results of its own, so its log alone is no failure: its enclave reports
+    // one through the job status, and the destination's outcome is the run's.
+    if (job.sourceOrgId && logs instanceof File && !(results instanceof File)) {
+        return NextResponse.json({ status: 'success', detail: 'log stored, the run is still going' })
+    }
+
     const outcome = logs && !results ? 'JOB-ERRORED' : 'RUN-COMPLETE'
 
     // The earliest moment our own outcome could have been recorded, since the status insert always

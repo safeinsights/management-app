@@ -80,6 +80,9 @@ export async function isHeldBackFromOutputs(
 
 // A source may open the outputs only once the destination has approved sharing them.
 export async function mayOpenOutputs(db: DBExecutor, { studyJobId, orgId }: { studyJobId: string; orgId: string }) {
+    const job = await db.selectFrom('studyJob').select('sourceOrgId').where('id', '=', studyJobId).executeTakeFirst()
+    // A source's own job holds that source's files, which no other Data Partner reviews.
+    if (!job || job.sourceOrgId) return false
     const partners = await fusionOutputsDecisions(db, studyJobId)
     const destination = partners.find((partner) => partner.role === 'destination')
     const isPartner = partners.some((partner) => partner.orgId === orgId)
