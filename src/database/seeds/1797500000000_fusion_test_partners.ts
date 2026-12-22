@@ -2,13 +2,17 @@ import { sql, type Insertable, type Kysely } from 'kysely'
 import type { DB } from '@/database/types'
 import { TEST_USERS } from './1743608138837_test_users'
 
-// Two Data Partners for testing a fusion study end to end. Their enclaves are the two tunnel stacks of
-// the fusion-testing repo (dp-to-dp), which sign as these slugs with the private halves of these keys.
-// The keys are test keys: they open nothing but these two test organizations.
+// Two Data Partners and a hub for testing a fusion study end to end. Their enclaves are the tunnel
+// stacks of the fusion-testing repo, which sign as these slugs with the private halves of these keys.
+// The hub holds no data: it is the destination of a study whose sources are the two Data Partners.
+// The keys are test keys: they open nothing but these test organizations.
+const PARTNER_DESCRIPTION = 'Test-only Data Partner for fusion studies'
+
 export const HARNESS_ENCLAVES = [
     {
         slug: 'dp-a',
         name: 'Fusion Test Partner A',
+        description: PARTNER_DESCRIPTION,
         id: '00000000-0000-4000-8000-000000000201',
         publicKey: `-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1GkfPP1Ezo3qpkhBpQqh
@@ -23,6 +27,7 @@ wQIDAQAB
     {
         slug: 'dp-b',
         name: 'Fusion Test Partner B',
+        description: PARTNER_DESCRIPTION,
         id: '00000000-0000-4000-8000-000000000202',
         publicKey: `-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjVQ/NnKVon1ha/s98wEt
@@ -32,6 +37,21 @@ xB1OVoUqGkmlnPugks76WduMvRvd0Mnn3xLc5vwZXzsjSvOq/SlJSgqgvWq3o/GH
 i+kPsDymLR54QDQ5x9qgj04hmKIWtInhNT0pFyGneJi3/AUMftFyg+FI0G4lAPHt
 HxD0OXmHEZo/ZTWmfFj3VWVdbrwe6QiCxb161YCtdd/NP+YnzPsCJwxDBYyOokhL
 UwIDAQAB
+-----END PUBLIC KEY-----`,
+    },
+    {
+        slug: 'si-hub',
+        name: 'Fusion Test Hub',
+        description: 'Test-only hub that runs the analysis of a fusion study',
+        id: '00000000-0000-4000-8000-000000000203',
+        publicKey: `-----BEGIN PUBLIC KEY-----
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3hSlV77A/VUNnLuGPHUb
+rDCwo9WOib41TiEaa7I9lC3wSvaQ6nQolLGlzIl/nlpHgWwb/+CMLIoBSx0TQUPP
+6hrJvudK22o30CACLIFzCfN3TV9GjKRJ0PeiDPJyjvk6XKbMStQi33E53abFyXFK
+HLnUtu+v0ihVF3QQ1oIjzOSeI7r+SBwO9W+zKR2mMymYg7ndcXOHhwunkpjZRz+Q
+bPI1I6tyoiKbd10txYfn8GuAuJ0JD+3V3lIlV807rYX4JScZKmiv1ZeeZ9LsfOL4
+PGxZwJUz4bcEJAISU2uuO3tgwrGiQeOt7+CkxMgZM/+RvhqN6IgL78z8Bq5LK9Wy
+6QIDAQAB
 -----END PUBLIC KEY-----`,
     },
 ]
@@ -124,7 +144,6 @@ export async function seed(db: Kysely<DB>): Promise<void> {
                 ...org,
                 type: 'enclave',
                 email: `${org.slug}@example.com`,
-                description: 'Test-only Data Partner for fusion studies',
                 settings,
             })
             // The key always follows this file; a tester who switched fusion off keeps it off.

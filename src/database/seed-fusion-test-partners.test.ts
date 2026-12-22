@@ -10,15 +10,12 @@ describe('fusion test partners seed', () => {
         delete process.env.ENVIRONMENT_ID
     })
 
-    const partners = () =>
-        db
-            .selectFrom('org')
-            .select(['id', 'slug', 'settings'])
-            .where('slug', 'in', ['dp-a', 'dp-b'])
-            .orderBy('slug')
-            .execute()
+    const SLUGS = HARNESS_ENCLAVES.map((org) => org.slug)
 
-    it('adds two enclaves a fusion study can be proposed to, each with a key, code and a reviewer', async () => {
+    const partners = () =>
+        db.selectFrom('org').select(['id', 'slug', 'settings']).where('slug', 'in', SLUGS).orderBy('slug').execute()
+
+    it('adds two Data Partners and a hub a fusion study can be proposed to, each with a key, code and a reviewer', async () => {
         process.env.ALLOW_TESTING_DATA = 'TRUE'
         await seedTestUsers(db)
         await seed(db)
@@ -28,7 +25,8 @@ describe('fusion test partners seed', () => {
         expect(orgs.map((org) => org.settings)).toEqual(
             HARNESS_ENCLAVES.map(({ publicKey }) => ({ publicKey, fusionEnabled: true })),
         )
-        expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual(['dp-a', 'dp-b'])
+        // In name order, which is the order the proposal form lists them in.
+        expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual(['si-hub', 'dp-a', 'dp-b'])
         for (const { id: orgId } of orgs) {
             expect(await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
             // The two test reviewers and the two test admins.
@@ -69,13 +67,13 @@ describe('fusion test partners seed', () => {
         await seedTestUsers(db)
         await seed(db)
         const changed = { publicKey: 'other', fusionEnabled: true }
-        await db.updateTable('org').set({ settings: changed }).where('slug', 'in', ['dp-a', 'dp-b']).execute()
+        await db.updateTable('org').set({ settings: changed }).where('slug', 'in', SLUGS).execute()
         delete process.env.ALLOW_TESTING_DATA
         if (allow) process.env.ALLOW_TESTING_DATA = allow
         process.env.ENVIRONMENT_ID = environment
 
         await seed(db)
 
-        expect((await partners()).map((org) => org.settings)).toEqual([changed, changed])
+        expect((await partners()).map((org) => org.settings)).toEqual(SLUGS.map(() => changed))
     })
 })
