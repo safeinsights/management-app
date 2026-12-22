@@ -1,22 +1,23 @@
 import { describe, expect, it, renderWithProviders, screen, userEvent, vi, waitFor } from '@/tests/unit.helpers'
 import { useForm } from '@mantine/form'
 import { notifications } from '@mantine/notifications'
-import type { SignInResource } from '@clerk/nextjs/types'
 import { SmsVerification } from './sms-verification'
 
-const Harness = ({ signIn }: { signIn: SignInResource }) => {
+const Harness = ({ onResendCode }: { onResendCode: () => Promise<void> }) => {
     const form = useForm({ initialValues: { code: '' } })
-    return <SmsVerification signIn={signIn} phoneNumber="+15555550100" form={form} isVerifyingCode={false} />
+    return (
+        <SmsVerification onResendCode={onResendCode} phoneNumber="+15555550100" form={form} isVerifyingCode={false} />
+    )
 }
 
-const resendWith = async (prepareSecondFactor: () => Promise<unknown>) => {
-    renderWithProviders(<Harness signIn={{ prepareSecondFactor } as unknown as SignInResource} />)
+const resendWith = async (onResendCode: () => Promise<void>) => {
+    renderWithProviders(<Harness onResendCode={onResendCode} />)
     await userEvent.setup().click(screen.getByRole('button', { name: 'Resend code' }))
 }
 
 describe('SmsVerification', () => {
     it('confirms a resent code', async () => {
-        await resendWith(vi.fn().mockResolvedValue({}))
+        await resendWith(vi.fn().mockResolvedValue(undefined))
 
         await waitFor(() =>
             expect(notifications.show).toHaveBeenCalledWith(
