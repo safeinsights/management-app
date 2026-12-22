@@ -109,3 +109,6 @@ overrides:
     # zod <4.6.6: CVE-2023-54404 — DoS via unbounded array validation. The direct dep is bumped; this
     # catches the copy eslint-plugin-react-hooks and kysely-codegen keep locked.
     'zod@>=4.0.0 <4.6.6': '>=4.6.6 <5'
+    # parse5 <8.1.1: CVE-2026-133245 (DoS on malformed surrogates), dev-only via @ladle/react > rehype-raw.
+    # Pin the parent: hast-util-raw <9.2 drives parse5 7 internals, so parse5 must not be forced alone.
+    'hast-util-raw@>=9.0.0 <9.2.2': '>=9.2.2 <10'
