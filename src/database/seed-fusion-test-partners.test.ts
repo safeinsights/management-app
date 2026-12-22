@@ -63,11 +63,19 @@ describe('fusion test partners seed', () => {
         ['in production', 'TRUE', 'production'],
         ['in prod', 'TRUE', 'PROD'],
     ])('writes nothing %s', async (_name, allow, environment) => {
+        // A provisioned test database already holds the partners, so a changed key is the marker: a
+        // seed that runs restores it.
+        process.env.ALLOW_TESTING_DATA = 'TRUE'
+        await seedTestUsers(db)
+        await seed(db)
+        const changed = { publicKey: 'other', fusionEnabled: true }
+        await db.updateTable('org').set({ settings: changed }).where('slug', 'in', ['dp-a', 'dp-b']).execute()
+        delete process.env.ALLOW_TESTING_DATA
         if (allow) process.env.ALLOW_TESTING_DATA = allow
         process.env.ENVIRONMENT_ID = environment
 
         await seed(db)
 
-        expect(await partners()).toEqual([])
+        expect((await partners()).map((org) => org.settings)).toEqual([changed, changed])
     })
 })

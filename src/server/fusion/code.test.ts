@@ -12,7 +12,7 @@ import { submitStudyCodeAction } from '@/server/actions/study-code.actions'
 import { onSaveDraftStudyAction } from '@/server/actions/study-proposal.actions'
 import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
 import { ensureRoundJobForLaunch } from '@/server/db/mutations'
-import { getInfoForStudyJobId, getOrgIdForJobId, latestJobForStudy } from '@/server/db/queries'
+import { fetchCodeEnvForStudyId, getInfoForStudyJobId, getOrgIdForJobId, latestJobForStudy } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { ensureFusionRoundJobs } from '@/server/fusion/code'
 import { fusionSourceFilesId } from '@/server/workspace-files'
@@ -187,6 +187,29 @@ describe('submitting the code of a fusion study', () => {
 
         expect(result).toMatchObject({ error: { code: expect.stringContaining('is missing for') } })
         expect((await jobsOf(studyId)).every((job) => job.currentStatus === 'INITIATED')).toBe(true)
+    })
+
+    it("checks a source's main file against that source's own code env", async () => {
+        const { studyId, root, sourceA, sourceB } = await approvedFusionStudy()
+        const destinationEnv = await fetchCodeEnvForStudyId(studyId, db)
+        await db
+            .updateTable('fusionStudyOrg')
+            .set({ codeEnvSnapshot: { ...destinationEnv, commandLines: { py: 'python %f' } } })
+            .where('studyId', '=', studyId)
+            .where('orgId', '=', sourceA.id)
+            .execute()
+        await writeSourceFiles(root, studyId, sourceA.slug, { 'source.py': 'a', 'source.R': 'a' })
+        await writeSourceFiles(root, studyId, sourceB.slug, { 'source.R': 'b' })
+        quietErrors()
+        const submit = (mainFileName: string) =>
+            submitStudyCodeAction({
+                studyId,
+                mainFileName: 'main.R',
+                fusionSources: [sourceCode(sourceA, mainFileName), sourceCode(sourceB)],
+            })
+
+        expect(await submit('source.R')).toMatchObject({ error: expect.anything() })
+        actionResult(await submit('source.py'))
     })
 
     it('refuses code for an organization that is not a source of the study', async () => {

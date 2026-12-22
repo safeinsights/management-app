@@ -7,6 +7,7 @@ import { wrapApiOrgAction } from '@/server/api-wrappers'
 import { roundIsClosed, storeStudyEncryptedLogFile, storeStudyEncryptedResultsFile } from '@/server/storage'
 import logger from '@/lib/logger'
 import { jobOrgId } from '@/server/db/latest-job'
+import { isOutputsReviewStarted } from '@/server/db/fusion-outputs'
 import { DESTINATION_COMPLETE_MESSAGE, syncFusionRuns } from '@/server/fusion/runs'
 import { apiRequestingOrg, withTransaction, currentDb } from '@/server/request-context'
 
@@ -32,6 +33,12 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
 
     if (completions.length > 0 && !isLateSourceDelivery) {
         return new NextResponse('job is already complete', { status: 422 })
+    }
+
+    // A Data Partner is already deciding on what this job delivered, and the last approval shares
+    // every artifact the job holds, so one that arrives now would be shared without being reviewed.
+    if (await isOutputsReviewStarted(currentDb(), jobId)) {
+        return new NextResponse('the outputs of this job are already in review', { status: 422 })
     }
 
     const formData = await req.formData()

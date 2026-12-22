@@ -70,7 +70,7 @@ async function attachSubmittedCode(db: DBExecutor, { orgSlug, studyId, mainFileN
     if (codeFileNames.length === 0) throw new ActionFailure('No files provided')
     const sanitizedMainFileName = sanitizeFileName(mainFileName)
     if (!codeFileNames.includes(sanitizedMainFileName)) throw new ActionFailure('Main file not in file list')
-    await requireRunnableMainFile(db, studyId, sanitizedMainFileName)
+    await requireRunnableMainFile(db, studyId, sanitizedMainFileName, sourceJob ? orgSlug : undefined)
 
     const supplementalFileNames = codeFileNames.filter((f) => f !== sanitizedMainFileName)
     const { studyJobId, discardedScanLogPaths } = sourceJob

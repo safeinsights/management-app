@@ -385,6 +385,27 @@ describe('a run', () => {
         expect((await deliverLog(fusion.source)).status).toBe(422)
     })
 
+    it('refuses a delivery once a Data Partner has begun to decide on the outputs', async () => {
+        const fusion = await runningStudy()
+        await report(fusion.destination, 'JOB-ERRORED')
+        const { id: userId } = await db.selectFrom('user').select('id').limit(1).executeTakeFirstOrThrow()
+        await db
+            .insertInto('fusionReviewDecision')
+            .values({
+                studyId: fusion.studyId,
+                studyJobId: fusion.destination.jobId,
+                orgId: fusion.destination.org.id,
+                stage: 'OUTPUTS',
+                round: 1,
+                decision: 'APPROVE',
+                decidedByUserId: userId,
+            })
+            .execute()
+
+        expect((await deliverLog(fusion.destination)).status).toBe(422)
+        expect(await runLogsOf(fusion.destination)).toHaveLength(0)
+    })
+
     it.each(['source', 'destination'] as const)('stops the other side when the %s fails', async (role) => {
         const fusion = await runningStudy()
         const peer = role === 'source' ? fusion.destination : fusion.source
