@@ -6,19 +6,28 @@ goes forward, and the build that is live must keep working while a migration run
 The `Migration checks` workflow runs three jobs on every PR. They pass at once when a PR has no
 migration changes.
 
-| Job                      | Fails when                                                                                          | Why                                                                                                                                                                                     |
-| ------------------------ | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `migrations-append-only` | the PR changes, renames or deletes a migration that is on the base branch, comments included        | Deployed databases have already run it. An edit never reaches them, and a missing file stops the migrator with `corrupted migrations: previously executed migration <name> is missing`. |
-| `migrations-order`       | a new migration does not sort after the newest one on the base branch                               | Every database must apply migrations in the same order. The deployed migrator identifies a migration by its timestamp alone, so an equal timestamp fails too.                           |
-| `migrations-squawk`      | the SQL of a new migration is destructive or takes a heavy lock, and the PR has no `contract` label | The live build still uses the old schema while the new one rolls out.                                                                                                                   |
+| Job                      | Fails when                                                                                                                                    | Why                                                                                                                                                                                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `migrations-append-only` | the PR changes, renames or deletes a migration that is on the base branch, comments included                                                  | Deployed databases have already run it. An edit never reaches them, and a missing file stops the migrator with `corrupted migrations: previously executed migration <name> is missing`.                                                         |
+| `migrations-order`       | the timestamp of a new migration is not after the newest one on the base branch, is used by two new files, is in the future, or ends in `000` | Every database must apply migrations in the same order. The deployed migrator identifies a migration by its timestamp alone, so of two equal ones only one runs. A future timestamp blocks every correctly generated migration until that time. |
+| `migrations-squawk`      | the SQL of a new migration is destructive or takes a heavy lock, and the PR has no `contract` label                                           | The live build still uses the old schema while the new one rolls out.                                                                                                                                                                           |
 
 ## Fixing a failure
 
 - **Append-only:** restore the file from the base branch and put the change in a new migration.
 - **Order:** run `pnpm exec kysely migrate:make <name>` and `git mv` your migration to the generated
-  name. This happens when another PR with a later migration merges first. Do the same on a feature
-  branch before its final merge to `main`.
+  name. This happens when another PR with a later migration merges first. Always let the script choose
+  the timestamp: it uses the current time, so one that ends in `000` was almost certainly typed by hand.
 - **Squawk:** make the migration additive, or see [the contract label](#the-contract-label).
+
+### Feature branches
+
+Before a feature branch merges to `main`, give its migrations new timestamps in the same way. Push that
+rename, and any merge of `main`, directly to the feature branch. A PR into the feature branch would
+fail: its base already has the old names, and migrations from `main` can be older than its newest one.
+For the same reason, make the three jobs required checks only on `main`.
+
+### Running the checks locally
 
 Run the first two locally with `node bin/check-migration-files.mjs append-only origin/main` and
 `node bin/check-migration-files.mjs order origin/main`.
@@ -28,22 +37,30 @@ Run the first two locally with `node bin/check-migration-files.mjs append-only o
 The job runs the new migrations on an empty Postgres 16, records the SQL that each `up()` executes, and
 lints it with [Squawk](https://squawkhq.com/docs/rules). These fail:
 
-- `DROP` of anything, including constraints, indexes, triggers, defaults and `DROP NOT NULL`
-- `RENAME` of anything, including enum values
+- `DROP` of tables, columns, constraints, indexes, views, types, functions, triggers, policies,
+  sequences, schemas, defaults, `NOT NULL` and identity
+- `TRUNCATE`
+- `RENAME` of anything, including enum values, and `SET SCHEMA`
 - `ALTER COLUMN ... TYPE`
 - `SET NOT NULL`, and `ADD COLUMN ... NOT NULL` without a default
-- `CREATE INDEX` on a table that the same migration did not create
+- `ADD COLUMN` with a volatile default such as `v7uuid()`, or with a serial type, because it rewrites
+  the table. Constants and `now()` are fine.
+- `CREATE INDEX`, or a new `UNIQUE` constraint, on a table that the same migration did not create
+- a new `CHECK` or foreign key constraint without `NOT VALID` on such a table. A nullable
+  `ADD COLUMN ... REFERENCES` is fine.
 - SQL that Squawk cannot parse
 
-Other findings are printed in the job log and do not fail it. A `squawk-ignore` comment has no effect.
+The job also fails when a new migration does not export an `up()` function. Other findings are printed in
+the job log and do not fail it. A `squawk-ignore` comment has no effect.
 
-**Indexes:** Squawk usually suggests `CREATE INDEX CONCURRENTLY`. That does not work here, because the
-migrator runs all pending migrations in one transaction and Postgres refuses it there. Create the index
-in the migration that creates the table. For an existing table, use the `contract` label if the table
-is small enough that blocked writes during the build are acceptable.
+**Indexes and unique constraints:** Squawk usually suggests `CREATE INDEX CONCURRENTLY`. That does not
+work here, because the migrator runs all pending migrations in one transaction and Postgres refuses it
+there. Create them in the migration that creates the table. For an existing table, use the `contract`
+label if the table is small enough for the lock to be acceptable: an index build blocks writes, and a
+unique constraint blocks reads too.
 
-**Not covered:** SQL inside `DO $$ ... $$` blocks and function bodies, and statements that run only when
-rows exist, because the tables are empty.
+**Not covered:** `DROP` of roles, statistics and event triggers, SQL inside `DO $$ ... $$` blocks and
+function bodies, and statements that run only when rows exist, because the tables are empty.
 
 ## The contract label
 

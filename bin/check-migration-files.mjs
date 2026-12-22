@@ -34,16 +34,16 @@ function checkAppendOnly(changes) {
 function checkOrder(changes, baseRef) {
     const added = addedMigrations(changes)
     const baseFiles = git('ls-tree', '--name-only', baseRef, MIGRATIONS_PREFIX).split('\n').filter(Boolean)
-    const { newest, offenders } = orderViolations({ baseFiles, added })
-    if (offenders.length === 0) {
+    const { newest, violations } = orderViolations({ baseFiles, added, now: Date.now() })
+    if (violations.length === 0) {
         process.stdout.write(`Order: ${added.length} new, all after ${newest}.\n`)
         return
     }
     fail(
-        'Migration is out of order',
-        offenders.map((file) => ({
+        'Migration timestamp',
+        violations.map(({ file, problem }) => ({
             file,
-            message: `${file} does not sort after ${newest}, the newest migration on the base branch. Run "pnpm exec kysely migrate:make <name>" and git mv this file to the generated name.`,
+            message: `${file} ${problem}. Run "pnpm exec kysely migrate:make <name>" and git mv this file to the generated name.`,
         })),
     )
 }

@@ -67,9 +67,18 @@ describe('runSquawk', () => {
                 .addColumn('studyId', 'uuid', (col) => col.notNull().references('study.id'))
                 .addColumn('createdAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
                 .execute()
+            await db.schema.alterTable('studyNote').addUniqueConstraint('study_note_uq', ['studyId']).execute()
             await db.schema.createIndex('study_note_study_idx').on('studyNote').column('studyId').execute()
             await sql`CREATE INDEX study_note_created_idx ON study_note (created_at)`.execute(db)
             await db.schema.alterTable('study').addColumn('note', 'text').execute()
+            await db.schema
+                .alterTable('study')
+                .addColumn('noteOrgId', 'uuid', (col) => col.references('org.id'))
+                .execute()
+            await db.schema
+                .alterTable('study')
+                .addColumn('notedAt', 'timestamptz', (col) => col.notNull().defaultTo(sql`now()`))
+                .execute()
             await sql`ALTER TYPE study_status ADD VALUE 'EXAMPLE'`.execute(db)
         })
         expect(result).toEqual({ ok: true, rules: [] })
@@ -127,11 +136,50 @@ describe('runSquawk', () => {
             'require-concurrent-index-creation',
             (db) => db.schema.createIndex('study_title_idx').on('study').column('title').execute(),
         ],
+        [
+            'disallowed-unique-constraint',
+            (db) => db.schema.alterTable('study').addUniqueConstraint('study_title_uq', ['title']).execute(),
+        ],
+        [
+            'constraint-missing-not-valid',
+            (db) =>
+                db.schema
+                    .alterTable('study')
+                    .addCheckConstraint('study_title_ck', sql`title <> ''`)
+                    .execute(),
+        ],
+        [
+            'adding-field-with-default',
+            (db) =>
+                db.schema
+                    .alterTable('study')
+                    .addColumn('noteId', 'uuid', (col) => col.notNull().defaultTo(sql`v7uuid()`))
+                    .execute(),
+        ],
+        [
+            'adding-serial-primary-key-field',
+            async (db) => void (await sql`ALTER TABLE study ADD COLUMN n bigserial PRIMARY KEY`.execute(db)),
+        ],
+        [
+            'ban-alter-identity',
+            async (db) => void (await sql`ALTER TABLE study ALTER COLUMN n DROP IDENTITY`.execute(db)),
+        ],
+        ['ban-set-schema', async (db) => void (await sql`ALTER TABLE study SET SCHEMA other`.execute(db))],
+        ['truncate-table', async (db) => void (await sql`TRUNCATE study`.execute(db))],
+        ['truncate-table', async (db) => void (await sql`SELECT 1; -- x\n truncate study CASCADE`.execute(db))],
         ['syntax-error', async (db) => void (await sql`ALTER TABEL study`.execute(db))],
     ])('fails on %s', async (rule, up) => {
         const { ok, rules } = await lint(up)
         expect(ok).toBe(false)
         expect(rules).toContain(rule)
+    })
+
+    it('ignores the word truncate outside of a statement', async () => {
+        const result = await lint(async (db) => {
+            await sql`-- truncate study
+                UPDATE study SET title = '; truncate study' WHERE title = 'truncate'`.execute(db)
+        })
+        expect(result).toEqual({ ok: true, rules: [] })
     })
 
     it('does not honor ignore comments in the SQL', async () => {

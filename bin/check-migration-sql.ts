@@ -7,13 +7,19 @@ import path from 'node:path'
 import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely'
 import { FileMigrationProvider, Migrator, type Migration } from 'kysely/migration'
 import pg from 'pg'
-import { addedMigrations, evaluateFindings, parseNameStatus } from '../tests/migration-checks.mjs'
+import { addedMigrations, evaluateFindings, parseNameStatus, unloadedMigrations } from '../tests/migration-checks.mjs'
 import { createSqlRecorder, runSquawk, toSqlFile, type SquawkFinding } from '../tests/migration-sql'
 import { MIGRATIONS_PREFIX } from '../tests/pr-description.mjs'
 
 const DOCS = '(docs/migration-checks.md)'
 const INDEX_HELP =
-    "The migrator runs in one transaction, so CONCURRENTLY is not possible. Create the index in the migration that creates the table, or add the contract label if the write lock is acceptable for this table's size."
+    "The migrator runs in one transaction, so CONCURRENTLY is not possible. Create the index or constraint in the migration that creates the table, or add the contract label if the lock is acceptable for this table's size."
+
+// Squawk's own advice for these does not work in the migrator's single transaction.
+const HELP_OVERRIDES = new Map([
+    ['require-concurrent-index-creation', INDEX_HELP],
+    ['disallowed-unique-constraint', INDEX_HELP],
+])
 
 const print = (line: string) => process.stdout.write(`${line}\n`)
 
@@ -30,7 +36,7 @@ function printGroup(title: string, lines: string[]) {
 }
 
 function describeFinding({ rule_name, message, help }: SquawkFinding) {
-    const advice = rule_name === 'require-concurrent-index-creation' ? INDEX_HELP : help
+    const advice = HELP_OVERRIDES.get(rule_name) ?? help
     return advice ? `${message}. ${advice}` : message
 }
 
@@ -69,6 +75,12 @@ async function captureSql(connectionString: string, newNames: Set<string>) {
             path,
             migrationFolder: path.resolve(MIGRATIONS_PREFIX),
         }).getMigrations()
+        const unloaded = unloadedMigrations(newNames, all)
+        for (const name of unloaded) {
+            annotate('error', name, 'Migration not loaded', `${name} does not export an up() function. ${DOCS}`)
+        }
+        if (unloaded.length > 0) return undefined
+
         const existing = Object.entries(all).filter(([name]) => !newNames.has(name))
         const added = Object.entries(all)
             .filter(([name]) => newNames.has(name))

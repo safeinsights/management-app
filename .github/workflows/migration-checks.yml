@@ -4,8 +4,9 @@
 name: Migration checks
 on:
     # `labeled` and `unlabeled`: the contract label changes the Squawk result without a new commit.
+    # `edited`: a change of base branch changes what the PR is compared with.
     pull_request:
-        types: [opened, synchronize, reopened, labeled, unlabeled]
+        types: [opened, edited, synchronize, reopened, labeled, unlabeled]
 
 concurrency:
     group: migration-checks-${{ github.event.pull_request.number }}
