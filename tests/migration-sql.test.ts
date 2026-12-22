@@ -7,10 +7,10 @@ import {
     PostgresQueryCompiler,
     sql,
 } from 'kysely'
-import type { Migration } from 'kysely/migration'
+import { FileMigrationProvider, type Migration } from 'kysely/migration'
 import { describe, expect, it } from '@/tests/unit.helpers'
-import { evaluateFindings } from './migration-checks.mjs'
-import { createSqlRecorder, runSquawk, toSqlFile, type SquawkFinding } from './migration-sql'
+import { evaluateFindings, unloadedMigrations } from './migration-checks.mjs'
+import { createSqlRecorder, namedExports, runSquawk, toSqlFile, type SquawkFinding } from './migration-sql'
 
 async function record(migration: Migration) {
     const recorder = createSqlRecorder()
@@ -55,6 +55,21 @@ describe('createSqlRecorder', () => {
                 ],
             ],
         ])
+    })
+})
+
+describe('namedExports', () => {
+    it.each([
+        ['loads a named up()', { up: dropColumn }, []],
+        ['does not load an up() that is only in the default export', { default: { up: dropColumn } }, ['1_example']],
+    ])('%s', async (_, module, unloaded) => {
+        const loaded = await new FileMigrationProvider({
+            fs: { readdir: async () => ['1_example.ts'] },
+            path: { join: (...parts) => parts.join('/') },
+            migrationFolder: 'migrations',
+            import: async () => namedExports(module),
+        }).getMigrations()
+        expect(unloadedMigrations(new Set(['1_example']), loaded)).toEqual(unloaded)
     })
 })
 
@@ -174,6 +189,25 @@ describe('runSquawk', () => {
         expect(rules).toContain(rule)
     })
 
+    it.each([
+        `ADD COLUMN score integer CHECK (score >= 0)`,
+        `ADD score integer CHECK (score >= 0)`,
+        `ADD COLUMN note text, ADD COLUMN price numeric(10, 2) CONSTRAINT price_ck CHECK (price > 0)`,
+        `ADD COLUMN org_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000' REFERENCES org (id)`,
+    ])('fails on a column whose constraint scans the table: %s', async (action) => {
+        const result = await lint(async (db) => void (await sql.raw(`ALTER TABLE "study" ${action}`).execute(db)))
+        expect(result).toEqual({ ok: false, rules: ['adding-column-with-constraint'] })
+    })
+
+    it.each([
+        `ALTER TABLE study ADD COLUMN "check" text DEFAULT 'check (x)'`,
+        `ALTER TABLE study ADD COLUMN org_id uuid REFERENCES org (id) ON DELETE SET DEFAULT`,
+        `CREATE TABLE "public"."note" (id uuid); ALTER TABLE note ADD COLUMN score bigint CHECK (score >= 0)`,
+    ])('passes a column that needs no scan of an existing table: %s', async (statement) => {
+        const result = await lint(async (db) => void (await sql.raw(statement).execute(db)))
+        expect(result).toEqual({ ok: true, rules: [] })
+    })
+
     it('ignores the word truncate outside of a statement', async () => {
         const result = await lint(async (db) => {
             await sql`-- truncate study
@@ -200,6 +234,26 @@ describe('runSquawk', () => {
             ]),
         )
         expect(findings.filter((f) => f.rule_name === 'ban-drop-column').map((f) => f.file)).toEqual(['2_second'])
+    })
+
+    it('lints all migrations as the one transaction that the migrator runs', () => {
+        const rulesByFile = (migrations: [string, string[]][]) =>
+            evaluateFindings({ findings: runSquawk(new Map(migrations)), hasContractLabel: false }).blocking.map(
+                ({ file, rule_name }: SquawkFinding) => [file, rule_name],
+            )
+
+        expect(
+            rulesByFile([
+                ['1_add', [`ALTER TABLE study ADD CONSTRAINT title_ck CHECK (title <> '') NOT VALID`]],
+                ['2_validate', ['ALTER TABLE study VALIDATE CONSTRAINT title_ck']],
+            ]),
+        ).toEqual([['2_validate', 'constraint-missing-not-valid']])
+        expect(
+            rulesByFile([
+                ['1_create', ['CREATE TABLE note (id uuid PRIMARY KEY, title text)']],
+                ['2_index', ['CREATE INDEX note_title_idx ON note (title)']],
+            ]),
+        ).toEqual([])
     })
 
     it('returns nothing when no migration ran SQL', () => {

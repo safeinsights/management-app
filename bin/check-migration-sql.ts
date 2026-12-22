@@ -8,7 +8,7 @@ import { CamelCasePlugin, Kysely, PostgresDialect } from 'kysely'
 import { FileMigrationProvider, Migrator, type Migration } from 'kysely/migration'
 import pg from 'pg'
 import { addedMigrations, evaluateFindings, parseNameStatus, unloadedMigrations } from '../tests/migration-checks.mjs'
-import { createSqlRecorder, runSquawk, toSqlFile, type SquawkFinding } from '../tests/migration-sql'
+import { createSqlRecorder, importNamedExports, runSquawk, toSqlFile, type SquawkFinding } from '../tests/migration-sql'
 import { MIGRATIONS_PREFIX } from '../tests/pr-description.mjs'
 
 const DOCS = '(docs/migration-checks.md)'
@@ -74,10 +74,11 @@ async function captureSql(connectionString: string, newNames: Set<string>) {
             fs,
             path,
             migrationFolder: path.resolve(MIGRATIONS_PREFIX),
+            import: importNamedExports,
         }).getMigrations()
         const unloaded = unloadedMigrations(newNames, all)
         for (const name of unloaded) {
-            annotate('error', name, 'Migration not loaded', `${name} does not export an up() function. ${DOCS}`)
+            annotate('error', name, 'Migration not loaded', `${name} does not have a named export up(). ${DOCS}`)
         }
         if (unloaded.length > 0) return undefined
 

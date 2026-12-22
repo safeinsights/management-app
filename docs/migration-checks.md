@@ -20,6 +20,23 @@ migration changes.
   the timestamp: it uses the current time, so one that ends in `000` was almost certainly typed by hand.
 - **Squawk:** make the migration additive, or see [the contract label](#the-contract-label).
 
+### A merged migration that fails on real data
+
+A migration can pass on the empty CI database and then fail in an environment, for example `SET NOT NULL`
+on a column that still holds nulls. A new migration cannot repair this: the migrator runs all pending
+migrations in one transaction, oldest first, so the broken one fails again and nothing is committed.
+
+This is the only case in which a merged migration is edited:
+
+1. Make sure that the migration never committed in the environment that fails: `kysely_migration` has no
+   row for it.
+2. Open a PR that edits only that file, and say in the description where it failed and where it already
+   ran. Keep the file name. The append-only job fails, as it should.
+3. Databases that already ran the migration do not run the edit, so both versions must end in the same
+   schema. A backfill before the failing statement is safe. For a different schema, also add a new
+   migration.
+4. After a review, a repository admin merges the PR past the failed check.
+
 ### Feature branches
 
 Before a feature branch merges to `main`, give its migrations new timestamps in the same way. Push that
@@ -45,12 +62,15 @@ lints it with [Squawk](https://squawkhq.com/docs/rules). These fail:
 - `SET NOT NULL`, and `ADD COLUMN ... NOT NULL` without a default
 - `ADD COLUMN` with a volatile default such as `v7uuid()`, or with a serial type, because it rewrites
   the table. Constants and `now()` are fine.
-- `CREATE INDEX`, or a new `UNIQUE` constraint, on a table that the same migration did not create
-- a new `CHECK` or foreign key constraint without `NOT VALID` on such a table. A nullable
-  `ADD COLUMN ... REFERENCES` is fine.
+- `CREATE INDEX`, or a new `UNIQUE` constraint, on a table that the same PR did not create
+- a new `CHECK` or foreign key constraint without `NOT VALID` on such a table, also inside `ADD COLUMN`.
+  `ADD COLUMN ... REFERENCES` without a default is fine.
+- `VALIDATE CONSTRAINT` in the same PR that adds the constraint as `NOT VALID`. Validate it in a later
+  release, because the migrator runs all pending migrations in one transaction.
 - SQL that Squawk cannot parse
 
-The job also fails when a new migration does not export an `up()` function. Other findings are printed in
+The job also fails when a new migration does not have a named export `up()`; the deployed migrator does
+not read a default export. Other findings are printed in
 the job log and do not fail it. A `squawk-ignore` comment has no effect.
 
 **Indexes and unique constraints:** Squawk usually suggests `CREATE INDEX CONCURRENTLY`. That does not
@@ -60,7 +80,8 @@ label if the table is small enough for the lock to be acceptable: an index build
 unique constraint blocks reads too.
 
 **Not covered:** `DROP` of roles, statistics and event triggers, SQL inside `DO $$ ... $$` blocks and
-function bodies, and statements that run only when rows exist, because the tables are empty.
+function bodies, statements that run only when rows exist, because the tables are empty, and a
+`NOT VALID` and `VALIDATE CONSTRAINT` pair in two PRs that ship in the same release.
 
 ## The contract label
 

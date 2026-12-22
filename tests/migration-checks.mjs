@@ -43,7 +43,7 @@ export function orderViolations({ baseFiles, added, now }) {
     return { newest, violations }
 }
 
-// Kysely's provider skips a file without an up() export, but the deployed migrator fails on it.
+// Kysely's provider skips a file without a named up() export, but the deployed migrator fails on it.
 export const unloadedMigrations = (expected, loaded) => [...expected].filter((name) => !Object.hasOwn(loaded, name))
 
 // Squawk also reports rules that ordinary additive migrations break, such as
@@ -76,6 +76,7 @@ const BLOCKING_RULES = new Set([
     'adding-not-nullable-field',
     'adding-required-field',
     'adding-field-with-default',
+    'adding-column-with-constraint',
     'adding-serial-primary-key-field',
     'constraint-missing-not-valid',
     'disallowed-unique-constraint',
