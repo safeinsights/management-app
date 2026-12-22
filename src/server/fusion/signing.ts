@@ -10,12 +10,16 @@ const MAX_RELAY_TOKEN_TTL_S = 900
 
 const TtlSchema = z.coerce.number().int().positive().max(MAX_RELAY_TOKEN_TTL_S).catch(MAX_RELAY_TOKEN_TTL_S)
 
+// bin/prod.run.sh exports secrets through the shell, which turns a PEM's line breaks into spaces.
+const restorePemLines = (pem: string) =>
+    pem.trim().replace(/-----[A-Z ]+-----|\s+/g, (part) => (part.startsWith('-') ? part : '\n'))
+
 type RelayTokenScope = Pick<RelayTokenClaims, 'relaySessionId' | 'role' | 'studyId' | 'jobId' | 'legId'>
 
 // The fingerprint and proof key come from the directory row, so a token only works for a tunnel
 // whose key the organization signed.
 export async function mintRelayToken(key: Pick<TunnelKeyRow, 'fingerprint' | 'popKey'>, scope: RelayTokenScope) {
-    const privateKeyPem = await getConfigValue('FUSION_SIGNING_PRIVATE_KEY_PEM')
+    const privateKeyPem = restorePemLines(await getConfigValue('FUSION_SIGNING_PRIVATE_KEY_PEM'))
     const ttl = TtlSchema.parse((await getConfigValue('FUSION_RELAY_TOKEN_TTL_S', false)) ?? undefined)
     const iat = Math.floor(Date.now() / 1000)
     const claims: RelayTokenClaims = {
@@ -43,5 +47,5 @@ export const relayEndpoint = () => getConfigValue('FUSION_RELAY_WS_URL')
 export async function fusionPublicKeyPem(): Promise<string | null> {
     const privateKeyPem = await getConfigValue('FUSION_SIGNING_PRIVATE_KEY_PEM', false)
     if (!privateKeyPem) return null
-    return createPublicKey(privateKeyPem).export({ type: 'spki', format: 'pem' }).toString()
+    return createPublicKey(restorePemLines(privateKeyPem)).export({ type: 'spki', format: 'pem' }).toString()
 }
