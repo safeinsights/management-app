@@ -1,0 +1,91 @@
+# SECURITY (OTTER-545): runs on `pull_request`, so the checked-out tree is PR-controlled. The jobs
+# hold no token permissions and use no secrets. HEAD is the merge commit, so HEAD^1 is the tip of the
+# base branch.
+name: Migration checks
+on:
+    # `labeled` and `unlabeled`: the contract label changes the Squawk result without a new commit.
+    pull_request:
+        types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+    group: migration-checks-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+jobs:
+    # All jobs always run and decide inside the job: a path-filtered workflow would leave a required
+    # check Pending on PRs without migrations.
+    migrations-append-only:
+        timeout-minutes: 5
+        runs-on: ubuntu-latest
+        permissions: {}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+                  check-latest: true
+            - name: Check that existing migrations are unchanged
+              run: node bin/check-migration-files.mjs append-only HEAD^1
+
+    migrations-order:
+        timeout-minutes: 5
+        runs-on: ubuntu-latest
+        permissions: {}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+                  check-latest: true
+            - name: Check that new migrations sort last
+              run: node bin/check-migration-files.mjs order HEAD^1
+
+    migrations-squawk:
+        timeout-minutes: 10
+        runs-on: ubuntu-latest
+        permissions: {}
+        services:
+            db:
+                image: postgres:16
+                ports:
+                    - 5432:5432
+                env:
+                    POSTGRES_USER: si
+                    POSTGRES_DB: si_test
+                    POSTGRES_PASSWORD: si
+                options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 25
+        env:
+            DATABASE_URL: 'postgres://si:si@localhost:5432/si_test' # nosemgrep: secret-connection-string-password
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - name: Find new migrations
+              id: new
+              run: |
+                  count=$(git diff --no-renames --diff-filter=A --name-only HEAD^1 HEAD -- src/database/migrations/ | wc -l | tr -d ' ')
+                  echo "count=$count" >> "$GITHUB_OUTPUT"
+                  echo "New migrations: $count"
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+              if: steps.new.outputs.count != '0'
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              if: steps.new.outputs.count != '0'
+              with:
+                  node-version: 24
+                  check-latest: true
+                  cache: 'pnpm'
+            - name: pnpm install
+              if: steps.new.outputs.count != '0'
+              run: pnpm install --frozen-lockfile
+            - name: Lint the SQL of new migrations
+              if: steps.new.outputs.count != '0'
+              env:
+                  HAS_CONTRACT_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'contract') }}
+              run: pnpm exec tsx bin/check-migration-sql.ts HEAD^1
