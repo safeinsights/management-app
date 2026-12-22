@@ -1,5 +1,15 @@
 import { Routes } from '@/lib/routes/definitions'
-import { authFileFor, expect, goto, myStudiesLink, test, TestingUsers, visitAsRole } from './e2e.helpers'
+import {
+    authFileFor,
+    CLERK_MFA_CODE,
+    expect,
+    fillPinInput,
+    goto,
+    myStudiesLink,
+    test,
+    TestingUsers,
+    visitAsRole,
+} from './e2e.helpers'
 import { testPublicKeyFingerprint, userPublicKeyFingerprint } from './e2e.seed'
 
 // The account pages outside the study flows: signing out, the security key, and a password reset.
@@ -55,13 +65,17 @@ test.describe('signed out', () => {
         const dialog = page.getByRole('dialog', { name: 'Account verification' })
         await dialog.getByRole('button', { name: 'Enter verification code' }).click()
 
-        // The fake's reset flow carries the account identity only after a resend (a limit of the fake,
-        // src/lib/clerk-fake/sign-in-resource.ts, not of the app); a real user may well resend too.
-        await page.getByText('Resend verification code').click()
-        await page.getByRole('textbox', { name: 'Verification code' }).fill('424242')
+        await page.getByRole('textbox', { name: 'Verification code' }).fill(CLERK_MFA_CODE)
         await page.getByLabel('New password', { exact: true }).fill('TestPass1*')
         await page.getByLabel('Confirm New password', { exact: true }).fill('TestPass1*')
         await page.getByRole('button', { name: 'Update password' }).click()
+
+        // A reset does not replace the second factor of an account that has one.
+        await expect(page.getByRole('heading', { name: 'Multi-Factor Authentication required' })).toBeVisible()
+        await page.getByRole('button', { name: 'SMS Verification' }).click()
+        await fillPinInput(page, CLERK_MFA_CODE, 'sms-pin-input')
+        await page.getByRole('button', { name: 'Verify code' }).click()
+
         await page.waitForURL(Routes.dashboard)
         await expect(myStudiesLink(page)).toBeVisible()
     })
