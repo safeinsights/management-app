@@ -949,7 +949,10 @@ describe('dashboard rows (OTTER-617)', () => {
                     [first.enclave.slug, first.lab.slug, second.enclave.slug, second.lab.slug].toSorted(),
                 )
 
-                actionResult(await markStudyOpenedAction({ studyId: first.studyId }))
+                // The stamp is per organization (OTTER-1078), so each side is opened on its own.
+                for (const org of [first.lab, first.enclave]) {
+                    actionResult(await markStudyOpenedAction({ studyId: first.studyId, orgSlug: org.slug }))
+                }
 
                 expect(await unreadSlugs()).toEqual([second.enclave.slug, second.lab.slug].toSorted())
             })
