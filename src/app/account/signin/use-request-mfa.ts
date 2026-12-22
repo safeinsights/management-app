@@ -4,12 +4,16 @@ import { useState } from 'react'
 import { useAuth, useSignIn, useUser } from '@clerk/nextjs'
 import { isNotEmpty } from '@mantine/form'
 import { useForm, useMutation } from '@/common'
-import { errorToString } from '@/lib/errors'
+import { reportError } from '@/components/errors'
+import { errorToString, isClerkApiError } from '@/lib/errors'
 import { throwOnClerkError, type MFAState } from './logic'
 import { useCompleteSignIn } from './use-complete-sign-in'
 
 export type Step = 'select' | 'verify' | 'recovery'
 export type Method = 'sms' | 'totp'
+
+const isResendCooldown = (error: unknown) =>
+    isClerkApiError(error) && error.errors.some((e) => e.code === 'verification_code_too_many_requests')
 
 export function useRequestMfa(mfa: MFAState) {
     const [step, setStep] = useState<Step>('select')
@@ -67,8 +71,12 @@ export function useRequestMfa(mfa: MFAState) {
         if (signIn.status === 'needs_second_factor' && method === 'sms') {
             try {
                 await throwOnClerkError(signIn.mfa.sendPhoneCode())
-            } catch (err) {
-                console.error('Error preparing second factor', err)
+            } catch (error) {
+                // Clerk refuses a second send within 30 seconds, but the code it already sent still works.
+                if (!isResendCooldown(error)) {
+                    reportError(error, 'Error sending code')
+                    return
+                }
             }
         }
 

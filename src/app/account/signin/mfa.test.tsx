@@ -212,6 +212,41 @@ describe('RequestMFA', () => {
         await waitFor(() => expect(signIn.mfa.sendPhoneCode).toHaveBeenCalledTimes(2))
     })
 
+    const pickSmsWhenSendFails = async (code: string, message: string) => {
+        ;(useAuth as Mock).mockReturnValue({ isLoaded: true, getToken: vi.fn() })
+        ;(useUser as Mock).mockReturnValue({ isLoaded: true, isSignedIn: false })
+        mockSignIn({
+            status: 'needs_second_factor',
+            supportedSecondFactors: [{ strategy: 'phone_code', safeIdentifier: '+•• ••• ••42' }],
+            mfa: { sendPhoneCode: vi.fn().mockResolvedValue(clerkApiError(code, message)) },
+        })
+        renderWithProviders(<RequestMFA mfa />)
+        await userEvent.click(screen.getByRole('button', { name: /sms verification/i }))
+    }
+
+    it('stays on the method choice and tells the user when the first SMS code could not be sent', async () => {
+        await pickSmsWhenSendFails('sms_send_error', 'Sending SMS failed.')
+
+        await waitFor(() =>
+            expect(notifications.show).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    'data-toast-kind': 'error',
+                    title: 'Error sending code',
+                    message: expect.stringContaining('Sending SMS failed.'),
+                }),
+            ),
+        )
+        expect(screen.getByRole('button', { name: /sms verification/i })).toBeInTheDocument()
+        expect(screen.queryByText(/phone number ending in/)).not.toBeInTheDocument()
+    })
+
+    it('still opens the code entry when Clerk refuses a second SMS so soon after the first', async () => {
+        await pickSmsWhenSendFails('verification_code_too_many_requests', 'Too many verification code requests.')
+
+        expect(await screen.findByText(/phone number ending in ••42/)).toBeInTheDocument()
+        expect(notifications.show).not.toHaveBeenCalled()
+    })
+
     it('tells the user when a new SMS code could not be sent', async () => {
         ;(useAuth as Mock).mockReturnValue({ isLoaded: true, getToken: vi.fn() })
         ;(useUser as Mock).mockReturnValue({ isLoaded: true, isSignedIn: false })
