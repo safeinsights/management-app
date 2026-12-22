@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { addedMigrations, appendOnlyViolations, orderViolations, parseNameStatus } from './migration-checks.mjs'
+import {
+    addedMigrations,
+    appendOnlyViolations,
+    evaluateFindings,
+    orderViolations,
+    parseNameStatus,
+} from './migration-checks.mjs'
 
 const dir = 'src/database/migrations'
 const older = `${dir}/1700000000000_first.ts`
@@ -44,5 +50,22 @@ describe('order', () => {
 
     it('ignores base files that the PR edits', () => {
         expect(addedMigrations(parseNameStatus(`M\t${older}\nA\t${added}\n`))).toEqual([added])
+    })
+})
+
+describe('evaluateFindings', () => {
+    const drop = { rule_name: 'ban-drop-column' }
+    const style = { rule_name: 'prefer-robust-stmts' }
+
+    it('passes findings that are only style advice, but still returns them', () => {
+        const result = evaluateFindings({ findings: [style], hasContractLabel: false })
+        expect(result).toEqual({ ok: true, blocking: [], other: [style] })
+    })
+
+    it('fails a destructive finding, and only reports it with the contract label', () => {
+        const findings = [drop, style]
+        const expected = { blocking: [drop], other: [style] }
+        expect(evaluateFindings({ findings, hasContractLabel: false })).toEqual({ ok: false, ...expected })
+        expect(evaluateFindings({ findings, hasContractLabel: true })).toEqual({ ok: true, ...expected })
     })
 })

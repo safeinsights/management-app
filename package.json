@@ -166,6 +166,7 @@
         "postcss-preset-mantine": "^1.18.0",
         "prettier": "^3.8.3",
         "prompts": "^2.4.2",
+        "squawk-cli": "^2.75.0",
         "tsx": "4.21.0",
         "typescript": "^5.9.3",
         "typescript-eslint": "^8.59.4",

@@ -26,3 +26,39 @@ export function orderViolations({ baseFiles, added }) {
     const newest = Math.max(0, ...baseFiles.map(timestampOf).filter(Number.isFinite))
     return { newest, offenders: added.filter((file) => !(timestampOf(file) > newest)) }
 }
+
+// Squawk also reports style rules that ordinary additive migrations break. Only these fail a PR.
+const BLOCKING_RULES = new Set([
+    'ban-drop-column',
+    'ban-drop-constraint',
+    'ban-drop-database',
+    'ban-drop-default',
+    'ban-drop-domain',
+    'ban-drop-extension',
+    'ban-drop-function',
+    'ban-drop-generated-expression',
+    'ban-drop-index',
+    'ban-drop-not-null',
+    'ban-drop-policy',
+    'ban-drop-schema',
+    'ban-drop-sequence',
+    'ban-drop-table',
+    'ban-drop-trigger',
+    'ban-drop-type',
+    'ban-drop-view',
+    'renaming-column',
+    'renaming-object',
+    'renaming-table',
+    'changing-column-type',
+    'adding-not-nullable-field',
+    'adding-required-field',
+    'require-concurrent-index-creation',
+    // Squawk skips the rest of a file that it cannot parse.
+    'syntax-error',
+])
+
+export function evaluateFindings({ findings, hasContractLabel }) {
+    const blocking = findings.filter((f) => BLOCKING_RULES.has(f.rule_name))
+    const other = findings.filter((f) => !BLOCKING_RULES.has(f.rule_name))
+    return { ok: hasContractLabel || blocking.length === 0, blocking, other }
+}
