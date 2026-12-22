@@ -126,6 +126,8 @@ To develop locally, you'll need to create your own SI Staff admin account:
 - `pnpm run db:migrate` - Run database migrations
 - `pnpm exec kysely migrate:down -1` - Rollback the last applied migration
 
+Every PR runs three checks on its migrations: append-only, order, and a lint for destructive SQL. See [docs/migration-checks.md](docs/migration-checks.md).
+
 ### Database Visualization with DBGate 📊
 
 When running the application using `docker compose up`, a DBGate instance is also started. DBGate provides a web-based interface for visualizing and interacting with the PostgreSQL database used by the application.
