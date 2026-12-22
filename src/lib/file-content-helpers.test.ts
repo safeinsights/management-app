@@ -37,6 +37,16 @@ describe('file-content-helpers', () => {
             expect(result.headers).toEqual(['name', 'age'])
             expect(result.rows).toEqual([['Alice', '30']])
         })
+
+        it('keeps delimiters, newlines and escaped quotes inside quoted cells', () => {
+            const result = parseCsv('name,note\nAlice,"a, b; c"\nBob,"line 1\nline 2"\nCarol,"said ""hi"""')
+            expect(result.headers).toEqual(['name', 'note'])
+            expect(result.rows).toEqual([
+                ['Alice', 'a, b; c'],
+                ['Bob', 'line 1\nline 2'],
+                ['Carol', 'said "hi"'],
+            ])
+        })
     })
 
     describe('parseLogMessages', () => {
