@@ -84,38 +84,48 @@ const tableKey = (name: string) =>
 const scansTable = (action: string) =>
     ADD_COLUMN.test(action) && (CHECK.test(action) || (REFERENCES.test(action) && DEFAULT.test(action)))
 
-// Squawk has no blocking rule for a plain TRUNCATE, or for a constraint inside ADD COLUMN.
+const splitStatements = (sql: string) => withoutParentheses(withoutLiterals(sql)).split(';')
+
+// Squawk has no blocking rule for a plain TRUNCATE.
+const findTruncates = (file: string, statements: string[]): SquawkFinding[] =>
+    statements
+        .filter((statement) => /^\s*truncate\b/i.test(statement))
+        .map(() => ({
+            file,
+            rule_name: 'truncate-table',
+            message: 'truncating a table deletes all of its rows',
+            help: null,
+        }))
+
+const createdTables = (statements: string[]) =>
+    new Set(statements.flatMap((statement) => CREATE_TABLE.exec(statement)?.[1] ?? []).map(tableKey))
+
+function scansExistingTable(statement: string, created: Set<string>) {
+    const [, table, actions] = ALTER_TABLE.exec(statement) ?? []
+    return Boolean(table) && !created.has(tableKey(table)) && actions.split(',').some(scansTable)
+}
+
+// Squawk has no blocking rule for a constraint inside ADD COLUMN.
+const findInlineConstraints = (file: string, statements: string[], created: Set<string>): SquawkFinding[] =>
+    statements
+        .filter((statement) => scansExistingTable(statement, created))
+        .map(() => ({
+            file,
+            rule_name: 'adding-column-with-constraint',
+            message: 'a constraint on a new column scans the whole table while reads and writes are blocked',
+            help: 'Add the column without the constraint, then add the constraint as NOT VALID.',
+        }))
+
 function findMissedBySquawk(statementsByMigration: Map<string, string[]>): SquawkFinding[] {
-    const findings: SquawkFinding[] = []
-    const created = new Set<string>()
-
-    for (const [file, recorded] of statementsByMigration) {
-        const statements = recorded.flatMap((sql) => withoutParentheses(withoutLiterals(sql)).split(';'))
-        for (const statement of statements) {
-            const newTable = CREATE_TABLE.exec(statement)?.[1]
-            if (newTable) created.add(tableKey(newTable))
-
-            if (/^\s*truncate\b/i.test(statement)) {
-                findings.push({
-                    file,
-                    rule_name: 'truncate-table',
-                    message: 'truncating a table deletes all of its rows',
-                    help: null,
-                })
-            }
-
-            const [, table, actions] = ALTER_TABLE.exec(statement) ?? []
-            if (table && !created.has(tableKey(table)) && actions.split(',').some(scansTable)) {
-                findings.push({
-                    file,
-                    rule_name: 'adding-column-with-constraint',
-                    message: 'a constraint on a new column scans the whole table while reads and writes are blocked',
-                    help: 'Add the column without the constraint, then add the constraint as NOT VALID.',
-                })
-            }
-        }
-    }
-    return findings
+    const migrations = [...statementsByMigration].map(([file, sql]) => ({
+        file,
+        statements: sql.flatMap(splitStatements),
+    }))
+    const created = createdTables(migrations.flatMap(({ statements }) => statements))
+    return migrations.flatMap(({ file, statements }) => [
+        ...findTruncates(file, statements),
+        ...findInlineConstraints(file, statements, created),
+    ])
 }
 
 function parseFindings(stdout: string): (SquawkFinding & { line: number })[] | undefined {

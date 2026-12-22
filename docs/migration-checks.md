@@ -1,7 +1,8 @@
 # Migration checks
 
-**Rule:** a migration that is on the base branch is never edited, renamed or deleted. The schema only
-goes forward, and the build that is live must keep working while a migration runs. (OTTER-1161)
+**Rule:** a migration that is on the base branch is never edited, renamed or deleted. The one exception is
+[a merged migration that fails on real data](#a-merged-migration-that-fails-on-real-data). The schema
+only goes forward, and the build that is live must keep working while a migration runs. (OTTER-1161)
 
 The `Migration checks` workflow runs three jobs on every PR. They pass at once when a PR has no
 migration changes.
