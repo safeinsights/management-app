@@ -34,6 +34,7 @@ import {
     MAX_UPLOAD_FILE_TEXT,
 } from '@/lib/types'
 import { getMicrovmConfig, type MicrovmConfig } from './config'
+import { studyPanel } from './study-panel'
 
 // The platform maximum. A MicroVM idle this long is suspended, and one suspended this long is
 // terminated; its files are already in S3 by then.
@@ -244,6 +245,7 @@ async function launchMicrovm(config: MicrovmConfig, studyId: string): Promise<st
         sync: { url: `${APP_BASE_URL}/api/microvm/files`, token: syncToken, identity: { studyId } },
         // Each study has its own browser origin, so a new IDE tab has no saved layout to restore.
         mainFile: (await fetchStudyMainCodeFileName(studyId, currentDb())) ?? '',
+        panel: await studyPanel(studyId, currentDb()),
     }
     await getS3Client().send(
         new PutObjectCommand({ Bucket: config.workspacesBucket, Key: configKey, Body: JSON.stringify(launchConfig) }),

@@ -50,6 +50,8 @@ vi.mock('@/server/db/queries', () => ({
     fetchCodeEnvForStudyIdOrNull: async () => (codeEnvState.missing ? null : testCodeEnv),
     fetchStudyMainCodeFileName: async () => 'Main.R',
 }))
+const panel = vi.hoisted(() => ({ title: 'Pacing', facts: [], studyPath: '/lab/study/1/view' }))
+vi.mock('./study-panel', () => ({ studyPanel: async () => panel }))
 // Plain functions, not vi.fn(): the suite resets mock implementations between tests.
 vi.mock('@/server/request-context', () => ({ currentDb: () => ({}) }))
 vi.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: async () => 'https://s3/config' }))
@@ -162,6 +164,12 @@ it('names the study main file, which the IDE opens at start', async () => {
     await ensureMicrovm(studyId)
 
     expect(launchConfig().mainFile).toBe('Main.R')
+})
+
+it('sends what the IDE shows about the study', async () => {
+    await ensureMicrovm(studyId)
+
+    expect(launchConfig().panel).toEqual(panel)
 })
 
 it('tells the MicroVM where to push and pull the study files, and with which token', async () => {
