@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { processEnv } from './config.ts'
-import { NOTEBOOK_ROOT, SUBMISSION_ROOT } from './semgrep.ts'
+import { SUBMISSION_ROOT } from './protocol.ts'
+import { NOTEBOOK_ROOT } from './semgrep.ts'
 import type { Workspace } from './workspace.ts'
 
 export type CommandInvocation = { file: string; args: string[]; env?: Record<string, string> }

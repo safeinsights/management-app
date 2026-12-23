@@ -10,6 +10,7 @@ import {
     semgrepOutcome,
     semgrepPlaintextLog,
     submissionPath,
+    workspacePath,
 } from './semgrep.ts'
 import type { SemgrepFinding, SemgrepOutput } from './protocol.ts'
 
@@ -167,6 +168,15 @@ describe('submissionPath', () => {
         expect(submissionPath('notebooks/a/b.Rmd.R')).toBe('a/b.Rmd')
         expect(submissionPath('src/a/b.R')).toBe('a/b.R')
         expect(submissionPath('other/b.R')).toBe('other/b.R')
+    })
+})
+
+describe('workspacePath', () => {
+    it('keeps the src/ and rules/ prefixes, also of fixture folders named rules or src', () => {
+        expect(workspacePath('src/rules/x.py')).toBe('src/rules/x.py')
+        expect(workspacePath('src/src/x.py')).toBe('src/src/x.py')
+        expect(workspacePath('rules/secrets.yaml')).toBe('rules/secrets.yaml')
+        expect(workspacePath('notebooks/rules/b.Rmd.R')).toBe('src/rules/b.Rmd')
     })
 })
 

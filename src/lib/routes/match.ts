@@ -33,6 +33,7 @@ const APP_PAGES: Record<string, { title: string; category: string | null }> = {
     [Routes.legal]: { title: 'Legal', category: null },
     [Routes.adminSafeinsights]: { title: 'Organizations', category: 'Admin' },
     [Routes.adminSafeinsightsLegal]: { title: 'SafeInsights Legal', category: 'Admin' },
+    [Routes.adminSafeinsightsSemgrepRules]: { title: 'Semgrep rules', category: 'Admin' },
 }
 
 /** The path a route builder produces, with the org slug stripped back off: `admin/team`. */

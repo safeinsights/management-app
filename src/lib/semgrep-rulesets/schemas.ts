@@ -3,6 +3,8 @@ import {
     distinctPaths,
     gateResponseSchema,
     hasRuleFile,
+    RULESET_RULES_DIR,
+    RULESET_TESTS_DIR,
     rulesetFilePathSchema,
     rulesetPersonSchema,
     rulesetVersionSchema,
@@ -24,10 +26,25 @@ export const rulesetPointerSchema = z.object({
 })
 export type RulesetPointer = z.infer<typeof rulesetPointerSchema>
 
-export const rulesetDraftFilesSchema = z
+// A subfolder keeps a scratch file from pairing with a rule of the same stem in the fixture test.
+export const SCRATCH_DIR = '_scratch'
+
+// A test run sends scratch files to the runner under this folder, so a ruleset file there would collide
+// with one of them and read as a scratch file in the results.
+export const isScratchDirPath = (path: string) =>
+    [RULESET_RULES_DIR, RULESET_TESTS_DIR].some((dir) => {
+        const scratchDir = `${dir}/${SCRATCH_DIR}`
+        return path === scratchDir || path.startsWith(`${scratchDir}/`)
+    })
+
+// Files in the editor, which are not a ruleset yet: the list can be empty or have no rule file.
+export const rulesetFilesSchema = z
     .array(z.object({ path: rulesetFilePathSchema, content: z.string() }))
-    .min(1)
     .refine(distinctPaths, 'duplicate or conflicting paths')
+    .refine((files) => !files.some((file) => isScratchDirPath(file.path)), `paths under ${SCRATCH_DIR}/ are reserved`)
+
+export const rulesetDraftFilesSchema = rulesetFilesSchema
+    .min(1)
     .refine((files) => hasRuleFile(files.map((file) => file.path)), 'no rule file')
 export type RulesetDraftFile = z.infer<typeof rulesetDraftFilesSchema>[number]
 

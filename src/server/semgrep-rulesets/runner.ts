@@ -1,7 +1,13 @@
 import { InvokeCommand, LambdaClient } from '@aws-sdk/client-lambda'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { env } from '@/server/config'
-import { gateResponseSchema, scanResponseSchema, type ScanRequest } from '../../../services/semgrep-runner/protocol'
+import {
+    gateResponseSchema,
+    scanResponseSchema,
+    testResponseSchema,
+    type ScanRequest,
+    type TestRequest,
+} from '../../../services/semgrep-runner/protocol'
 
 // Below the 350 s after which the NAT gateway drops an idle connection. A gate runs Semgrep on rules
 // and fixtures only, which takes well under a minute.
@@ -9,6 +15,10 @@ export const GATE_INVOKE_TIMEOUT_MS = 5 * 60_000
 
 // The same NAT bound: a submission is a handful of code files.
 export const SCAN_INVOKE_TIMEOUT_MS = GATE_INVOKE_TIMEOUT_MS
+
+// A test run answers a server action, and the app Lambda times out after 30 s. The runner stops at
+// TEST_RUN_DEADLINE_MS, which leaves it time to send its "did not complete" reply before this.
+export const TEST_INVOKE_TIMEOUT_MS = 25_000
 
 export type SemgrepRunnerFailure = 'runner-failed' | 'runner-timeout' | 'runner-response-invalid'
 
@@ -56,3 +66,6 @@ export const invokeGate = (version: string, functionName: string) =>
 
 export const invokeScan = (request: Omit<ScanRequest, 'mode'>, functionName: string) =>
     invokeRunner(functionName, { mode: 'scan', ...request }, SCAN_INVOKE_TIMEOUT_MS, scanResponseSchema)
+
+export const invokeTest = (request: TestRequest, functionName: string) =>
+    invokeRunner(functionName, request, TEST_INVOKE_TIMEOUT_MS, testResponseSchema)

@@ -1,15 +1,20 @@
 import * as fs from 'fs'
 import * as path from 'path'
-import type { SemgrepError, SemgrepFinding, SemgrepOutcome, SemgrepOutput } from './protocol.ts'
+import {
+    SUBMISSION_ROOT,
+    type SemgrepError,
+    type SemgrepFinding,
+    type SemgrepOutcome,
+    type SemgrepOutput,
+} from './protocol.ts'
 
 export function prepareSemgrepReport(jsonPath: string): void {
     fs.mkdirSync(path.dirname(jsonPath), { recursive: true })
     fs.rmSync(jsonPath, { force: true })
 }
 
-// The relative targets Semgrep is given, run from the work dir. Paths in its report start with these,
-// and submissionPath() maps them back to the researcher's own file names.
-export const SUBMISSION_ROOT = 'src'
+// The relative targets Semgrep is given, run from the work dir, with SUBMISSION_ROOT. Paths in its
+// report start with these, and submissionPath() maps them back to the researcher's own file names.
 export const NOTEBOOK_ROOT = 'notebooks'
 
 const NOTEBOOK_FILE = /\.(rmd|rmarkdown|qmd)$/i
@@ -194,6 +199,13 @@ export function submissionPath(reported: string): string {
     return reported
 }
 
+// A test run keeps the src/ and rules/ prefixes, so a fixture folder named rules or src cannot read as
+// a rule file or lose a second prefix. Only a notebook extract maps back to its notebook.
+export function workspacePath(reported: string): string {
+    if (!reported.startsWith(`${NOTEBOOK_ROOT}/`)) return reported
+    return `${SUBMISSION_ROOT}/${submissionPath(reported)}`
+}
+
 // Semgrep prefixes each rule id with the path of the file that defined it.
 export function ruleName(checkId: string): string {
     return checkId.split('.').pop() ?? checkId
@@ -201,11 +213,11 @@ export function ruleName(checkId: string): string {
 
 // A notebook's regex rules (credential formats) fire on both the notebook and its extract, so the
 // same finding arrives twice once both paths are mapped back.
-export function semgrepFindings(data: SemgrepOutput): SemgrepFinding[] {
+export function semgrepFindings(data: SemgrepOutput, mapPath = submissionPath): SemgrepFinding[] {
     const seen = new Set<string>()
     const findings: SemgrepFinding[] = []
     for (const r of data.results ?? []) {
-        const finding = { ...r, check_id: ruleName(r.check_id), path: submissionPath(r.path) }
+        const finding = { ...r, check_id: ruleName(r.check_id), path: mapPath(r.path) }
         const key = `${finding.check_id}\0${finding.path}\0${finding.start.line}`
         if (seen.has(key)) continue
         seen.add(key)

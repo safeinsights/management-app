@@ -1,7 +1,14 @@
 import { InvokeCommand } from '@aws-sdk/client-lambda'
 import { describe, expect, it, vi } from '@/tests/unit.helpers'
-import { passingGate, RUNNER_FUNCTION, stubRunner } from '@/tests/semgrep-rules-s3.helpers'
-import { invokeGate, invokeScan, SemgrepRunnerFailed } from './runner'
+import {
+    passingGate,
+    RUNNER_FUNCTION,
+    stubRunner,
+    stubTestRunner,
+    testResponse,
+} from '@/tests/semgrep-rules-s3.helpers'
+import { TEST_RUN_DEADLINE_MS, type TestResponse } from '../../../services/semgrep-runner/protocol'
+import { invokeGate, invokeScan, invokeTest, SemgrepRunnerFailed, TEST_INVOKE_TIMEOUT_MS } from './runner'
 
 describe('invokeGate', () => {
     it('invokes the runner in gate mode and returns its response', async () => {
@@ -33,6 +40,52 @@ describe('invokeGate', () => {
         const error = await invokeGate('v3', RUNNER_FUNCTION).catch((e: unknown) => e)
         expect(error).toBeInstanceOf(SemgrepRunnerFailed)
         expect(error).toMatchObject({ code: 'runner-timeout' })
+    })
+})
+
+describe('invokeTest', () => {
+    const request = {
+        mode: 'test' as const,
+        rules: [{ path: 'secrets.yaml', content: 'rules: []' }],
+        files: [{ path: 'secrets.r', content: '' }],
+    }
+
+    it('sends the request in test mode and returns the response', async () => {
+        const reply = testResponse({ outcome: 'FINDINGS-FOUND' })
+        const lambda = stubTestRunner(() => reply)
+
+        expect(await invokeTest(request, RUNNER_FUNCTION)).toEqual(reply)
+        expect(JSON.parse(String(lambda.commandCalls(InvokeCommand)[0].args[0].input.Payload))).toEqual(request)
+    })
+
+    it('maps a payload that is not a test response', async () => {
+        stubRunner(() => passingGate('v1'))
+        await expect(invokeTest(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+
+    it('refuses a reply whose fields the run summary reads but the runner renamed', async () => {
+        stubTestRunner(() => ({ ...testResponse(), error: 'renamed-error' }) as unknown as TestResponse)
+        await expect(invokeTest(request, RUNNER_FUNCTION)).rejects.toMatchObject({ code: 'runner-response-invalid' })
+    })
+
+    it('keeps the line of a Semgrep error, which the editor marks', async () => {
+        const error = { message: 'Syntax error', path: 'secrets.r', spans: [{ start: { line: 12 } }] }
+        stubTestRunner(() => testResponse({ outcome: 'PARTIALLY-SCANNED', errors: [error] }))
+
+        expect((await invokeTest(request, RUNNER_FUNCTION)).errors).toEqual([error])
+    })
+
+    it('drops a malformed Semgrep error location instead of refusing the reply', async () => {
+        const error = { message: 'Syntax error', path: 'secrets.r', spans: [{ start: {} }] }
+        stubTestRunner(() => testResponse({ errors: [error] } as unknown as Partial<TestResponse>))
+
+        expect((await invokeTest(request, RUNNER_FUNCTION)).errors).toEqual([
+            { message: 'Syntax error', path: 'secrets.r' },
+        ])
+    })
+
+    it('gives up after the runner stops a test run, so its "did not complete" reply arrives', () => {
+        expect(TEST_RUN_DEADLINE_MS).toBeLessThan(TEST_INVOKE_TIMEOUT_MS)
     })
 })
 

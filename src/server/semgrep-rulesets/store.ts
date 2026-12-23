@@ -59,6 +59,20 @@ export async function readManifest(env: RulesetEnv, version: string): Promise<Ru
     return object ? rulesetManifestSchema.parse(JSON.parse(object.body)) : null
 }
 
+// Each manifest costs two S3 calls, so the list reads only the newest ones.
+export const VERSIONS_LISTED = 50
+
+// Newest first. A version whose version.json is not written yet is left out.
+export async function listManifests(
+    env: RulesetEnv,
+    limit = VERSIONS_LISTED,
+): Promise<{ manifests: RulesetManifest[]; total: number }> {
+    const numbers = await listVersionNumbers(env)
+    const newest = numbers.slice(-limit).reverse()
+    const manifests = await mapLimited(newest, CONCURRENCY, (number) => readManifest(env, `v${number}`))
+    return { manifests: manifests.filter((manifest) => manifest !== null), total: numbers.length }
+}
+
 export async function readVersionFiles(env: RulesetEnv, manifest: RulesetManifest): Promise<RulesetDraftFile[]> {
     const prefix = rulesetVersionPrefix(env, manifest.version)
     return mapLimited(manifest.files, CONCURRENCY, async (path) => ({

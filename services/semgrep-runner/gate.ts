@@ -1,10 +1,9 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3'
 import { posix } from 'node:path'
 import type { RulesetStorage } from './config.ts'
+import { gateCheck, type GateCheckName } from './gate-checks.ts'
 import {
     GATE_CHECKS,
-    GATE_FAILURE_MAX_CHARS,
-    GATE_FAILURES_CAP,
     LEGITIMATE_CODE_MARKER,
     RULESET_CORPUS_DIR,
     RULESET_MANIFEST_FILE,
@@ -16,28 +15,13 @@ import {
     type RulesetManifest,
     type SemgrepOutput,
     type SemgrepTestsResult,
-    type TestResponse,
 } from './protocol.ts'
 import { ruleName, submissionPath } from './semgrep.ts'
 import type { CommandResult } from './semgrep-command.ts'
 import { listPrefixKeys, RunnerFailure } from './workspace.ts'
 
-type GateCheckName = (typeof GATE_CHECKS)[number]
-
 const SECTION_HEADER = /^# --- (\d+)\./
 const GATING_SEVERITIES = new Set(['ERROR', 'WARNING'])
-
-export function gateCheck(name: GateCheckName, failures: string[]): GateCheck {
-    const distinct = [...new Set(failures)].map((failure) => failure.slice(0, GATE_FAILURE_MAX_CHARS))
-    const kept = distinct.slice(0, GATE_FAILURES_CAP)
-    const omitted = distinct.length - kept.length
-    return {
-        name,
-        passed: distinct.length === 0,
-        failures: kept,
-        ...(omitted > 0 ? { failuresOmitted: omitted } : {}),
-    }
-}
 
 export function gateResult(rulesetVersion: string, checks: GateCheck[]): GateResponse {
     return { mode: 'gate', rulesetVersion, passed: checks.every((check) => check.passed), checks }
@@ -143,44 +127,6 @@ export function evaluateRules(validate: CommandResult, tests: SemgrepTestsResult
     }
     for (const config of tests?.config_with_errors ?? []) failures.push(`${config.filename}: ${config.error}`)
     return gateCheck('rules', failures)
-}
-
-// On an annotation error the fixture test exits without JSON and names the cause only on stderr.
-const FIXTURE_ERROR_LINE = /rule id mismatch|^Failing due to /
-
-// The stderr of the fixture test must already have the work dir stripped.
-export function evaluateFixtures(
-    tests: SemgrepTestsResult | null,
-    testsError: TestResponse['testsError'],
-    stderr = '',
-): GateCheck {
-    if (!tests || testsError) {
-        const causes = stderr
-            .split('\n')
-            .map((line) => line.trim())
-            .filter((line) => FIXTURE_ERROR_LINE.test(line))
-        return gateCheck('fixtures', [`fixture test output unavailable (${testsError ?? 'no output'})`, ...causes])
-    }
-    const failures: string[] = []
-    let checks = 0
-    for (const [file, result] of Object.entries(tests.results)) {
-        for (const [id, check] of Object.entries(result.checks)) {
-            checks++
-            if (check.passed) continue
-            const matches = Object.values(check.matches)
-            const expected = matches.flatMap((match) => match.expected_lines)
-            const reported = matches.flatMap((match) => match.reported_lines)
-            failures.push(
-                `${file}: ${id} failed (expected lines ${expected.join(', ') || 'none'}, reported ${reported.join(', ') || 'none'})`,
-            )
-        }
-    }
-    for (const [file, fixtest] of Object.entries(tests.fixtest_results)) {
-        if (!fixtest.passed) failures.push(`${file}: autofix test failed`)
-    }
-    if (checks === 0) failures.push('no fixture checks ran')
-    for (const file of tests.config_missing_tests) failures.push(`${file}: rule file has no test file`)
-    return gateCheck('fixtures', failures)
 }
 
 type CoverageFinding = { path: string; rule: string; line: number; severity: string }

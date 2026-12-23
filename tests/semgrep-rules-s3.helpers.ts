@@ -1,8 +1,9 @@
 import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { InvokeCommand, LambdaClient, type InvokeCommandOutput } from '@aws-sdk/client-lambda'
 import { mockClient } from 'aws-sdk-client-mock'
+import { createVersion, writePointer } from '@/server/semgrep-rulesets/store'
 import { onTestFinished, vi } from 'vitest'
-import type { GateResponse, RulesetEnv } from '../services/semgrep-runner/protocol'
+import type { GateResponse, RulesetEnv, TestRequest, TestResponse } from '../services/semgrep-runner/protocol'
 
 // Kept out of unit.helpers so the AWS mocks only load for suites that use the rules bucket.
 
@@ -115,4 +116,50 @@ export function stubRunner(reply: (version: string) => RunnerReply | Promise<Run
     })
     onTestFinished(() => lambda.restore())
     return lambda
+}
+
+export const testResponse = (overrides: Partial<TestResponse> = {}): TestResponse => ({
+    mode: 'test',
+    outcome: 'NO-FINDINGS',
+    log: 'Semgrep Scan: no findings',
+    findings: [],
+    errors: [],
+    tests: null,
+    ...overrides,
+})
+
+// The Semgrep runner Lambda in test mode: answers each invoke with reply(request).
+export function stubTestRunner(
+    reply: (request: TestRequest) => TestResponse | { functionError: string } = () => testResponse(),
+) {
+    const lambda = mockClient(LambdaClient)
+    lambda.on(InvokeCommand).callsFake(async ({ Payload }) => {
+        const text = typeof Payload === 'string' ? Payload : new TextDecoder().decode(Payload)
+        const answer = reply(JSON.parse(text) as TestRequest)
+        if ('functionError' in answer) return { FunctionError: 'Unhandled', Payload: payload('{}') }
+        return { Payload: payload(JSON.stringify(answer)) }
+    })
+    onTestFinished(() => lambda.restore())
+    return lambda
+}
+
+// v1 "first rules" published and v2 "second rules" a draft, in the dev environment.
+export async function seedPublishedRuleset() {
+    const author = { userId: null, name: 'Seed Admin' }
+    const files = [{ path: 'rules/secrets.yaml', content: 'rules: []' }]
+    await createVersion({ env: 'dev', files, changeNote: 'first rules', author, source: null })
+    await createVersion({ env: 'dev', files, changeNote: 'second rules', author, source: null })
+    await writePointer(
+        'dev',
+        {
+            schemaVersion: 1,
+            version: 'v1',
+            publishedAt: new Date().toISOString(),
+            publishedBy: author,
+            kind: 'publish',
+            previousVersion: null,
+            requestId: crypto.randomUUID(),
+        },
+        null,
+    )
 }

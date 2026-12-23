@@ -1,18 +1,25 @@
 import { z } from 'zod'
 
 // The parts of Semgrep's JSON report that the runner reads.
-export interface SemgrepFinding {
-    check_id: string
-    path: string
-    start: { line: number }
-    extra: { severity: string; message: string }
-}
+const semgrepFindingSchema = z.object({
+    check_id: z.string(),
+    path: z.string(),
+    start: z.object({ line: z.number() }),
+    extra: z.object({ severity: z.string(), message: z.string() }),
+})
+export type SemgrepFinding = z.infer<typeof semgrepFindingSchema>
 
-export interface SemgrepError {
-    type?: unknown
-    message?: string
-    path?: string
-}
+const semgrepErrorSchema = z.object({
+    type: z.unknown().optional(),
+    message: z.string().optional(),
+    path: z.string().optional(),
+    // A malformed location must not refuse the whole response; the editor then puts the error on line 1.
+    spans: z
+        .array(z.object({ start: z.object({ line: z.number().int().positive() }) }))
+        .optional()
+        .catch(undefined),
+})
+export type SemgrepError = z.infer<typeof semgrepErrorSchema>
 
 export interface SemgrepOutput {
     results?: SemgrepFinding[]
@@ -41,6 +48,14 @@ export type RulesetEnv = (typeof RULESET_ENVS)[number]
 // fixture is never loaded as a rule.
 export const RULESET_RULES_DIR = 'rules'
 export const RULESET_TESTS_DIR = 'tests'
+
+// The relative target Semgrep is given for scanned files, run from the work dir. Paths in its report
+// start with it.
+export const SUBMISSION_ROOT = 'src'
+
+// A test run answers a server action that gives up after 25 s, so the runner stops Semgrep sooner and
+// its "did not complete" reply still reaches the admin.
+export const TEST_RUN_DEADLINE_MS = 20_000
 
 export const rulesetRulesPrefix = (env: RulesetEnv, version: string) =>
     `rulesets/${env}/${version}/${RULESET_RULES_DIR}/`
@@ -209,20 +224,21 @@ export const scanResponseSchema = z.object({
 })
 export type ScanResponse = z.infer<typeof scanResponseSchema>
 
-export type TestResponse = {
-    mode: 'test'
-    outcome: SemgrepOutcome
-    log: string
-    logTruncated?: true
-    findings: SemgrepFinding[]
+export const testResponseSchema = z.object({
+    mode: z.literal('test'),
+    outcome: semgrepOutcomeSchema,
+    log: z.string(),
+    logTruncated: z.literal(true).optional(),
+    findings: z.array(semgrepFindingSchema),
     // Entries dropped from the end of the list to fit the response limit.
-    findingsOmitted?: number
-    errors: SemgrepError[]
-    errorsOmitted?: number
-    tests: SemgrepTestsResult | null
-    testsError?: 'unparseable-output' | 'too-large'
-    error?: RunnerError
-}
+    findingsOmitted: z.number().int().nonnegative().optional(),
+    errors: z.array(semgrepErrorSchema),
+    errorsOmitted: z.number().int().nonnegative().optional(),
+    tests: semgrepTestsResultSchema.nullable(),
+    testsError: z.enum(['unparseable-output', 'too-large']).optional(),
+    error: runnerErrorSchema.optional(),
+})
+export type TestResponse = z.infer<typeof testResponseSchema>
 
 // The caps keep a gate response far below the 6 MB limit of a synchronous Lambda response.
 export const GATE_CHECKS = ['integrity', 'rules', 'fixtures', 'coverage'] as const
