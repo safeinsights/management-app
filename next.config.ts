@@ -2,6 +2,7 @@ import { withSentryConfig } from '@sentry/nextjs/config'
 import type { NextConfig } from 'next'
 import path from 'node:path'
 import { STATIC_CSP_DIRECTIVES } from './src/lib/csp'
+import { sentryReleaseName } from './src/lib/sentry-deploy'
 
 const isDev = Boolean(process.env.CI || process.env.NODE_ENV === 'development')
 
@@ -146,6 +147,9 @@ const configWithSentry = withSentryConfig(nextConfig, {
 
     // For all available options, see:
     // https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/
+
+    // Same name as the runtime release. The preview workflow sets RELEASE_SHA; Jenkins sets GIT_COMMIT.
+    release: { name: sentryReleaseName(process.env.RELEASE_SHA || process.env.GIT_COMMIT) },
 
     // Upload a larger set of source maps for prettier stack traces (increases build time)
     widenClientFileUpload: true,

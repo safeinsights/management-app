@@ -110,6 +110,8 @@ jobs:
               working-directory: ${{ runner.temp }}/deploy
               env:
                   ARGS: ${{ steps.mode.outputs.args }}
+                  # The build names its Sentry release after this, not after the merge commit in GITHUB_SHA.
+                  RELEASE_SHA: ${{ github.event.pull_request.head.sha }}
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
               # $ARGS is unquoted on purpose: it holds flags built above from numeric and hex event fields.
               run: |
