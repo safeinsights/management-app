@@ -200,8 +200,18 @@ describe('runSquawk', () => {
     })
 
     it.each([
+        `CREATE TABLE "Study" (id uuid); ALTER TABLE study ADD COLUMN score bigint CHECK (score >= 0)`,
+        `CREATE TABLE "study-note" (id uuid); ALTER TABLE study_note ADD COLUMN score bigint CHECK (score >= 0)`,
+    ])('does not mistake an existing table for a new one with a similar name: %s', async (statement) => {
+        const result = await lint(async (db) => void (await sql.raw(statement).execute(db)))
+        expect(result).toEqual({ ok: false, rules: ['adding-column-with-constraint'] })
+    })
+
+    it.each([
         `ALTER TABLE study ADD COLUMN "check" text DEFAULT 'check (x)'`,
         `ALTER TABLE study ADD COLUMN org_id uuid REFERENCES org (id) ON DELETE SET DEFAULT`,
+        `CREATE TABLE "Note" (id uuid); ALTER TABLE public."Note" ADD COLUMN score bigint CHECK (score >= 0)`,
+        `CREATE TABLE Note (id uuid); ALTER TABLE "note" ADD COLUMN score bigint CHECK (score >= 0)`,
         `CREATE TABLE "public"."note" (id uuid); ALTER TABLE note ADD COLUMN score bigint CHECK (score >= 0)`,
     ])('passes a column that needs no scan of an existing table: %s', async (statement) => {
         const result = await lint(async (db) => void (await sql.raw(statement).execute(db)))

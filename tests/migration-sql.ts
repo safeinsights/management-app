@@ -55,10 +55,12 @@ export function toSqlFile(statements: string[]) {
 
 const QUOTED_OR_COMMENT = /'(?:[^']|'')*'|"[^"]*"|\$([a-z_]\w*)?\$[\s\S]*?\$\1\$|--.*|\/\*[\s\S]*?\*\//gi
 
+const escapeSymbols = (name: string) => name.replace(/\W/g, (symbol) => `_x${symbol.charCodeAt(0)}_`)
+
 // Quoted names stay in quotes, so that a column named "check" does not look like the keyword.
 const withoutLiterals = (statement: string) =>
     statement.replace(QUOTED_OR_COMMENT, (match) =>
-        match.startsWith('"') ? `"${match.slice(1, -1).replace(/\W/g, '_')}"` : ' ',
+        match.startsWith('"') ? `"${escapeSymbols(match.slice(1, -1))}"` : ' ',
     )
 
 function withoutParentheses(statement: string) {
@@ -74,10 +76,10 @@ const CHECK = /(?<!")\bcheck\b/i
 const REFERENCES = /(?<!")\breferences\b/i
 const DEFAULT = /(?<!"|\bset\s+)\bdefault\b/i
 
+// Postgres folds only unquoted names to lowercase, so "Study" and study are different tables.
 const tableKey = (name: string) =>
     name
-        .replaceAll('"', '')
-        .toLowerCase()
+        .replace(/"[^"]*"|[^"]+/g, (part) => (part.startsWith('"') ? part.slice(1, -1) : part.toLowerCase()))
         .replace(/^public\./, '')
 
 // Postgres skips the scan for a new foreign key column only when the column has no default.
