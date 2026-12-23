@@ -1,0 +1,5 @@
+pg_version = "16"
+# The migrator runs every pending migration in one transaction.
+assume_in_transaction = true
+# Off by default in Squawk.
+included_rules = ["ban-drop-index", "ban-drop-policy", "ban-drop-trigger"]
