@@ -303,6 +303,15 @@ The new way to deploy is from the IaC repo, run:
 ./bin/deploy-lambda -p <AWS CLI profile> -c <management app dir> -a managementApp
 ```
 
+### The release/stable tag
+
+The `release/stable` git tag points at the commit that Production runs. The [Release stable tag](.github/workflows/release-stable-tag.yml) workflow asks Production for its commit every 15 minutes and moves the tag when it is wrong, so the tag follows a deploy within about 25 minutes. "Run workflow" on its Actions page moves it at once.
+
+- The workflow uses its own `GITHUB_TOKEN` with `contents: write`. There is no stored secret.
+- Read the tag from the remote with `git ls-remote origin refs/tags/release/stable`. A normal `git fetch` does not update a tag you already have; `git fetch --force origin tag release/stable` does.
+- A failed run means the tag may be stale. The error says why, and the next run tries again.
+- To set the tag by hand: `git push --force origin <full sha>:refs/tags/release/stable`
+
 ## Troubleshooting/Notes 🔧
 
 There are a few CLI applications to debug the API end endpoints:
