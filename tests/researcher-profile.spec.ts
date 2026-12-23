@@ -37,7 +37,7 @@ async function fillInProfile(page: Page) {
     const education = section(page, 'Highest level of education').locator('form')
     await education.locator('#educationalInstitution').fill(`Rice University ${stamp}`)
     await education.locator('#degree').click()
-    await page.getByRole('option', { name: "Master's degree (M.A., M.S., M.Ed.)" }).click()
+    await page.getByRole('option', { name: "Master's degree (M.A., M.S., M.Ed., MBA)" }).click()
     await education.locator('#fieldOfStudy').fill('Learning sciences')
     await education.getByRole('button', { name: 'Save changes' }).click()
     await expect(page.getByText('Education updated')).toBeVisible()
