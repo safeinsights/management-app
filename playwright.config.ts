@@ -1,5 +1,6 @@
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test'
 import dotenv from 'dotenv'
+import { selectedBrowserProjects } from './tests/browser-projects'
 import { testsCoverageSourceFilter } from './tests/coverage.mjs'
 import { IS_CI, E2E_TIMEOUT, E2E_TIMEOUT_LONG, E2E_EXPECT_TIMEOUT } from './tests/e2e.helpers'
 
@@ -16,15 +17,51 @@ const E2E_BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:4100'
 // Playwright and the browsers run on the host.
 const HOST_BROWSER_MODE = !!process.env.E2E_EXTERNAL_SERVER
 
-// Opt-in browsers for host-browser mode only, so CI and Docker mode stay on Chromium.
+// A project's own testIgnore replaces the top-level one, so each browser project repeats it.
+const BROWSER_PROJECT_IGNORE = ['**/a11y.spec.ts', '**/deployed/**', '**/editor/**']
+
+// One desktop browser per run: browsers sharing a run race on global state (Terms of Service
+// drafts, the legal user's one acknowledgement), which global setup reseeds per run. PR checks run
+// chromium; .github/workflows/e2e-browsers.yml runs firefox nightly (webkit waits on a race fix).
+const DESKTOP_BROWSERS = {
+    chromium: devices['Desktop Chrome'],
+    firefox: devices['Desktop Firefox'],
+    webkit: devices['Desktop Safari'],
+}
+const E2E_BROWSER = (process.env.E2E_BROWSER ?? 'chromium') as keyof typeof DESKTOP_BROWSERS
+if (!DESKTOP_BROWSERS[E2E_BROWSER]) throw new Error(`E2E_BROWSER must be one of ${Object.keys(DESKTOP_BROWSERS)}`)
+
+// Opt-in browsers for host-browser mode only. Run one at a time with --project, for the reason above.
 const hostBrowserProjects = HOST_BROWSER_MODE
     ? [
-          { name: 'webkit', testIgnore: '**/a11y.spec.ts', use: { ...devices['Desktop Safari'] } },
-          { name: 'firefox', testIgnore: '**/a11y.spec.ts', use: { ...devices['Desktop Firefox'] } },
-          { name: 'chrome', testIgnore: '**/a11y.spec.ts', use: { ...devices['Desktop Chrome'], channel: 'chrome' } },
-          { name: 'msedge', testIgnore: '**/a11y.spec.ts', use: { ...devices['Desktop Edge'], channel: 'msedge' } },
-      ]
+          { name: 'webkit', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Safari'] } },
+          { name: 'firefox', testIgnore: BROWSER_PROJECT_IGNORE, use: { ...devices['Desktop Firefox'] } },
+          {
+              name: 'chrome',
+              testIgnore: BROWSER_PROJECT_IGNORE,
+              use: { ...devices['Desktop Chrome'], channel: 'chrome' },
+          },
+          {
+              name: 'msedge',
+              testIgnore: BROWSER_PROJECT_IGNORE,
+              use: { ...devices['Desktop Edge'], channel: 'msedge' },
+          },
+      ].filter((project) => project.name !== E2E_BROWSER)
     : []
+
+// Workers load this file too, without the command line's --project, so only the runner checks it.
+// --ui picks its projects in the UI.
+const isRunnerProcess =
+    process.env.TEST_WORKER_INDEX === undefined && !process.argv.some((arg) => arg.startsWith('--ui'))
+if (HOST_BROWSER_MODE && isRunnerProcess) {
+    const browsers = selectedBrowserProjects(process.argv.slice(2), [
+        E2E_BROWSER,
+        ...hostBrowserProjects.map((project) => project.name),
+    ])
+    if (browsers.length > 1) {
+        throw new Error(`Run one browser project at a time (selected: ${browsers.join(', ')}); see E2E_BROWSER above.`)
+    }
+}
 
 const reporters: ReporterDescription[] = []
 if (process.argv.includes('--ui')) {
@@ -65,6 +102,8 @@ export default defineConfig({
     // e2e specs are .spec.ts. Without this, Playwright's default testMatch also collects the
     // vitest-run .test.mjs rule tests that share this directory, and the whole run aborts.
     testMatch: '**/*.spec.ts',
+    // The deployed-environment suite (playwright.deployed.config.ts) and the editor project own these.
+    testIgnore: ['**/deployed/**', '**/editor/**'],
     // Write per-role storageState + warm routes once before any spec, in-process (no
     // separate worker pool / browser-launch barrier — see tests/global.setup.ts).
     globalSetup: './tests/global.setup.ts',
@@ -92,7 +131,8 @@ export default defineConfig({
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
         // Mantine then finishes transitions instantly (theme respectReducedMotion), so no assertion,
-        // and no axe scan from any spec, meets a half-faded element.
+        // and no axe scan from any spec, meets a half-faded element. Under load Firefox also drops
+        // a click that lands while a modal is still animating in.
         contextOptions: { reducedMotion: 'reduce' },
     },
 
@@ -131,9 +171,9 @@ export default defineConfig({
             // authenticated. The storageState files + route warmup are produced by
             // globalSetup (tests/global.setup.ts); DB users/orgs are seeded by
             // `pnpm test:e2e:up` (db:migrate). No separate auth-setup project/barrier.
-            name: 'chromium',
-            testIgnore: '**/a11y.spec.ts',
-            use: { ...devices['Desktop Chrome'] },
+            name: E2E_BROWSER,
+            testIgnore: BROWSER_PROJECT_IGNORE,
+            use: { ...DESKTOP_BROWSERS[E2E_BROWSER] },
         },
         {
             // Axe WCAG scans (OTTER-683), a project of their own so they run alone with --project=a11y.

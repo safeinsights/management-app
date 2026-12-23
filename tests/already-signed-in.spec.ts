@@ -71,7 +71,8 @@ test.describe('sign in while already signed in', () => {
     // and server both read the role cookie, so they agree at every page load and the divergence
     // cannot be made by signing out; keeping the cookie and answering the target the way
     // src/proxy.ts does when it sees no session reproduces it exactly.
-    test('the automatic redirect stops after the proxy refuses it once', async ({ page }) => {
+    test('the automatic redirect stops after the proxy refuses it once', async ({ page, browserName }) => {
+        test.skip(browserName === 'webkit', 'Playwright cannot fulfill a route with a redirect status in WebKit.')
         const refusedTo = withQuery(Routes.accountSignin, {
             redirect_url: Routes.dashboard,
             [BOUNCE_PARAM]: BOUNCE_VALUE,
