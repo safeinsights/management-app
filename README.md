@@ -295,6 +295,8 @@ trivy fs --config trivy.yaml --format table .
 
 ## Deployment 🚀
 
+New Production issues in Sentry are triaged within one business day. See [docs/sentry-triage.md](docs/sentry-triage.md).
+
 ### Suggested Way of Deploying Lambda Functions (for future)
 
 The new way to deploy is from the IaC repo, run:

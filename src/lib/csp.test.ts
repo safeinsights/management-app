@@ -35,9 +35,9 @@ describe('csp', () => {
     })
 
     it('derives the Sentry security endpoint from the DSN and tags it with the deployment', () => {
-        const env = { ENVIRONMENT_ID: 'staging', RELEASE_TAG: 'v1.6.9' }
+        const env = { ENVIRONMENT_ID: 'staging', RELEASE_SHA: 'a6ac032' }
         expect(cspReportUrl('https://key123@o484030.ingest.us.sentry.io/450700', env)).toBe(
-            'https://o484030.ingest.us.sentry.io/api/450700/security/?sentry_key=key123&sentry_environment=staging&sentry_release=v1.6.9',
+            'https://o484030.ingest.us.sentry.io/api/450700/security/?sentry_key=key123&sentry_environment=staging&sentry_release=a6ac032',
         )
     })
 
