@@ -66,6 +66,8 @@ lints it with [Squawk](https://squawkhq.com/docs/rules). These fail:
 - `CREATE INDEX`, or a new `UNIQUE` constraint, on a table that the same PR did not create
 - a new `CHECK` or foreign key constraint without `NOT VALID` on such a table, also inside `ADD COLUMN`.
   `ADD COLUMN ... REFERENCES` without a default is fine.
+- `CREATE TABLE IF NOT EXISTS`. The table can already exist, but the lint would treat it as new and miss the
+  locks on it. Use a plain `CREATE TABLE`.
 - `VALIDATE CONSTRAINT` in the same PR that adds the constraint as `NOT VALID`. Validate it in a later
   release, because the migrator runs all pending migrations in one transaction.
 - SQL that Squawk cannot parse

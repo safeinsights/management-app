@@ -97,6 +97,17 @@ const findTruncates = (file: string, statements: string[]): SquawkFinding[] =>
             help: null,
         }))
 
+// Squawk and createdTables count such a table as new, so every lock on an existing one would pass.
+const findConditionalTables = (file: string, statements: string[]): SquawkFinding[] =>
+    statements
+        .filter((statement) => /^\s*create\s+(?:\w+\s+){0,2}table\s+if\s+not\s+exists\b/i.test(statement))
+        .map(() => ({
+            file,
+            rule_name: 'create-table-if-not-exists',
+            message: 'the table can already exist, and then the lint misses the locks on it',
+            help: 'Use a plain CREATE TABLE, which fails if the table exists.',
+        }))
+
 const createdTables = (statements: string[]) =>
     new Set(statements.flatMap((statement) => CREATE_TABLE.exec(statement)?.[1] ?? []).map(tableKey))
 
@@ -124,6 +135,7 @@ function findMissedBySquawk(statementsByMigration: Map<string, string[]>): Squaw
     const created = createdTables(migrations.flatMap(({ statements }) => statements))
     return migrations.flatMap(({ file, statements }) => [
         ...findTruncates(file, statements),
+        ...findConditionalTables(file, statements),
         ...findInlineConstraints(file, statements, created),
     ])
 }

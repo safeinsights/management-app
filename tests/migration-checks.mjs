@@ -69,6 +69,7 @@ const BLOCKING_RULES = new Set([
     'ban-drop-view',
     'ban-set-schema',
     'truncate-table',
+    'create-table-if-not-exists',
     'renaming-column',
     'renaming-object',
     'renaming-table',

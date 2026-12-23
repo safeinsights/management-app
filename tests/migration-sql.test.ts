@@ -208,6 +208,22 @@ describe('runSquawk', () => {
         expect(result).toEqual({ ok: true, rules: [] })
     })
 
+    it.each([
+        `CREATE TABLE IF NOT EXISTS study (id uuid); CREATE INDEX study_title_idx ON study (title)`,
+        `CREATE TABLE IF NOT EXISTS "study" (id uuid); ALTER TABLE study ADD COLUMN score bigint CHECK (score >= 0)`,
+        `create unlogged table if not exists study as select 1 as id`,
+    ])('fails on a table that can already exist: %s', async (statement) => {
+        const result = await lint(async (db) => void (await sql.raw(statement).execute(db)))
+        expect(result).toEqual({ ok: false, rules: ['create-table-if-not-exists'] })
+    })
+
+    it('fails on createTable().ifNotExists()', async () => {
+        const result = await lint((db) =>
+            db.schema.createTable('study').ifNotExists().addColumn('id', 'uuid').execute(),
+        )
+        expect(result).toEqual({ ok: false, rules: ['create-table-if-not-exists'] })
+    })
+
     it('ignores the word truncate outside of a statement', async () => {
         const result = await lint(async (db) => {
             await sql`-- truncate study
