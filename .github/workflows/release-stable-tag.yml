@@ -1,0 +1,38 @@
+# Keeps the release/stable tag on the commit that Production runs, so CI can find it without AWS access
+# (OTTER-1163). It asks Production instead of hooking into the deploy, so it works for every deploy route.
+# Delete this workflow when the Promoter Lambda moves the tag (OTTER-1172).
+#
+# SECURITY (OTTER-545): `contents: write` is what moving a tag needs. The job runs only code from main,
+# has no pull request trigger, installs no packages and uses no stored secret.
+name: Release stable tag
+
+on:
+    schedule:
+        # Not on the hour, when GitHub delays schedules most.
+        - cron: '7,22,37,52 * * * *'
+    # Run it by hand right after a Production deploy to skip the wait.
+    workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+    group: release-stable-tag
+
+jobs:
+    move:
+        if: github.ref == 'refs/heads/main'
+        timeout-minutes: 5
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+            - name: Point release/stable at the Production commit
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+              run: node bin/move-stable-tag.ts
