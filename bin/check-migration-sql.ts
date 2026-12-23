@@ -19,6 +19,10 @@ const INDEX_HELP =
 const HELP_OVERRIDES = new Map([
     ['require-concurrent-index-creation', INDEX_HELP],
     ['disallowed-unique-constraint', INDEX_HELP],
+    [
+        'require-concurrent-reindex',
+        'The migrator runs in one transaction, so CONCURRENTLY is not possible. Reindex outside of a migration, or add the contract label if the lock is acceptable.',
+    ],
 ])
 
 const print = (line: string) => process.stdout.write(`${line}\n`)
@@ -87,8 +91,8 @@ async function captureSql(connectionString: string, newNames: Set<string>) {
             .filter(([name]) => newNames.has(name))
             .map(([name, migration]) => [name, recorder.wrap(name, migration)] as const)
 
-        // Two runs, as on a deployed database: Postgres refuses to use an enum value in the
-        // transaction that added it, so the existing migrations must be committed first.
+        // Two runs: Postgres refuses to use an enum value in the transaction that added it, so the
+        // existing migrations are committed first. A release that ships both together still fails.
         const migrated =
             (await migrate(db, Object.fromEntries(existing))) &&
             (await migrate(db, Object.fromEntries([...existing, ...added])))

@@ -182,6 +182,18 @@ describe('runSquawk', () => {
         ['ban-set-schema', async (db) => void (await sql`ALTER TABLE study SET SCHEMA other`.execute(db))],
         ['truncate-table', async (db) => void (await sql`TRUNCATE study`.execute(db))],
         ['truncate-table', async (db) => void (await sql`SELECT 1; -- x\n truncate study CASCADE`.execute(db))],
+        ['require-concurrent-reindex', async (db) => void (await sql`REINDEX TABLE study`.execute(db))],
+        [
+            'ban-alter-domain-with-add-constraint',
+            async (db) => void (await sql`ALTER DOMAIN score ADD CONSTRAINT score_ck CHECK (VALUE > 0)`.execute(db)),
+        ],
+        [
+            'transaction-nesting',
+            async (db) => {
+                await sql`COMMIT`.execute(db)
+                await sql`CREATE INDEX CONCURRENTLY study_title_idx ON study (title)`.execute(db)
+            },
+        ],
         ['syntax-error', async (db) => void (await sql`ALTER TABEL study`.execute(db))],
     ])('fails on %s', async (rule, up) => {
         const { ok, rules } = await lint(up)
@@ -197,6 +209,23 @@ describe('runSquawk', () => {
     ])('fails on a column whose constraint scans the table: %s', async (action) => {
         const result = await lint(async (db) => void (await sql.raw(`ALTER TABLE "study" ${action}`).execute(db)))
         expect(result).toEqual({ ok: false, rules: ['adding-column-with-constraint'] })
+    })
+
+    it.each([
+        `ALTER TABLE study VALIDATE CONSTRAINT study_reviewer_id_fkey; ALTER TABLE study ALTER COLUMN reviewer_id SET NOT NULL`,
+        `ALTER TABLE study VALIDATE CONSTRAINT study_reviewer_id_fkey, ALTER "reviewer_id" SET NOT NULL`,
+    ])('fails on SET NOT NULL after a validated constraint: %s', async (statement) => {
+        const up: Migration['up'] = async (db) => void (await sql.raw(statement).execute(db))
+        expect(await lint(up)).toEqual({ ok: false, rules: ['set-not-null'] })
+        expect(await lint(up, true)).toEqual({ ok: true, rules: ['set-not-null'] })
+    })
+
+    it('passes SET NOT NULL on a table that the PR creates', async () => {
+        const result = await lint(async (db) => {
+            await sql`CREATE TABLE note (id uuid, title text)`.execute(db)
+            await sql`ALTER TABLE note ALTER COLUMN title SET NOT NULL`.execute(db)
+        })
+        expect(result).toEqual({ ok: true, rules: [] })
     })
 
     it.each([

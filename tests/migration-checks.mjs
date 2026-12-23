@@ -75,6 +75,7 @@ const BLOCKING_RULES = new Set([
     'renaming-table',
     'changing-column-type',
     'adding-not-nullable-field',
+    'set-not-null',
     'adding-required-field',
     'adding-field-with-default',
     'adding-column-with-constraint',
@@ -82,6 +83,10 @@ const BLOCKING_RULES = new Set([
     'constraint-missing-not-valid',
     'disallowed-unique-constraint',
     'require-concurrent-index-creation',
+    'require-concurrent-reindex',
+    'ban-alter-domain-with-add-constraint',
+    // COMMIT ends the migrator's transaction, so a later failure would not roll back.
+    'transaction-nesting',
     // Squawk skips the rest of a file that it cannot parse.
     'syntax-error',
 ])

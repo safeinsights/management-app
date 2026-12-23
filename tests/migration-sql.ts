@@ -72,6 +72,7 @@ function withoutParentheses(statement: string) {
 const CREATE_TABLE = /^\s*create\s+(?:(?:temp|temporary|unlogged)\s+)?table\s+(?:if\s+not\s+exists\s+)?([^\s(]+)/i
 const ALTER_TABLE = /^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([^\s(]+)\s([\s\S]*)$/i
 const ADD_COLUMN = /^\s*add\s+(?!(?:constraint|check|foreign|unique|primary|exclude)\b)/i
+const SET_NOT_NULL = /^\s*alter\s+(?:column\s+)?\S+\s+set\s+not\s+null\b/i
 const CHECK = /(?<!")\bcheck\b/i
 const REFERENCES = /(?<!")\breferences\b/i
 const DEFAULT = /(?<!"|\bset\s+)\bdefault\b/i
@@ -113,20 +114,31 @@ const findConditionalTables = (file: string, statements: string[]): SquawkFindin
 const createdTables = (statements: string[]) =>
     new Set(statements.flatMap((statement) => CREATE_TABLE.exec(statement)?.[1] ?? []).map(tableKey))
 
-function scansExistingTable(statement: string, created: Set<string>) {
+function altersExistingTable(statement: string, created: Set<string>, matches: (action: string) => boolean) {
     const [, table, actions] = ALTER_TABLE.exec(statement) ?? []
-    return Boolean(table) && !created.has(tableKey(table)) && actions.split(',').some(scansTable)
+    return Boolean(table) && !created.has(tableKey(table)) && actions.split(',').some(matches)
 }
 
 // Squawk has no blocking rule for a constraint inside ADD COLUMN.
 const findInlineConstraints = (file: string, statements: string[], created: Set<string>): SquawkFinding[] =>
     statements
-        .filter((statement) => scansExistingTable(statement, created))
+        .filter((statement) => altersExistingTable(statement, created, scansTable))
         .map(() => ({
             file,
             rule_name: 'adding-column-with-constraint',
             message: 'a constraint on a new column scans the whole table while reads and writes are blocked',
             help: 'Add the column without the constraint, then add the constraint as NOT VALID.',
+        }))
+
+// Squawk accepts SET NOT NULL after VALIDATE CONSTRAINT on any constraint whose name contains the column name.
+const findSetNotNull = (file: string, statements: string[], created: Set<string>): SquawkFinding[] =>
+    statements
+        .filter((statement) => altersExistingTable(statement, created, (action) => SET_NOT_NULL.test(action)))
+        .map(() => ({
+            file,
+            rule_name: 'set-not-null',
+            message: 'SET NOT NULL fails on existing nulls and breaks a live build that still writes them',
+            help: 'Do this in a contract PR, after a backfill and after the live build always sets the column.',
         }))
 
 function findMissedBySquawk(statementsByMigration: Map<string, string[]>): SquawkFinding[] {
@@ -139,6 +151,7 @@ function findMissedBySquawk(statementsByMigration: Map<string, string[]>): Squaw
         ...findTruncates(file, statements),
         ...findConditionalTables(file, statements),
         ...findInlineConstraints(file, statements, created),
+        ...findSetNotNull(file, statements, created),
     ])
 }
 

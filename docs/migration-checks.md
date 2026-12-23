@@ -60,7 +60,8 @@ lints it with [Squawk](https://squawkhq.com/docs/rules). These fail:
 - `TRUNCATE`
 - `RENAME` of anything, including enum values, and `SET SCHEMA`
 - `ALTER COLUMN ... TYPE`
-- `SET NOT NULL`, and `ADD COLUMN ... NOT NULL` without a default
+- `SET NOT NULL` on a table that the same PR did not create, also after a validated `CHECK` constraint, and
+  `ADD COLUMN ... NOT NULL` without a default
 - `ADD COLUMN` with a volatile default such as `v7uuid()`, or with a serial type, because it rewrites
   the table. Constants and `now()` are fine.
 - `CREATE INDEX`, or a new `UNIQUE` constraint, on a table that the same PR did not create
@@ -70,6 +71,8 @@ lints it with [Squawk](https://squawkhq.com/docs/rules). These fail:
   locks on it. Use a plain `CREATE TABLE`.
 - `VALIDATE CONSTRAINT` in the same PR that adds the constraint as `NOT VALID`. Validate it in a later
   release, because the migrator runs all pending migrations in one transaction.
+- `REINDEX` without `CONCURRENTLY`, and a new constraint on a domain
+- `BEGIN`, `COMMIT` and `ROLLBACK`, because they break the single transaction of the migrator
 - SQL that Squawk cannot parse
 
 The job also fails when a new migration does not have a named export `up()`; the deployed migrator does
@@ -82,9 +85,17 @@ there. Create them in the migration that creates the table. For an existing tabl
 label if the table is small enough for the lock to be acceptable: an index build blocks writes, and a
 unique constraint blocks reads too.
 
-**Not covered:** `DROP` of roles, statistics and event triggers, SQL inside `DO $$ ... $$` blocks and
-function bodies, statements that run only when rows exist, because the tables are empty, and a
-`NOT VALID` and `VALIDATE CONSTRAINT` pair in two PRs that ship in the same release.
+**Not covered:** the lint is a guardrail against common mistakes. It does not prove that a migration is
+safe, so a reviewer must still read the SQL. It does not find:
+
+- `DROP` of roles, statistics and event triggers, and `DROP OWNED`
+- SQL inside `DO $$ ... $$` blocks and function bodies
+- statements that run only when rows exist, because the tables are empty
+- `EXCLUDE` constraints, `LOCK TABLE`, `CLUSTER`, `SET UNLOGGED` and `DETACH PARTITION`
+- two PRs that pass alone but ship in the same release, where all of their migrations run in one
+  transaction: a `NOT VALID` and `VALIDATE CONSTRAINT` pair, or an `ALTER TYPE ... ADD VALUE` and a
+  migration that uses the new value. The second one fails the release with `unsafe use of new value`, so
+  use a new enum value only in a later release.
 
 ## The contract label
 
