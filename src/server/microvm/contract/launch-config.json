@@ -15,5 +15,12 @@
         "token": "example-token",
         "identity": { "studyId": "01a11e77-c475-76d9-a1c2-765bf7fd232d" }
     },
-    "mainFile": "Main.R"
+    "mainFile": "Main.R",
+    "panel": {
+        "title": "Assignment pacing",
+        "facts": [{ "label": "Data Partner", "value": "OpenStax" }],
+        "feedback": { "title": "Reviewer feedback", "by": "Ana Ruiz", "text": "Report by week.\n\nDrop the names." },
+        "studyPath": "/openstax-lab/study/01a11e77-c475-76d9-a1c2-765bf7fd232d/view",
+        "submitPath": "/openstax-lab/study/01a11e77-c475-76d9-a1c2-765bf7fd232d/resubmit"
+    }
 }
