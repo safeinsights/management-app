@@ -2,10 +2,11 @@
 
 import type { DBExecutor } from '@/database'
 import { getOrgBySlug, type UserSession } from '@/lib/types'
+import { mayOpenOutputs } from '@/server/db/fusion-outputs'
 import { latestActivityPerJobFile } from '@/server/db/queries'
 import { notifyStudyChanged } from '@/server/study-events'
 import { Action, ActionFailure, z } from './action'
-import { withStudyJobSubject } from './study-subject'
+import { withOutputsFilesSubject } from './study-subject'
 
 const jobFileRefSchema = z.object({ studyJobFileId: z.string(), filePath: z.string() })
 
@@ -39,8 +40,10 @@ const resolveActivityOrg = async ({
     db,
 }: ActivityOrgContext) => {
     const org = await db.selectFrom('org').select('id').where('slug', '=', orgSlug).executeTakeFirst()
-    const isParty = org?.id === orgId || org?.id === submittedByOrgId
     const isMember = Boolean(getOrgBySlug(session, orgSlug)) || session.user.isSiAdmin
+    const isStudyParty = org?.id === orgId || org?.id === submittedByOrgId
+    // A source of a fusion study reviews the destination's outputs on its own pages.
+    const isParty = isStudyParty || Boolean(org && (await mayOpenOutputs(db, { studyJobId, orgId: org.id })))
     if (!org || !isParty || !isMember) {
         throw new ActionFailure({
             permission_denied: `org ${orgSlug} is not a party to job ${studyJobId} that the caller belongs to`,
@@ -53,7 +56,7 @@ const resolveActivityOrg = async ({
 // what a viewer is allowed to do (OTTER-675).
 export const recordJobFileActivityAction = new Action('recordJobFileActivityAction', { performsMutations: true })
     .params(jobFileActivitySchema.extend({ originTabId: z.string().max(64).optional() }))
-    .middleware(withStudyJobSubject)
+    .middleware(withOutputsFilesSubject)
     .requireAbilityTo('view', 'StudyJob')
     .middleware(resolveActivityOrg)
     .handler(async ({ params: { jobId, files, action, originTabId }, session, db, studyId, activityOrgId }) => {
@@ -89,7 +92,7 @@ export const recordJobFileActivityAction = new Action('recordJobFileActivityActi
 
 export const fetchJobFileActivityAction = new Action('fetchJobFileActivityAction')
     .params(z.object({ jobId: z.string(), orgSlug: z.string() }))
-    .middleware(withStudyJobSubject)
+    .middleware(withOutputsFilesSubject)
     .requireAbilityTo('view', 'StudyJob')
     .middleware(resolveActivityOrg)
     .handler(async ({ params: { jobId }, activityOrgId }) => {

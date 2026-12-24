@@ -12,6 +12,10 @@ import {
     submitOutputsDecisionAction,
 } from '@/server/actions/study-job.actions'
 import { getCodeReviewFeedbackAction } from '@/server/actions/review-feedback.actions'
+import {
+    fetchJobFileActivityAction,
+    recordJobFileActivityAction,
+} from '@/server/actions/study-job-file-activity.actions'
 import { rowStudyState } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
 import { fetchStudiesForOrgAction } from '@/server/actions/study-dashboard.actions'
@@ -320,6 +324,30 @@ describe('who can open the outputs', () => {
         expect(actionResult(await open(fusion, fusion.destination))).toHaveLength(1)
         await approve(fusion, fusion.destination)
         expect(actionResult(await open(fusion, fusion.source))).toHaveLength(1)
+    })
+
+    it('a source that may open them sees and records its own file activity on them', async () => {
+        const fusion = await ranStudy()
+        const { destination, source, fileId } = fusion
+        const activity = { jobId: destination.jobId, orgSlug: source.org.slug }
+        const viewed = {
+            ...activity,
+            files: [{ studyJobFileId: fileId, filePath: 'results.csv' }],
+            action: 'VIEWED' as const,
+        }
+
+        await signInAs(fusion, source)
+        expect(await fetchJobFileActivityAction(activity)).toMatchObject({ error: expect.anything() })
+
+        await approve(fusion, destination)
+        await signInAs(fusion, source)
+        actionResult(await recordJobFileActivityAction(viewed))
+        expect(actionResult(await fetchJobFileActivityAction(activity))).toMatchObject([{ action: 'VIEWED' }])
+
+        // The destination's reviewers see their own side's activity, not the source's.
+        await signInAs(fusion, destination)
+        const own = { jobId: destination.jobId, orgSlug: destination.org.slug }
+        expect(actionResult(await fetchJobFileActivityAction(own))).toEqual([])
     })
 
     it('no source, ever, when the destination withheld them', async () => {
