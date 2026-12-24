@@ -75,7 +75,8 @@ const CODE_ENVS: Pick<
         name: 'Python Code Environment',
         identifier: 'python-base',
         language: 'PYTHON',
-        url: 'public.ecr.aws/docker/library/python:latest',
+        // Carries the fusion SDK and the Trusted Output App helper, so a real Setup App can run the study.
+        url: 'harbor.safeinsights.org/safeinsights-public/fusion-rc-python:0.1.0-test',
         commandLines: { py: 'python main.py' },
         starterCodeFileNames: ['main.py'],
     },
@@ -89,7 +90,19 @@ const REVIEWER_EMAILS = TEST_USERS.filter((user) => user.role === 'reviewer' || 
 
 async function seedCodeEnvs(db: Kysely<DB>, orgId: string) {
     const existing = await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).executeTakeFirst()
-    if (existing) return
+    if (existing) {
+        // Environments seeded earlier keep their rows; only the image they point at follows this file.
+        for (const { identifier, url } of CODE_ENVS) {
+            if (!identifier) continue
+            await db
+                .updateTable('orgCodeEnv')
+                .set({ url })
+                .where('orgId', '=', orgId)
+                .where('identifier', '=', identifier)
+                .execute()
+        }
+        return
+    }
     const codeEnvs = await db
         .insertInto('orgCodeEnv')
         .values(CODE_ENVS.map((env) => ({ ...env, orgId, isTesting: false })))

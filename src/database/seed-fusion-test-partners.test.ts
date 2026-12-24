@@ -60,6 +60,28 @@ describe('fusion test partners seed', () => {
         })
     })
 
+    it('moves code environments seeded earlier to the image this file names', async () => {
+        process.env.ALLOW_TESTING_DATA = 'TRUE'
+        await seedTestUsers(db)
+        await seed(db)
+        const orgIds = (await partners()).map((org) => org.id)
+        const python = () =>
+            db
+                .selectFrom('orgCodeEnv')
+                .select('url')
+                .where('orgId', 'in', orgIds)
+                .where('identifier', '=', 'python-base')
+                .distinct()
+                .execute()
+        const seeded = await python()
+        expect(seeded).toHaveLength(1)
+        await db.updateTable('orgCodeEnv').set({ url: 'example.org/old:1' }).where('orgId', 'in', orgIds).execute()
+
+        await seed(db)
+
+        expect(await python()).toEqual(seeded)
+    })
+
     it('renames an organization that was seeded under an earlier slug', async () => {
         process.env.ALLOW_TESTING_DATA = 'TRUE'
         await seedTestUsers(db)
