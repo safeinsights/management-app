@@ -11,7 +11,7 @@ import type { Submitted } from '@/schema/study'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import type { StepNav } from '@/lib/study-screen'
-import { decisionTimestampForProposalHeader } from '@/lib/studies'
+import { decisionTimestampForProposalHeader, latestProposalDecider } from '@/lib/studies'
 import { StatusAlert, statusAlertTitle } from '@/components/study/status-alert'
 import { researcherProposalBanner, type BannerCopy } from '@/lib/study-banners'
 import { PageLayout } from '@/components/page-layout'
@@ -73,6 +73,7 @@ export function ProposalSubmitted({
     const bannerCopy = researcherProposalBanner(study.status, {
         dataPartner: orgName,
         submittedTo: reviewersName,
+        decidedBy: latestProposalDecider(entries) ?? orgName,
         version: studyVersion,
     })
 

@@ -17,6 +17,8 @@ type FeedbackEntryShape = {
     authorName: string
     createdAt: Date | string
     version?: number | null
+    /** The Data Partner the entry is from, on a study that several review. */
+    orgName?: string | null
 }
 
 const PROPOSAL_ENTRY_TITLES: Record<string, string> = {
@@ -27,7 +29,8 @@ const PROPOSAL_ENTRY_TITLES: Record<string, string> = {
 }
 
 function entryTitle(entry: FeedbackEntryShape): string {
-    const label = PROPOSAL_ENTRY_TITLES[entry.entryType] ?? 'Feedback entry'
+    const kind = PROPOSAL_ENTRY_TITLES[entry.entryType] ?? 'Feedback entry'
+    const label = entry.orgName ? `${kind} from ${entry.orgName}` : kind
     if (entry.version) return `${label} (v${entry.version}.0)`
     return label
 }

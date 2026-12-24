@@ -19,7 +19,7 @@ import { fusionParticipants } from '@/server/db/fusion'
 import { reviewingParticipant } from '@/server/fusion/review'
 import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
 import { studyAgreementState } from '@/server/db/legal-document'
-import { latestJobForStudyOrNull } from '@/server/db/queries'
+import { getProposalFeedbackForStudy, latestJobForStudyOrNull } from '@/server/db/queries'
 import { openStudyJob } from '@/database/job-status-writer'
 import {
     actionResult,
@@ -314,6 +314,18 @@ describe('reviewing a fusion proposal', () => {
         }
     })
 
+    it('says which Data Partner each piece of feedback is from', async () => {
+        const { studyId, destination, sourceA, sourceB } = await submittedFusionStudy()
+        actionResult(await decideAs(sourceA, studyId, 'approve'))
+        actionResult(await decideAs(destination, studyId, 'approve'))
+        actionResult(await decideAs(sourceB, studyId, 'approve'))
+
+        const entries = (await getProposalFeedbackForStudy(studyId)).filter((e) => e.entryType === 'REVIEWER-FEEDBACK')
+
+        // Newest first.
+        expect(entries.map((entry) => entry.orgName)).toEqual([sourceB.name, destination.name, sourceA.name])
+    })
+
     it('pins the destination to the code environment the study has kept, not a newer one', async () => {
         const { studyId, destination, sourceA, sourceB } = await submittedFusionStudy()
         const kept = await db.selectFrom('study').select('codeEnvSnapshot').where('id', '=', studyId).executeTakeFirst()
@@ -430,6 +442,8 @@ describe('reviewing a fusion proposal', () => {
         expect(
             await db.selectFrom('fusionReviewDecision').select('id').where('studyId', '=', studyId).execute(),
         ).toEqual([])
+        // Its feedback names no Data Partner: there is only the one.
+        expect((await getProposalFeedbackForStudy(studyId)).map((entry) => entry.orgName)).toEqual([null])
     })
 })
 

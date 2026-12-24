@@ -17,6 +17,7 @@ import { SubmitCodeFaq } from './submit-code-faq'
 import { YourFilesSection } from './your-files-section'
 import { FusionSourceCodeSection } from './fusion-source-code-section'
 import { useFusionSourceCode } from '@/hooks/use-fusion-source-code'
+import { listNames } from '@/lib/utils'
 import { fontWeight } from '@/theme/tokens'
 import { submitCodeModalCopy } from '@/app/[orgSlug]/study/[studyId]/proposal/copy'
 
@@ -145,6 +146,8 @@ export const StudyCode = ({
     }, [closeConfirm])
 
     const fusion = useFusionSourceCode({ studyId, isFusion })
+    // The code of a fusion study goes to every Data Partner at once.
+    const submittedTo = listNames([dataPartnerName, ...fusion.sources.map((source) => source.name)].sort())
     const ide = useIDEFiles({ studyId, onSubmitSuccess, onSubmitError: handleSubmitError, fusion })
 
     // Read here rather than inside useIDEFiles: the IDE hook has no other reason to know about
@@ -215,7 +218,7 @@ export const StudyCode = ({
                 onClose={closeConfirm}
                 onConfirm={ide.submitDirectly}
                 isSubmitting={ide.isDirectSubmitting}
-                {...submitCodeModalCopy(dataPartnerName)}
+                {...submitCodeModalCopy(submittedTo)}
             />
         </>
     )

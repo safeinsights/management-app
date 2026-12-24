@@ -72,3 +72,7 @@ export function reviewingPartnersName(study: { orgName: string; fusionParticipan
     const names = (study.fusionParticipants ?? []).map((org) => org.name).sort((a, b) => a.localeCompare(b))
     return names.length > 0 ? listNames(names) : study.orgName
 }
+
+/** The Data Partner behind the newest reviewer feedback of a fusion proposal; undefined on an ordinary study. */
+export const latestProposalDecider = (entries: { entryType: string; orgName?: string | null }[]) =>
+    entries.find((entry) => entry.entryType === 'REVIEWER-FEEDBACK')?.orgName ?? undefined

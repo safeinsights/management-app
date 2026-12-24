@@ -24,6 +24,14 @@ const noteEntry = {
 const forceOverflow = () => vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000)
 
 describe('FeedbackAndNotesSection', () => {
+    it('says which Data Partner an entry is from when it is known', () => {
+        const fromPartner = { ...reviewerEntry, id: 'from-partner', orgName: 'Partner A' }
+        renderWithProviders(<FeedbackAndNotesSection entries={[fromPartner, noteEntry]} />)
+
+        expect(screen.getByText('Reviewer feedback from Partner A (v1.0)')).toBeInTheDocument()
+        expect(screen.getByText('Resubmission note (v2.0)')).toBeInTheDocument()
+    })
+
     it('expands the latest reviewer-feedback entry by default', () => {
         const spy = forceOverflow()
         try {

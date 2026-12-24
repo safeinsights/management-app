@@ -16,6 +16,8 @@ export type BannerParams = {
     dataPartner: string
     /** Everyone a submission went to, as one name, when that is more than dataPartner. */
     submittedTo?: string
+    /** The Data Partner whose decision sent the proposal back or ended it, when that is not dataPartner. */
+    decidedBy?: string
     /** Submission round. Anything above 1 renders the resubmission title. */
     version?: number
 }
@@ -33,12 +35,15 @@ const awaitingCodeReview = (dataPartner: string) => (
     </>
 )
 
+// "A, B, and C have reviewed", "A has reviewed".
+const hasOrHave = (everyone: string, dataPartner: string) => (everyone === dataPartner ? 'has' : 'have')
+
 const resubmissionTitle = (noun: string, dataPartner: string, version: number) =>
     version > 1 ? `${noun} v${version}.0 resubmitted to ${dataPartner}` : `${noun} submitted to ${dataPartner}`
 
 export function researcherProposalBanner(
     status: StudyStatus,
-    { dataPartner, submittedTo = dataPartner, version = 1 }: BannerParams,
+    { dataPartner, submittedTo = dataPartner, decidedBy = dataPartner, version = 1 }: BannerParams,
 ): BannerCopy | null {
     switch (status) {
         case 'PENDING-REVIEW':
@@ -53,7 +58,7 @@ export function researcherProposalBanner(
                 title: 'Revision requested',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed your proposal and requested changes. Read their
+                        <OrgName>{decidedBy}</OrgName> has reviewed your proposal and requested changes. Read their
                         feedback below, then revise and resubmit.
                     </>
                 ),
@@ -64,8 +69,8 @@ export function researcherProposalBanner(
                 title: 'Proposal approved',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed and approved your proposal. Read their feedback
-                        below, then proceed to the next step.
+                        <OrgName>{submittedTo}</OrgName> {hasOrHave(submittedTo, dataPartner)} reviewed and approved
+                        your proposal. Read their feedback below, then proceed to the next step.
                     </>
                 ),
             }
@@ -75,7 +80,7 @@ export function researcherProposalBanner(
                 title: 'Proposal declined',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed your proposal and is unable to support it. Read
+                        <OrgName>{decidedBy}</OrgName> has reviewed your proposal and is unable to support it. Read
                         their feedback below for more details.
                     </>
                 ),
@@ -140,8 +145,10 @@ export type PhasedBannerCopy = {
 
 export function researcherSharedOutputsBanner(
     screen: SharedOutputsScreenId,
-    { dataPartner }: BannerParams,
+    { dataPartner, submittedTo = dataPartner }: BannerParams,
 ): PhasedBannerCopy {
+    // Every Data Partner of a fusion study approves before its outputs are shared.
+    const verb = hasOrHave(submittedTo, dataPartner)
     switch (screen) {
         case 'outputs-shared':
             return {
@@ -150,7 +157,7 @@ export function researcherSharedOutputsBanner(
                     title: 'Decrypt to view your outputs and feedback',
                     body: (
                         <>
-                            <OrgName>{dataPartner}</OrgName> has reviewed and shared the outputs for the latest code
+                            <OrgName>{submittedTo}</OrgName> {verb} reviewed and shared the outputs for the latest code
                             run. Enter your security key to view them.
                         </>
                     ),
@@ -169,7 +176,7 @@ export function researcherSharedOutputsBanner(
                     title: 'Code run errored. Decrypt to view your outputs and feedback',
                     body: (
                         <>
-                            <OrgName>{dataPartner}</OrgName> has shared the outputs and feedback for the latest code
+                            <OrgName>{submittedTo}</OrgName> {verb} shared the outputs and feedback for the latest code
                             run. Enter your security key to view them and diagnose the issue.
                         </>
                     ),

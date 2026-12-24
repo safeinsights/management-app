@@ -1,5 +1,6 @@
 import { AlertNotFound } from '@/components/errors'
 import { researcherRunDate } from '@/lib/outputs-review'
+import { reviewingPartnersName } from '@/lib/studies'
 import { datedStatusChanges, hasOutputsDecision } from '@/lib/study-job-status'
 import { latestJob, projectStudyState, type RawJob, type RawStudyState, type StudyState } from '@/lib/study-screen'
 import { isSubmittedStudy } from '@/schema/study'
@@ -13,6 +14,8 @@ type GuardSuccess = {
     entries: OutputsDecisionFeedbackEntry[]
     feedbackLoadError: boolean
     dataPartner: string
+    /** Every Data Partner that reviews the study, as one name. */
+    reviewedBy: string
     decidedAt: Date | string | null
     priorRuns: PriorCodeRun[]
 }
@@ -53,5 +56,13 @@ export async function guardOutputsFeedbackScreen({
         hasOutputsDecision(run.statusChanges.map((change) => change.status)),
     )
 
-    return { job, entries, feedbackLoadError, dataPartner: study.orgName, decidedAt, priorRuns }
+    return {
+        job,
+        entries,
+        feedbackLoadError,
+        dataPartner: study.orgName,
+        reviewedBy: reviewingPartnersName(study),
+        decidedAt,
+        priorRuns,
+    }
 }
