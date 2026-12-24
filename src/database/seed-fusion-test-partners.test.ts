@@ -26,7 +26,11 @@ describe('fusion test partners seed', () => {
             HARNESS_ENCLAVES.map(({ publicKey }) => ({ publicKey, fusionEnabled: true })),
         )
         // In name order, which is the order the proposal form lists them in.
-        expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual(['si-hub', 'dp-a', 'dp-b'])
+        expect((await fusionEnabledEnclaves(db)).map((org) => org.slug)).toEqual([
+            'safeinsights-fusion-hub',
+            'dp-a',
+            'dp-b',
+        ])
         for (const { id: orgId } of orgs) {
             expect(await db.selectFrom('orgCodeEnv').select('id').where('orgId', '=', orgId).execute()).toHaveLength(2)
             // The two test reviewers and the two test admins.

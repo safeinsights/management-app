@@ -40,7 +40,7 @@ UwIDAQAB
 -----END PUBLIC KEY-----`,
     },
     {
-        slug: 'si-hub',
+        slug: 'safeinsights-fusion-hub',
         name: 'Fusion Test Hub',
         description: 'Test-only hub that runs the analysis of a fusion study',
         id: '00000000-0000-4000-8000-000000000203',
