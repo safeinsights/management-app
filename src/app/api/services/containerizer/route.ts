@@ -6,7 +6,9 @@ import { createWebhookHandler } from '../webhook-handler'
 import { encryptAndStoreLog } from '@/server/encrypt-and-store-log'
 import { transitionJob } from '@/server/job-transitions'
 import { reclassifyJobFailure } from '@/database/job-status-writer'
-import { currentDb } from '@/server/request-context'
+import { jobOrgId } from '@/server/db/latest-job'
+import { syncFusionRuns } from '@/server/fusion/runs'
+import { currentDb, withTransaction } from '@/server/request-context'
 
 const schema = z.object({
     jobId: z.string(),
@@ -29,14 +31,15 @@ export const POST = createWebhookHandler({
         const job = await currentDb()
             .selectFrom('studyJob')
             .innerJoin('study', 'study.id', 'studyJob.studyId')
-            .innerJoin('org', 'org.id', 'study.orgId')
+            .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
             .where('studyJob.id', '=', body.jobId)
             .select([
                 'studyJob.id as jobId',
                 'study.researcherId',
                 'study.id as studyId',
-                'study.orgId',
+                'org.id as orgId',
                 'org.slug as orgSlug',
+                'study.isFusion',
             ])
             .executeTakeFirstOrThrow(throwNotFound('job'))
 
@@ -61,10 +64,14 @@ export const POST = createWebhookHandler({
 
         const failureReason = classifiedFailureReason(body)
 
-        const result = await transitionJob(currentDb(), job.jobId, body.status, {
-            actor: 'service',
-            userId: job.researcherId,
-            message: failureReason,
+        const result = await withTransaction(currentDb(), async (trx) => {
+            const written = await transitionJob(trx, job.jobId, body.status, {
+                actor: 'service',
+                userId: job.researcherId,
+                message: failureReason,
+            })
+            if (job.isFusion) await syncFusionRuns(trx, job.studyId)
+            return written
         })
 
         // Two deliveries report one failure and only one carries the code, so the second must still

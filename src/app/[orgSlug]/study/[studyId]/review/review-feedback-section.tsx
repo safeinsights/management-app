@@ -4,7 +4,7 @@ import { Divider, Group, List, Stack, Text } from '@mantine/core'
 import type { useReviewFeedback } from '@/hooks/use-review-feedback'
 import { RequiredIndicator } from '@/components/required-indicator'
 import { DecisionFeedbackEditor } from './decision-feedback-editor'
-import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
+import { fusionReviewFeedbackDocName, reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { usePublishReviewFeedbackProvider } from '@/lib/realtime/review-feedback-provider-context'
 import { fontWeight, semanticColor } from '@/theme/tokens'
 
@@ -13,6 +13,8 @@ type ReviewFeedbackSectionProps = {
     submittingLabName: string
     studyId: string
     reviewVersion: number
+    /** The reviewer's Data Partner on a fusion study, which drafts in a document of its own. */
+    fusionOrgId?: string | null
 }
 
 const SECTION_TITLE = 'Decision'
@@ -50,17 +52,22 @@ function FeedbackEditor({
     feedback,
     studyId,
     reviewVersion,
+    fusionOrgId,
 }: {
     feedback: ReturnType<typeof useReviewFeedback>
     studyId: string
     reviewVersion: number
+    fusionOrgId?: string | null
 }) {
     const publishProvider = usePublishReviewFeedbackProvider()
+    const docName = fusionOrgId
+        ? fusionReviewFeedbackDocName(studyId, reviewVersion, fusionOrgId)
+        : reviewFeedbackDocNameForVersion(studyId, reviewVersion)
     return (
         <DecisionFeedbackEditor
             feedback={feedback}
             studyId={studyId}
-            docName={reviewFeedbackDocNameForVersion(studyId, reviewVersion)}
+            docName={docName}
             inputId="review-feedback"
             ariaLabel="Initial request review feedback"
             contentHeight={600}
@@ -76,6 +83,7 @@ export function ReviewFeedbackSection({
     submittingLabName,
     studyId,
     reviewVersion,
+    fusionOrgId,
 }: ReviewFeedbackSectionProps) {
     return (
         <Stack gap="lg" data-testid="review-feedback-section">
@@ -100,7 +108,12 @@ export function ReviewFeedbackSection({
                         />
                     ))}
                 </List>
-                <FeedbackEditor feedback={feedback} studyId={studyId} reviewVersion={reviewVersion} />
+                <FeedbackEditor
+                    feedback={feedback}
+                    studyId={studyId}
+                    reviewVersion={reviewVersion}
+                    fusionOrgId={fusionOrgId}
+                />
             </Stack>
         </Stack>
     )

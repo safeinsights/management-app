@@ -12,6 +12,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { mapLimited } from '@/lib/map-limited'
 import { getS3Client, s3BucketName } from '@/server/aws'
 import { getMicrovmConfig } from '@/server/microvm/config'
+import { sanitizeFileName } from '@/lib/utils'
 
 // Written for the IDE's AI assistant by context-writer.ts; never part of the study's code.
 export const AGENT_CONTEXT_FILE_NAME = 'CLAUDE.md'
@@ -159,3 +160,8 @@ export async function readStudyFileStream(studyId: string, name: string): Promis
     if (!contents) throw new Error(`File not found: ${name}`)
     return new Blob([new Uint8Array(contents)]).stream()
 }
+
+// A source Data Partner's code for a fusion study is kept apart from the study's workspace, which the
+// IDE syncs: the id below takes the place of the study id in the store, so the two sides never mix.
+export const fusionSourceFilesId = (studyId: string, orgSlug: string) =>
+    `${studyId}/fusion/${sanitizeFileName(orgSlug)}`

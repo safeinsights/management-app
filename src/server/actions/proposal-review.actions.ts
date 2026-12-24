@@ -6,7 +6,7 @@ import type { StudyStatus } from '@/database/types'
 import { REVIEW_FEEDBACK_FIELD_TITLE, REVIEW_FEEDBACK_MAX_CHARACTERS } from '@/lib/proposal-review'
 import { assertDecisionFeedback } from './decision-feedback'
 import { toReviewDecision, type Decision } from '@/lib/review-decision'
-import { reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
+import { fusionReviewFeedbackDocName, reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { sleep } from '@/lib/utils'
 import { currentReviewVersion, latestJobForStudy, latestJobQuery, fetchUserFullName } from '@/server/db/queries'
 import { markStudyOpened, markStudyUpdated, nextVersionForStudyComment } from '@/server/db/mutations'
@@ -17,6 +17,15 @@ import { withStudyAccessSubject } from './study-subject'
 import { currentDb } from '@/server/request-context'
 import { approveJobCode } from '@/server/job-code-approval'
 import { notifyStudyChanged } from '@/server/study-events'
+import { codeBuildRepositoryUrl } from '@/server/aws'
+import { isFusionStudy } from '@/server/db/fusion'
+import {
+    assertFusionStillEnabled,
+    decidingOrgFor,
+    pinFusionParticipants,
+    recordFusionProposalDecision,
+    type FusionProposalOutcome,
+} from '@/server/fusion/review'
 
 type StudyForApproval = { status: StudyStatus; approvedAt: Date | null; orgId: string; containerLocation: string }
 
@@ -26,12 +35,14 @@ async function performStudyProposalApproval({
     studyId,
     userId,
     orgSlug,
+    isFusion = false,
 }: {
     db: DBExecutor
     study: StudyForApproval
     studyId: string
     userId: string
     orgSlug: string
+    isFusion?: boolean
 }) {
     // PENDING-REVIEW + approvedAt IS NULL blocks flipping a DRAFT into a viewable status
     // (OTTER-596), and being atomic settles the OTTER-471 concurrent-decision race.
@@ -55,6 +66,9 @@ async function performStudyProposalApproval({
     }
 
     onStudyApproved({ studyId, userId })
+
+    // A fusion study's code is submitted and approved per organization, never with the proposal.
+    if (isFusion) return undefined
 
     const latestJob = await latestJobQuery(db, studyId).select('studyJob.id').executeTakeFirst()
 
@@ -163,11 +177,17 @@ async function insertReviewerProposalComment({
 // A debounced Hocuspocus persist can commit after the in-tx delete; re-delete rows older than the
 // submit timestamp, so a fast clarification -> reopen cycle inside 5s survives.
 const purgeReviewFeedbackYjsDocAfterSubmit = deferred(
-    async (args: { studyId: string; version: number; beforeAt: Date }) => {
+    async (args: { studyId: string; docName: string; beforeAt: Date }) => {
         await sleep({ 5: 'seconds' })
         await purgeReviewFeedbackYjsDocBeforeAt(currentDb(), args)
     },
 )
+
+const OUTCOME_OF_DECISION = {
+    approve: 'approved',
+    reject: 'rejected',
+    'needs-clarification': 'changes-requested',
+} as const satisfies Record<Decision, FusionProposalOutcome>
 
 export const submitProposalReviewAction = new Action('submitProposalReviewAction', { performsMutations: true })
     .params(
@@ -198,24 +218,56 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
         }
 
         const submittedAt = new Date()
+        // The claim also takes the study row lock, which orders the decisions of a fusion study.
         const claimedStudy = await claimInitialProposalReviewStudy({ db, studyId, userId })
+        const isFusion = await isFusionStudy(db, studyId)
+        const decidingOrg = isFusion ? await decidingOrgFor(db, { studyId, session, orgSlug }) : null
+        // An ordinary study has one deciding organization, so its decision is the outcome.
+        const outcome: FusionProposalOutcome = decidingOrg
+            ? await recordFusionProposalDecision(db, {
+                  studyId,
+                  orgId: decidingOrg.orgId,
+                  userId,
+                  round: reviewVersion,
+                  decision: toReviewDecision(decision),
+                  body: json,
+              })
+            : OUTCOME_OF_DECISION[decision]
         await insertReviewerProposalComment({ db, studyId, userId, decision, body: json })
 
         const submitterFullName = await fetchUserFullName(userId, db)
 
-        // The next round starts fresh from its own -v{N+1} name.
-        await db
-            .deleteFrom('yjsDocument')
-            .where('name', '=', reviewFeedbackDocNameForVersion(studyId, reviewVersion))
-            .execute()
+        // The next round starts fresh from its own -v{N+1} name. Each organization of a fusion
+        // study drafts in a document of its own.
+        const feedbackDocName = decidingOrg
+            ? fusionReviewFeedbackDocName(studyId, reviewVersion, decidingOrg.orgId)
+            : reviewFeedbackDocNameForVersion(studyId, reviewVersion)
+        await db.deleteFrom('yjsDocument').where('name', '=', feedbackDocName).execute()
 
         // The approval moves the job too, so other tabs refresh its data along with the study's.
         let approvedJobId: string | undefined
-        if (decision === 'approve') {
-            approvedJobId = await performStudyProposalApproval({ db, study: claimedStudy, studyId, userId, orgSlug })
+        if (outcome === 'approved') {
+            if (isFusion) await assertFusionStillEnabled(db, studyId)
+            approvedJobId = await performStudyProposalApproval({
+                db,
+                study: claimedStudy,
+                studyId,
+                userId,
+                orgSlug,
+                isFusion,
+            })
+            if (isFusion) {
+                await pinFusionParticipants(db, {
+                    studyId,
+                    containerLocationFor: (slug) => codeBuildRepositoryUrl({ studyId, orgSlug: slug }),
+                })
+            }
             await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
-        } else if (decision === 'reject') {
+        } else if (outcome === 'rejected') {
             await performStudyProposalRejection({ db, studyId, userId })
+            await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
+        } else if (outcome === 'waiting') {
+            // The study stays in review until every other Data Partner has approved it.
             await markStudyOpened(db, { studyId, userId, audience: 'reviewer', seenAt: new Date() })
         } else {
             await markStudyUpdated(db, {
@@ -235,5 +287,5 @@ export const submitProposalReviewAction = new Action('submitProposalReviewAction
             originTabId,
         })
 
-        purgeReviewFeedbackYjsDocAfterSubmit({ studyId, version: reviewVersion, beforeAt: submittedAt })
+        purgeReviewFeedbackYjsDocAfterSubmit({ studyId, docName: feedbackDocName, beforeAt: submittedAt })
     })

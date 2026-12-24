@@ -11,6 +11,7 @@ import {
     insertTestStudyJobData,
     insertTestUser,
 } from '@/tests/unit.helpers'
+import { insertTestFusionStudy, type FusionSide } from '@/tests/fusion.helpers'
 import { CLERK_ADMIN_ORG_SLUG } from '@/lib/types'
 import { describe, expect, it, Mock, vi } from 'vitest'
 import { deliver, SI_AGREEMENTS_EMAIL } from './mailgun'
@@ -359,6 +360,32 @@ describe('mailgun email functions', () => {
             )
         },
     )
+
+    it('asks each Data Partner of a fusion study for its outputs review in turn, on its own page', async () => {
+        const { studyId, source, destination } = await insertTestFusionStudy()
+        const deciders = []
+        for (const side of [destination, source]) {
+            const { user } = await insertTestUser({ org: side.org })
+            await insertTestJobStatus(side.jobId, 'CODE-APPROVED', { userId: user.id })
+            deciders.push(user)
+        }
+        const sent = () =>
+            (deliverMock.mock.calls as [{ to: string; vars: { actionURL: string; dataPartner: string } }][]).map(
+                ([{ to, vars }]) => ({ to, url: vars.actionURL, dataPartner: vars.dataPartner }),
+            )
+        const reviewOf = ({ org }: FusionSide, to: string | null) => ({
+            to,
+            url: expect.stringContaining(Routes.studyReview({ orgSlug: org.slug, studyId })),
+            dataPartner: org.name,
+        })
+
+        await mailgun.sendDataPartnerOutputsNeedReviewEmail(studyId)
+        expect(sent()).toEqual([reviewOf(destination, deciders[0].email)])
+
+        deliverMock.mockClear()
+        await mailgun.sendFusionSourcesOutputsNeedReviewEmail(studyId)
+        expect(sent()).toEqual([reviewOf(source, deciders[1].email)])
+    })
 
     it('sendStudyCodeSubmittedEmail still reaches a decider who has since left the Data Partner', async () => {
         const { study } = await insertTestOrgStudyJobUsers()

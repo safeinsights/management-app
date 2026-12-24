@@ -21,6 +21,7 @@ export const studyState = (overrides: Partial<StudyState> = {}): StudyState => (
     runErrored: false,
     resultsDisplayStatus: null,
     resultsViewed: false,
+    outputsReviewTurn: 'open',
     executionStage: null,
     nextCodeRoundInDraft: false,
     hasSavedEdits: false,

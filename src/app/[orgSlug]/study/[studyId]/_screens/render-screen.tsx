@@ -16,6 +16,7 @@ import {
     type StudyRole,
 } from '@/lib/study-screen'
 import type { NavOrigin } from '@/lib/routes'
+import type { ResearcherFacingSource } from '@/server/fusion/code'
 import type { SelectedStudy } from '@/server/actions/study.actions'
 import { SCREEN_COMPONENTS } from './registry'
 
@@ -24,6 +25,7 @@ type RenderArgs = {
     study: SelectedStudy
     orgSlug: string
     from?: NavOrigin
+    source?: ResearcherFacingSource
 }
 
 // The nav is resolved here, once, so no screen re-derives it from state. Exported for screen tests,
@@ -55,6 +57,7 @@ export async function renderScreenById(
         study: args.study,
         raw: args.raw,
         orgSlug: args.orgSlug,
+        source: args.source,
         ...navProps,
     })) as React.JSX.Element
 }

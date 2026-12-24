@@ -7,6 +7,7 @@ import { ProposalStepHeader, SET_UP_STUDY_STEP } from '@/components/study/propos
 import { StudyProposalFormValues } from '@/schema/study-request'
 import { StudyTitleField } from './fields/study-title-field'
 import { DataPartnerField } from './fields/data-partner-field'
+import { FusionField } from './fields/fusion-field'
 import { ProgrammingLanguageField } from './fields/programming-language-field'
 import type { SetupFormLocks } from './use-setup-form'
 
@@ -20,6 +21,7 @@ interface SetupFormProps extends SetupFormLocks {
     onTitleBlur: () => void
     lockedOrgName?: string
     lockedLanguageLabel?: string
+    lockedFusionSourceNames?: string[]
     isIntroVisible: boolean
 }
 
@@ -40,26 +42,39 @@ export const SetupForm: FC<SetupFormProps> = ({
     isLanguageLocked,
     lockedOrgName,
     lockedLanguageLabel,
+    lockedFusionSourceNames = [],
     isIntroVisible,
-}) => (
-    <ProposalStepHeader stepLabel={SET_UP_STUDY_STEP.label} heading={SET_UP_STUDY_STEP.heading}>
-        <Stack gap="lg">
-            <SetupIntro isVisible={isIntroVisible} />
-            <Stack gap="xl">
-                <StudyTitleField
-                    value={titleValue}
-                    error={titleError}
-                    onChange={onTitleChange}
-                    onBlur={onTitleBlur}
-                    isLocked={isTitleLocked}
-                />
-                <DataPartnerField form={form} isLocked={isOrgLocked} lockedOrgName={lockedOrgName} />
-                <ProgrammingLanguageField
-                    form={form}
-                    isLocked={isLanguageLocked}
-                    lockedLanguageLabel={lockedLanguageLabel}
-                />
+}) => {
+    // Every Data Partner of a saved fusion study, in one list. Empty for an ordinary study.
+    const lockedPartnerNames =
+        lockedFusionSourceNames.length > 0 ? [lockedOrgName ?? '', ...lockedFusionSourceNames] : []
+
+    return (
+        <ProposalStepHeader stepLabel={SET_UP_STUDY_STEP.label} heading={SET_UP_STUDY_STEP.heading}>
+            <Stack gap="lg">
+                <SetupIntro isVisible={isIntroVisible} />
+                <Stack gap="xl">
+                    <StudyTitleField
+                        value={titleValue}
+                        error={titleError}
+                        onChange={onTitleChange}
+                        onBlur={onTitleBlur}
+                        isLocked={isTitleLocked}
+                    />
+                    <FusionField form={form} isLocked={isOrgLocked} lockedPartnerNames={lockedPartnerNames} />
+                    <DataPartnerField
+                        form={form}
+                        isLocked={isOrgLocked}
+                        lockedOrgName={lockedOrgName}
+                        isLockedFusion={lockedPartnerNames.length > 0}
+                    />
+                    <ProgrammingLanguageField
+                        form={form}
+                        isLocked={isLanguageLocked}
+                        lockedLanguageLabel={lockedLanguageLabel}
+                    />
+                </Stack>
             </Stack>
-        </Stack>
-    </ProposalStepHeader>
-)
+        </ProposalStepHeader>
+    )
+}

@@ -15,6 +15,7 @@ import { OutputsPendingScreen } from './outputs-pending-screen'
 import { OutputsFeedbackScreen } from './outputs-feedback-screen'
 import { SharedOutputsScreen } from './shared-outputs-screen'
 import { ReviewerOutputsPendingScreen } from './reviewer-outputs-pending-screen'
+import { ReviewerOutputsWaitingScreen } from './reviewer-outputs-waiting-screen'
 import { ReviewerOutputsErroredScreen } from './reviewer-outputs-errored-screen'
 import { ReviewerOutputsAvailableScreen } from './reviewer-outputs-available-screen'
 import { ReviewerOutputsDecidedScreen } from './reviewer-outputs-decided-screen'
@@ -42,6 +43,7 @@ export const SCREEN_COMPONENTS: Record<ScreenId, ScreenComponent> = {
     'reviewer-code-review': ReviewerCodeReviewScreen,
     'reviewer-code-feedback': ReviewerCodeFeedbackScreen,
     'reviewer-outputs-pending': ReviewerOutputsPendingScreen,
+    'reviewer-outputs-waiting': ReviewerOutputsWaitingScreen,
     'reviewer-outputs-errored': ReviewerOutputsErroredScreen,
     'reviewer-outputs-available': ReviewerOutputsAvailableScreen,
     'reviewer-outputs-decided': ReviewerOutputsDecidedScreen,

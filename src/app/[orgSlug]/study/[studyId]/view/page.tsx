@@ -6,6 +6,7 @@ import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { renderStudyScreen } from '../_screens/render-screen'
 import { researcherPageGuard } from '../researcher-page-guard'
 import { currentDb } from '@/server/request-context'
+import { researcherFacingSource } from '@/server/fusion/code'
 
 export const metadata: Metadata = { title: 'Study details' }
 
@@ -16,7 +17,8 @@ export default async function StudyView(props: { params: Promise<{ studyId: stri
     if (!guard.ok) return guard.render
     const { study } = guard
 
-    const rawStudyState = await rawStudyStateForStudy(studyId, currentDb())
+    const source = await researcherFacingSource(currentDb(), studyId)
+    const rawStudyState = await rawStudyStateForStudy(studyId, currentDb(), { sourceOrgId: source?.orgId })
     if (!rawStudyState) notFound()
 
     return renderStudyScreen({
@@ -24,5 +26,6 @@ export default async function StudyView(props: { params: Promise<{ studyId: stri
         raw: rawStudyState,
         study,
         orgSlug,
+        source,
     })
 }

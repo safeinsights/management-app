@@ -41,6 +41,7 @@ export const STATUS_LIFECYCLE: PillId[] = [
     'code-running',
     'code-errored',
     'outputs-awaiting',
+    'outputs-in-review',
     'outputs-need-review',
     'outputs-reviewed',
 ]

@@ -12,6 +12,7 @@ import { s3Available } from '@/tests/s3.helpers'
 import { db } from '@/database'
 import { pathForStudyJob } from '@/lib/paths'
 import { sendDataPartnerCodeErroredEmail, sendDataPartnerOutputsNeedReviewEmail } from '@/server/mailer'
+import { storeS3File } from '@/server/aws'
 import { fetchFileContents } from '@/server/storage'
 import { flushDeferred } from '@/tests/vitest.setup'
 
@@ -73,6 +74,20 @@ test.skipIf(!s3Available)('uploading results', async () => {
 
     const contents = await fetchFileContents(sr.path)
     expect(contents).toBeInstanceOf(Blob)
+})
+
+// Storage writes each field as an object tag and fails on one that is not a string.
+test('hands storage only the identifying fields of the job', async () => {
+    const { jobInfo } = await insertTestJobInfo()
+    const formData = new FormData()
+    formData.append('result', testUploadFile('r.txt', 'text/plain'))
+    const resp = await apiHandler.POST(new Request('http://localhost', { method: 'POST', body: formData }), {
+        params: Promise.resolve({ jobId: jobInfo.studyJobId }),
+    })
+
+    expect(resp.ok).toBe(true)
+    const { studyJobId, studyId, orgSlug } = jobInfo
+    expect(vi.mocked(storeS3File).mock.lastCall?.[0]).toEqual({ studyJobId, studyId, orgSlug })
 })
 
 // RUN-COMPLETE is committed before the email, and a retry reads as already announced, so a failed email

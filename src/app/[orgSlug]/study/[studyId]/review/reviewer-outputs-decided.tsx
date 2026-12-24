@@ -11,9 +11,10 @@ import { latestRunFeedback } from '@/lib/outputs-review'
 import { latestStatusAt } from '@/lib/study-job-status'
 import type { RawStudyState, StepNav } from '@/lib/study-screen'
 import { projectStudyState } from '@/lib/study-screen'
-import { latestSubmittedJobForStudy, priorCodeRunsForStudy, type LatestJobForStudy } from '@/server/db/queries'
+import { latestSubmittedJobForStudy, type LatestJobForStudy } from '@/server/db/queries'
 import type { OutputsDecisionFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import type { SelectedStudy } from '@/server/actions/study.actions'
+import { canReviewerOpenOutputs, priorRunsForReviewer } from '../_screens/reviewer-outputs'
 import { loadOutputsFeedback } from '../view/load-outputs-feedback'
 import { PageLayout } from '@/components/page-layout'
 
@@ -56,11 +57,12 @@ export async function ReviewerOutputsDecided({ study, raw, nav }: ReviewerOutput
     const labName = study.submittingLabName
     const { entries: feedbackEntries, feedbackLoadError } = await loadOutputsFeedback(study.id)
     const { reviewerName, decidedAt } = outputsDecisionAttribution(feedbackEntries, job.statusChanges)
-    const priorRuns = await priorCodeRunsForStudy(study.id, job.id)
+    const priorRuns = await priorRunsForReviewer(study, job.id)
 
     // A run closed out with nothing to decrypt must not ask for a key that cannot work; a
     // submission-time scan log does not count as an output (OTTER-524).
-    const hasDecryptableOutputs = jobHasDecryptableRunOutcome(job.files ?? [])
+    const hasDecryptableOutputs =
+        jobHasDecryptableRunOutcome(job.files ?? []) && (await canReviewerOpenOutputs(study, job.id))
 
     return (
         <Box bg={semanticColor('surface.page')}>

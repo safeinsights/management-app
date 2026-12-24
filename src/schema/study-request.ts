@@ -9,6 +9,11 @@ export const STUDY_TITLE_OVER_LIMIT_ERROR = overCharacterLimitError('Study title
 export const isTitleOverLimit = (title: string) => countCharacters(title) > STUDY_TITLE_MAX_CHARACTERS
 
 export const DATA_PARTNER_REQUIRED_ERROR = 'Select a Data Partner before continuing.'
+// A hub of this many legs is more than any planned study; the limit keeps the request bounded.
+export const FUSION_MAX_SOURCES = 8
+
+export const FUSION_SOURCES_REQUIRED_ERROR = 'Select two or more Data Partners for a fusion study.'
+export const FUSION_SOURCE_IS_DESTINATION_ERROR = 'A Data Partner cannot be combined with itself.'
 export const PROGRAMMING_LANGUAGE_REQUIRED_ERROR = 'Select a programming language before continuing.'
 
 // Measured trimmed so it matches the on-screen counter; the blank message is a parameter because
@@ -28,9 +33,18 @@ const step1FieldsObject = z.object({
     title: studyTitleField(STUDY_TITLE_BLANK_ERROR),
     orgSlug: z.string().min(1, { error: DATA_PARTNER_REQUIRED_ERROR }),
     language: z.enum(['R', 'PYTHON']).nullable(),
+    // Defaulted, not required: a rule on a field the page does not render is an error nobody can clear.
+    isFusion: z.boolean().default(false),
+    fusionSourceOrgSlugs: z.array(z.string()).default([]),
 })
 
 export const step1FieldsSchema = step1FieldsObject.superRefine((values, ctx) => {
+    if (values.isFusion && values.fusionSourceOrgSlugs.length === 0) {
+        ctx.addIssue({ code: 'custom', path: ['fusionSourceOrgSlugs'], message: FUSION_SOURCES_REQUIRED_ERROR })
+    }
+    if (values.isFusion && values.fusionSourceOrgSlugs.includes(values.orgSlug)) {
+        ctx.addIssue({ code: 'custom', path: ['fusionSourceOrgSlugs'], message: FUSION_SOURCE_IS_DESTINATION_ERROR })
+    }
     // Conditional because the language field renders nothing until a Data Partner is chosen; an
     // unconditional rule would flag a field that is not on the page (OTTER-647).
     if (values.orgSlug && values.language === null) {

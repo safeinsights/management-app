@@ -1,6 +1,6 @@
 'use server'
 
-import { DB } from '@/database/types'
+import { DB, type Language } from '@/database/types'
 import { type DBExecutor } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { countCharacters } from '@/lib/field-limits'
@@ -21,12 +21,17 @@ import { Kysely } from 'kysely'
 import { revalidatePath } from 'next/cache'
 import { v7 as uuidv7 } from 'uuid'
 import {
+    FUSION_SOURCE_IS_DESTINATION_ERROR,
+    PROGRAMMING_LANGUAGE_REQUIRED_ERROR,
     STUDY_TITLE_BLANK_ERROR,
     STUDY_TITLE_MAX_CHARACTERS,
     STUDY_TITLE_OVER_LIMIT_ERROR,
     draftStudyApiSchema,
+    FUSION_MAX_SOURCES,
 } from '@/schema/study-request'
 import { isDesignatedTestLab } from '@/server/db/test-lab'
+import { fusionParticipants, insertFusionParticipants, orgsWithoutCodeEnv } from '@/server/db/fusion'
+import { fusionEnabledOrgIds } from '@/server/db/fusion-flags'
 import { markCodeSubmitted, purgeProposalYjsDocsAfterFinalize, triggerCodeScan } from '@/server/study-submission'
 import { notifyStudyChanged } from '@/server/study-events'
 
@@ -45,7 +50,62 @@ const onSaveDraftStudyActionArgsSchema = z.object({
     orgSlug: z.string(),
     submittingOrgSlug: z.string(),
     studyInfo: draftStudyApiSchema,
+    // The other Data Partners of a fusion study. Absent or empty for an ordinary study.
+    fusionSourceOrgSlugs: z.array(z.string().min(1)).max(FUSION_MAX_SOURCES).optional(),
 })
+
+const FUSION_NOT_AVAILABLE = 'Fusion studies are not available for one of the selected organizations.'
+
+type FusionDraft = { destinationOrgId: string; submittedByOrgId: string; sourceOrgIds: string[]; language?: Language }
+
+// The live flags decide who may start a fusion study. Checked on the server because the form only
+// hides what a lab is not offered.
+async function assertFusionDraftAllowed(
+    db: DBExecutor,
+    { destinationOrgId, submittedByOrgId, sourceOrgIds, language }: FusionDraft,
+) {
+    if (new Set(sourceOrgIds).size !== sourceOrgIds.length || sourceOrgIds.includes(destinationOrgId)) {
+        throw new ActionFailure({ fusionSourceOrgSlugs: FUSION_SOURCE_IS_DESTINATION_ERROR })
+    }
+    const parties = [submittedByOrgId, destinationOrgId, ...sourceOrgIds]
+    const enabled = await fusionEnabledOrgIds(db, parties)
+    if (enabled.length !== parties.length) throw new ActionFailure({ fusionSourceOrgSlugs: FUSION_NOT_AVAILABLE })
+
+    // The destination's languages are what the form offered; every source has to run the same one.
+    if (!language) throw new ActionFailure({ language: PROGRAMMING_LANGUAGE_REQUIRED_ERROR })
+    const missing = await orgsWithoutCodeEnv(db, sourceOrgIds, language)
+    if (missing.length > 0) {
+        const names = missing.map((org) => org.name).join(', ')
+        throw new ActionFailure({ fusionSourceOrgSlugs: `${names} cannot run ${language} code.` })
+    }
+}
+
+// The sources were checked against the language the draft was created with, so a change is checked again.
+async function assertFusionSourcesRun(db: DBExecutor, studyId: string, language: Language | null) {
+    const sources = (await fusionParticipants(db, studyId)).filter((org) => org.role === 'source')
+    if (sources.length === 0 || !language) return
+    const missing = await orgsWithoutCodeEnv(
+        db,
+        sources.map((org) => org.orgId),
+        language,
+    )
+    if (missing.length > 0) {
+        const names = missing.map((org) => org.name).join(', ')
+        throw new ActionFailure({ language: `${names} cannot run ${language} code.` })
+    }
+}
+
+async function resolveFusionSourceOrgIds(db: DBExecutor, slugs: string[]) {
+    if (slugs.length === 0) return []
+    const rows = await db
+        .selectFrom('org')
+        .select(['id', 'slug'])
+        .where('slug', 'in', slugs)
+        .where('type', '=', 'enclave')
+        .execute()
+    if (rows.length !== new Set(slugs).size) throw new ActionFailure({ fusionSourceOrgSlugs: FUSION_NOT_AVAILABLE })
+    return rows.map((row) => row.id)
+}
 
 export const onSaveDraftStudyAction = new Action('onSaveDraftStudyAction', { performsMutations: true })
     .params(onSaveDraftStudyActionArgsSchema)
@@ -56,7 +116,19 @@ export const onSaveDraftStudyAction = new Action('onSaveDraftStudyAction', { per
         submittedByOrgId: (await findOrgIdBySlug(db, submittingOrgSlug, true)).orgId,
     }))
     .requireAbilityTo('create', 'Study')
-    .handler(async ({ db, params: { orgSlug, studyInfo }, session, orgId, submittedByOrgId }) => {
+    .handler(async ({ db, params, session, orgId, submittedByOrgId }) => {
+        const { orgSlug, studyInfo, fusionSourceOrgSlugs = [] } = params
+        const isFusion = fusionSourceOrgSlugs.length > 0
+        const sourceOrgIds = await resolveFusionSourceOrgIds(db, fusionSourceOrgSlugs)
+        if (isFusion) {
+            await assertFusionDraftAllowed(db, {
+                destinationOrgId: orgId,
+                submittedByOrgId,
+                sourceOrgIds,
+                language: studyInfo.language,
+            })
+        }
+
         const titleLength = countCharacters(studyInfo.title ?? '')
 
         if (titleLength > STUDY_TITLE_MAX_CHARACTERS) {
@@ -75,7 +147,13 @@ export const onSaveDraftStudyAction = new Action('onSaveDraftStudyAction', { per
 
         // Sole writer of the column. Stamped, not derived: a designation applies to studies made
         // from then on, so deriving it would extend a new one backwards over existing studies.
-        const isTestStudy = await isDesignatedTestLab(db, { dataPartnerId: orgId, researchLabId: submittedByOrgId })
+        // A fusion study is a test study only if every Data Partner in it designated the lab.
+        const designations = await Promise.all(
+            [orgId, ...sourceOrgIds].map((dataPartnerId) =>
+                isDesignatedTestLab(db, { dataPartnerId, researchLabId: submittedByOrgId }),
+            ),
+        )
+        const isTestStudy = designations.every(Boolean)
 
         await db
             .insertInto('study')
@@ -93,10 +171,13 @@ export const onSaveDraftStudyAction = new Action('onSaveDraftStudyAction', { per
                 submittedByOrgId,
                 containerLocation,
                 isTestStudy,
+                isFusion,
                 status: 'DRAFT',
             })
             .returning('id')
             .executeTakeFirstOrThrow()
+
+        if (isFusion) await insertFusionParticipants(db, { studyId, destinationOrgId: orgId, sourceOrgIds })
 
         await snapshotCodeEnv(db, studyId)
         await markStudyOpened(db, { studyId, userId, audience: 'researcher', seenAt: new Date() })
@@ -181,6 +262,7 @@ export const onUpdateDraftStudyAction = new Action('onUpdateDraftStudyAction', {
 
         // Autosave resends the language every time, so only an actual change may replace the snapshot.
         if (studyInfo.language !== undefined && studyInfo.language !== before?.language) {
+            await assertFusionSourcesRun(db, studyId, studyInfo.language)
             await snapshotCodeEnv(db, studyId)
         }
 
@@ -348,6 +430,7 @@ export const getDraftStudyAction = new Action('getDraftStudyAction')
                 'study.agreementDocPath',
                 'study.status',
                 'study.isTestStudy',
+                'study.isFusion',
                 'study.researcherId',
                 'study.orgId',
                 'study.submittedByOrgId',
@@ -379,6 +462,8 @@ export const getDraftStudyAction = new Action('getDraftStudyAction')
 
         return {
             ...study,
+            // Empty for an ordinary study.
+            fusionParticipants: study.isFusion ? await fusionParticipants(db, study.id) : [],
             mainCodeFileName: codeFiles.find((f) => f.fileType === 'MAIN-CODE')?.name,
             additionalCodeFileNames: codeFiles.filter((f) => f.fileType === 'SUPPLEMENTAL-CODE').map((f) => f.name),
         }

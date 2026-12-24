@@ -28,6 +28,9 @@ export default async function StudyEditPage(props: { params: Promise<{ studyId: 
                 status: study.status,
                 orgSlug: study.orgSlug,
                 orgName: study.orgName,
+                fusionSourceNames: study.fusionParticipants
+                    .filter((org) => org.role === 'source')
+                    .map((org) => org.name),
                 submittingLabName: study.submittingLabName,
                 descriptionDocPath: study.descriptionDocPath,
                 irbDocPath: study.irbDocPath,

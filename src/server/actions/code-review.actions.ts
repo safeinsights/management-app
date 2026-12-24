@@ -14,6 +14,8 @@ import { markStudyUpdated } from '@/server/db/mutations'
 import { purgeCodeReviewFeedbackYjsDoc } from '@/server/db/yjs-cleanup'
 import { deferred, onStudyCodeApproved, onStudyCodeChangesRequested } from '@/server/events'
 import { Action, z } from './action'
+import { participatingOrgIdsOf } from '@/server/db/fusion'
+import { decidingOrgFor } from '@/server/fusion/review'
 import { requireStudyAgreement } from '@/server/study-agreement'
 import { currentDb } from '@/server/request-context'
 import { approveJobCode } from '@/server/job-code-approval'
@@ -28,10 +30,10 @@ const purgeCodeReviewFeedbackYjsDocAfterSubmit = deferred(async (args: { jobId: 
     await purgeCodeReviewFeedbackYjsDoc(currentDb(), args)
 })
 
-async function claimInitialCodeReviewJob({ studyId }: { studyId: string }) {
+async function claimInitialCodeReviewJob({ studyId, sourceOrgId }: { studyId: string; sourceOrgId: string | null }) {
     // study.status stays APPROVED while code is (re)submitted, so job status is the only correct
     // gate. Counting submissions vs decisions keeps it immune to createdAt/v7-id tie ordering.
-    const job = await latestJobForStudyOrNull(studyId)
+    const job = await latestJobForStudyOrNull(studyId, { sourceOrgId })
     if (!job || !job.statusChanges.some((c) => isCodeUnderReviewStatus(c.status))) {
         throw new ActionFailure({ study: 'has no code submission to review.' })
     }
@@ -63,10 +65,11 @@ export const submitCodeReviewDecisionAction = new Action('submitCodeReviewDecisi
     .middleware(async ({ params: { studyId }, db }) => {
         const study = await db
             .selectFrom('study')
-            .select(['orgId', 'status', 'approvedAt', 'containerLocation'])
+            .select(['orgId', 'status', 'approvedAt', 'containerLocation', 'isFusion'])
+            .select((eb) => participatingOrgIdsOf(eb.ref('study.id')).as('participatingOrgIds'))
             .where('id', '=', studyId)
             .executeTakeFirstOrThrow(throwNotFound('study'))
-        return { study, orgId: study.orgId }
+        return { study, orgId: study.orgId, participatingOrgIds: study.participatingOrgIds }
     })
     .requireAbilityTo('review', 'Study')
     .middleware(requireStudyAgreement(({ params }) => params.studyId))
@@ -79,7 +82,10 @@ export const submitCodeReviewDecisionAction = new Action('submitCodeReviewDecisi
             maxCharacters: REVIEW_FEEDBACK_MAX_CHARACTERS,
         })
 
-        const claimedJob = await claimInitialCodeReviewJob({ studyId })
+        // Each Data Partner of a fusion study reviews its own code, and only as a member.
+        const side = study.isFusion ? await decidingOrgFor(db, { studyId, session, orgSlug }) : null
+        const sourceOrgId = side?.role === 'source' ? side.orgId : null
+        const claimedJob = await claimInitialCodeReviewJob({ studyId, sourceOrgId })
 
         // The round of the code under review, so each round gets its own row under the
         // (studyJobId, reviewKind, round) unique index (OTTER-316/638).

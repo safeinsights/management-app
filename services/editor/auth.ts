@@ -13,6 +13,7 @@ import {
     parseVersionedStudyId,
     RESUBMISSION_NOTE_SUFFIX_RE,
     REVIEW_FEEDBACK_PREFIX,
+    REVIEW_FEEDBACK_SUFFIX_RE,
     STUDY_EVENTS_PREFIX,
     UUID_RE,
     type ProposalTextSlug,
@@ -28,7 +29,7 @@ export type { ProposalTextSlug, StudyStatusValue as StudyStatus }
 const UUID_LEN = 36
 
 export type ParsedDocumentName =
-    | { kind: 'review-feedback'; studyId: string; version: number }
+    | { kind: 'review-feedback'; studyId: string; version: number; orgId?: string }
     | { kind: 'code-review-feedback'; jobId: string }
     | { kind: 'outputs-review-feedback'; jobId: string }
     | { kind: 'proposal-fields'; studyId: string }
@@ -75,8 +76,14 @@ export function parseDocumentName(name: string): ParsedDocumentName | null {
     }
 
     if (name.startsWith(REVIEW_FEEDBACK_PREFIX)) {
-        const parsed = parseVersionedStudyId(name.slice(REVIEW_FEEDBACK_PREFIX.length))
-        return parsed ? { kind: 'review-feedback', ...parsed } : null
+        const remainder = name.slice(REVIEW_FEEDBACK_PREFIX.length)
+        if (remainder.length < UUID_LEN) return null
+        const studyId = remainder.slice(0, UUID_LEN)
+        if (!UUID_RE.test(studyId)) return null
+        const suffix = remainder.slice(UUID_LEN)
+        const m = REVIEW_FEEDBACK_SUFFIX_RE.exec(suffix)
+        if (!m) return null
+        return { kind: 'review-feedback', studyId, version: Number(m[1]), ...(m[2] ? { orgId: m[2] } : {}) }
     }
 
     if (!name.startsWith(PROPOSAL_PREFIX)) return null
@@ -102,16 +109,29 @@ export function parseDocumentName(name: string): ParsedDocumentName | null {
 // review-feedback-*, code-review-feedback-* and outputs-review-feedback-* documents are owned
 // by the reviewing org (DO). proposal-* documents are owned by the submitting lab.
 // study-events-* admits the lab always, and the DO only for a study the enclave may view.
-export function requiredOrgIdsForDocument(
-    parsed: ParsedDocumentName,
-    study: { org_id: string; submitted_by_org_id: string; status: StudyStatusValue },
-): string[] {
+// A fusion study has several Data Partners (participant_org_ids, empty otherwise): each hears the
+// study's events, and each owns the review-feedback document that names it and those of its own job.
+export type StudyForDocumentAuth = {
+    org_id: string
+    submitted_by_org_id: string
+    status: StudyStatusValue
+    participant_org_ids?: string[]
+    // Set when a job-keyed document belongs to a fusion source organization's job.
+    job_source_org_id?: string | null
+}
+
+export function requiredOrgIdsForDocument(parsed: ParsedDocumentName, study: StudyForDocumentAuth): string[] {
+    const participants = study.participant_org_ids ?? []
     if (parsed.kind === 'study-events') {
         return ENCLAVE_VIEWABLE_STUDY_STATUS[study.status]
-            ? [study.submitted_by_org_id, study.org_id]
+            ? [...new Set([study.submitted_by_org_id, study.org_id, ...participants])]
             : [study.submitted_by_org_id]
     }
-    if (parsed.kind === 'review-feedback' || isJobKeyed(parsed)) return [study.org_id]
+    if (parsed.kind === 'review-feedback' && parsed.orgId) {
+        return participants.includes(parsed.orgId) ? [parsed.orgId] : []
+    }
+    if (isJobKeyed(parsed)) return [study.job_source_org_id ?? study.org_id]
+    if (parsed.kind === 'review-feedback') return [study.org_id]
     return [study.submitted_by_org_id]
 }
 
@@ -331,9 +351,17 @@ export async function authenticate(
 
     const studyId = await studyIdForDocument(parsed, deps.db)
 
-    const studyRow = await deps.db.query<{ org_id: string; submitted_by_org_id: string; status: StudyStatusValue }>(
-        'SELECT org_id, submitted_by_org_id, status FROM study WHERE id = $1',
-        [studyId],
+    const studyRow = await deps.db.query<StudyForDocumentAuth>(
+        `SELECT study.org_id, study.submitted_by_org_id, study.status,
+                COALESCE(
+                    (SELECT array_agg(fso.org_id::text) FROM fusion_study_org fso WHERE fso.study_id = study.id),
+                    '{}'
+                ) AS participant_org_ids,
+                study_job.source_org_id AS job_source_org_id
+           FROM study
+           LEFT JOIN study_job ON study_job.id = $2
+          WHERE study.id = $1`,
+        [studyId, isJobKeyed(parsed) ? parsed.jobId : null],
     )
     const study = studyRow.rows[0]
     if (!study) throw new AuthFailureError('STUDY_NOT_FOUND', 'study not found')

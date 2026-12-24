@@ -7,7 +7,8 @@ import { StudyPageHeader } from '@/components/study/study-page-header'
 import { REVIEW_OUTPUTS_STEP } from '@/components/study/proposal-step-header'
 import { latestStatusAt } from '@/lib/study-job-status'
 import { projectStudyState } from '@/lib/study-screen'
-import { latestSubmittedJobForStudy, priorCodeRunsForStudy } from '@/server/db/queries'
+import { latestSubmittedJobForStudy } from '@/server/db/queries'
+import { priorRunsForReviewer, reviewJobIdFor } from './reviewer-outputs'
 import type { ScreenComponentProps } from './types'
 
 const AvailableBanner = ({ availableAt, labName }: { availableAt: Date | string | null; labName: string }) => {
@@ -47,13 +48,14 @@ export async function ReviewerOutputsAvailableScreen({
 
     const labName = study.submittingLabName
     const availableAt = latestStatusAt(job.statusChanges, 'RUN-COMPLETE')
-    const priorRuns = await priorCodeRunsForStudy(study.id, job.id)
+    const priorRuns = await priorRunsForReviewer(study, job.id)
 
     return (
         <OutputsReviewPanel
             orgSlug={orgSlug}
             studyId={study.id}
             job={job}
+            reviewJobId={reviewJobIdFor(raw, job.id)}
             priorRuns={priorRuns}
             labName={labName}
             header={<StudyPageHeader study={study} step={REVIEW_OUTPUTS_STEP} />}

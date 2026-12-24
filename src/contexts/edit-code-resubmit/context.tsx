@@ -22,6 +22,9 @@ import { useResubmissionNoteDraft } from '@/hooks/use-resubmission-note-draft'
 import { useYjsWebsocket } from '@/lib/realtime/yjs-websocket-context'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
 
+/** The main file is absent when only sources of a fusion study are resubmitted. */
+export type ResubmittedCode = Pick<Parameters<typeof resubmitStudyCodeAction>[0], 'mainFileName' | 'fusionSources'>
+
 interface EditCodeResubmitContextValue {
     studyId: string
     orgName: string
@@ -30,7 +33,7 @@ interface EditCodeResubmitContextValue {
     isSaving: boolean
     lastSavedAt: Date | null
     /** False when the submit did not start: the note is invalid or not synced with the shared draft. */
-    resubmit: (args: { mainFileName: string }) => boolean
+    resubmit: (code: ResubmittedCode) => boolean
     isSubmitting: boolean
     /** True until the note holds the shared draft; a submit before that would send a stale note. */
     isAwaitingSavedNote: boolean
@@ -73,15 +76,16 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     } = useResubmissionNoteDraft({ studyId, initialNote, saveAction: saveCodeResubmissionNoteDraftAction })
 
     const submitMutation = useMutation({
-        mutationFn: (args: { mainFileName: string }) =>
+        mutationFn: (code: ResubmittedCode) =>
             resubmitStudyCodeAction({
+                ...code,
                 studyId,
-                mainFileName: args.mainFileName,
                 resubmissionNote: readNote(),
                 originTabId: tabId,
             }),
         // The round keeps its job id, so cached previews of its replaced files have to go.
-        invalidates: (_, data) => (data ? [queryKeys.job(data.studyJobId)] : []),
+        invalidates: (_, data) =>
+            data ? [...data.studyJobIds.map(queryKeys.job), queryKeys.fusionSourceFiles(studyId)] : [],
         onSuccess: ({ ideChangesMayBeMissing }) => {
             markNoteSubmitted()
             showToast({ category: 'success', title: CODE_SUBMIT_SUCCESS_TITLE, message: '' })
@@ -98,10 +102,10 @@ export function EditCodeResubmitProvider({ children, studyId, orgName, initialNo
     const { submit: submitOnce, isSubmitting } = useSubmitOnce(submitMutation)
 
     const resubmit = useCallback(
-        (args: { mainFileName: string }) => {
+        (code: ResubmittedCode) => {
             if (!canSubmitNote()) return false
             if (noteForm.validate().hasErrors) return false
-            submitOnce(args)
+            submitOnce(code)
             return true
         },
         [canSubmitNote, noteForm, submitOnce],

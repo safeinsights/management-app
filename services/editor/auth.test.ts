@@ -149,6 +149,51 @@ describe('parseDocumentName', () => {
     })
 })
 
+describe('requiredOrgIdsForDocument for a fusion study', () => {
+    const ORG_ID = '0193e1c0-7b1a-7000-8000-00000000000b'
+    const study = {
+        org_id: 'do-org',
+        submitted_by_org_id: 'lab-org',
+        status: 'PENDING-REVIEW' as const,
+        participant_org_ids: ['do-org', ORG_ID],
+    }
+
+    it('sends study events to every Data Partner once the study is submitted', () => {
+        expect(requiredOrgIdsForDocument({ kind: 'study-events', studyId: STUDY_ID }, study)).toEqual([
+            'lab-org',
+            'do-org',
+            ORG_ID,
+        ])
+        expect(
+            requiredOrgIdsForDocument({ kind: 'study-events', studyId: STUDY_ID }, { ...study, status: 'DRAFT' }),
+        ).toEqual(['lab-org'])
+    })
+
+    it('gives a review document to the Data Partner it names, and to nobody if that is not a participant', () => {
+        const doc = { kind: 'review-feedback' as const, studyId: STUDY_ID, version: 1 }
+
+        expect(requiredOrgIdsForDocument({ ...doc, orgId: ORG_ID }, study)).toEqual([ORG_ID])
+        expect(requiredOrgIdsForDocument({ ...doc, orgId: 'someone-else' }, study)).toEqual([])
+        expect(requiredOrgIdsForDocument({ ...doc, orgId: ORG_ID }, { ...study, participant_org_ids: [] })).toEqual([])
+    })
+
+    it("gives a source's code review document to that source alone", () => {
+        const doc = { kind: 'code-review-feedback' as const, jobId: JOB_ID }
+
+        expect(requiredOrgIdsForDocument(doc, { ...study, job_source_org_id: ORG_ID })).toEqual([ORG_ID])
+        expect(requiredOrgIdsForDocument(doc, { ...study, job_source_org_id: null })).toEqual(['do-org'])
+    })
+
+    it('parses the organization out of a fusion review document name', () => {
+        expect(parseDocumentName(`review-feedback-${STUDY_ID}-v3-org-${ORG_ID}`)).toEqual({
+            kind: 'review-feedback',
+            studyId: STUDY_ID,
+            version: 3,
+            orgId: ORG_ID,
+        })
+    })
+})
+
 describe('requiredOrgIdsForDocument', () => {
     const study = { org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' as const }
 
@@ -314,7 +359,7 @@ describe('authenticate', () => {
     it('passes a DO member opening their DO review-feedback document', async () => {
         const db = dbFromScripts(async (text) => {
             if (text.includes('FROM "user"')) return { rows: [{ id: 'do-user' }], rowCount: 1 }
-            if (text.includes('FROM study WHERE'))
+            if (text.includes('FROM study'))
                 return {
                     rows: [{ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' }],
                     rowCount: 1,
@@ -345,7 +390,7 @@ describe('authenticate', () => {
         const verifyToken = vi.fn(async () => ({ sub: 'u' }))
         const db = dbFromScripts(async (text) => {
             if (text.includes('FROM "user"')) return { rows: [{ id: 'u' }], rowCount: 1 }
-            if (text.includes('FROM study WHERE'))
+            if (text.includes('FROM study'))
                 return {
                     rows: [{ org_id: 'do-org', submitted_by_org_id: 'lab-org', status: 'PENDING-REVIEW' }],
                     rowCount: 1,

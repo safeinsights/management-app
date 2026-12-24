@@ -34,6 +34,7 @@ export function dashboardRawStateFromRow(study: StudyRow): RawStudyState {
         additionalNotes: study.additionalNotes,
         hasStep2CollabDoc: !!study.hasStep2CollabDoc,
         jobs: job ? [job] : [],
+        outputsReviewTurn: study.outputsReviewTurn,
     }
 }
 

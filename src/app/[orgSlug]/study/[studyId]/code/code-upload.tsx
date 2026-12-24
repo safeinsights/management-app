@@ -15,6 +15,7 @@ interface CodeUploadPageProps {
     isFirstVisit: boolean
     videoDurationMinutes: number | null
     isEditable: boolean
+    isFusion?: boolean
     nav: StepNav
 }
 
@@ -25,6 +26,7 @@ export function CodeUploadPage({
     isFirstVisit,
     videoDurationMinutes,
     isEditable,
+    isFusion = false,
     nav,
 }: CodeUploadPageProps) {
     const router = useRouter()
@@ -41,6 +43,7 @@ export function CodeUploadPage({
             isFirstVisit={isFirstVisit}
             videoDurationMinutes={videoDurationMinutes}
             isEditable={isEditable}
+            isFusion={isFusion}
             nav={nav}
             onSubmitSuccess={onSubmitSuccess}
             presence={<CodeSubmissionPresence provider={presence.provider} />}

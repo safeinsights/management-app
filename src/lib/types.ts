@@ -9,9 +9,12 @@ export type UUID = string
 
 export type EnclaveSettings = {
     publicKey: string
+    fusionEnabled?: boolean
 }
 
-export type LabSettings = Record<string, never>
+export type LabSettings = {
+    fusionEnabled?: boolean
+}
 
 export type EnclaveOrg = {
     type: 'enclave'

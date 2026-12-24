@@ -195,17 +195,18 @@ cascade with the `?from=` cases removed (those became routing, not screen-select
 
 | #   | When                                                                                | Screen                       |
 | --- | ----------------------------------------------------------------------------------- | ---------------------------- |
-| 1   | `awaitingFilesDecisionOnError`                                                      | `reviewer-outputs-errored`   |
-| 2   | `resultsDisplayStatus === 'RUN-COMPLETE'`                                           | `reviewer-outputs-available` |
-| 3   | `hasResults`                                                                        | `reviewer-outputs-decided`   |
-| 4   | `codeDecision === 'CODE-APPROVED'` (from approval onward, stage or not — OTTER-673) | `reviewer-outputs-pending`   |
-| 5   | `codeDecision !== null` (only via `/review/code` for CODE-APPROVED, walking back)   | `reviewer-code-feedback`     |
-| 6   | `codeAwaitingDecision`                                                              | `reviewer-code-review`       |
-| 7   | `!hasSubmittedCode && status` ∈ `APPROVED`/`REJECTED`/`CHANGE-REQUESTED`            | `reviewer-proposal-feedback` |
-| 8   | `status === 'PENDING-REVIEW'`                                                       | `reviewer-proposal-review`   |
-| 9   | fallback                                                                            | `study-overview`             |
+| 1   | `isOutputsReviewElsewhere` (fusion studies: another Data Partner decides next)      | `reviewer-outputs-waiting`   |
+| 2   | `awaitingFilesDecisionOnError`                                                      | `reviewer-outputs-errored`   |
+| 3   | `resultsDisplayStatus === 'RUN-COMPLETE'`                                           | `reviewer-outputs-available` |
+| 4   | `hasResults`                                                                        | `reviewer-outputs-decided`   |
+| 5   | `codeDecision === 'CODE-APPROVED'` (from approval onward, stage or not — OTTER-673) | `reviewer-outputs-pending`   |
+| 6   | `codeDecision !== null` (only via `/review/code` for CODE-APPROVED, walking back)   | `reviewer-code-feedback`     |
+| 7   | `codeAwaitingDecision`                                                              | `reviewer-code-review`       |
+| 8   | `!hasSubmittedCode && status` ∈ `APPROVED`/`REJECTED`/`CHANGE-REQUESTED`            | `reviewer-proposal-feedback` |
+| 9   | `status === 'PENDING-REVIEW'`                                                       | `reviewer-proposal-review`   |
+| 10  | fallback                                                                            | `study-overview`             |
 
-`reviewer-outputs-errored` (#1) has two shapes, decided by whether the job carries an encrypted
+`reviewer-outputs-errored` (#2) has two shapes, decided by whether the job carries an encrypted
 artifact describing the run's own outcome: an `ENCRYPTED-RESULT`, or an encrypted error log
 (OTTER-524). With one, the reviewer enters their security key as usual. With none, a run that failed
 before producing anything, there is nothing a key could open, so the screen skips the key step and
@@ -247,7 +248,7 @@ text is never echoed, which keeps AWS and deployment detail off a screen another
 A job holding both a readable log and a recognized reason shows the single OTTER-769 sentence
 instead, since the reason it would otherwise name is in the log the key opens.
 
-`reviewer-outputs-decided` (#3) hides its post-decision `View outputs again` key form when the job
+`reviewer-outputs-decided` (#4) hides its post-decision `View outputs again` key form when the job
 holds no encrypted artifact describing the run's outcome, for the same reason: an errored run can now
 be closed out having produced nothing, and returning here would ask for a key no key holder could
 satisfy. It is the same gate as the errored screen, on the same predicate. A decided job whose sole
@@ -256,16 +257,16 @@ run's outputs and a submission-time scan log is not one. Only the key form goes:
 card stays, with the latest run's `Reviewer feedback` inside it, so the decision's feedback is never
 hidden behind the key. Earlier runs' feedback is shown only in their code run history rows.
 
-Precedence notes: errored/available/decided form a priority chain (#1–#3) — an errored run with no
+Precedence notes: errored/available/decided form a priority chain (#2–#4) — an errored run with no
 decision is claimed first, then an undecided completed run, then any remaining `hasResults` state
-(which, by exclusion, is always a decided result — OTTER-677); `isExecuting` (#4) out-ranks a
-present code decision (#5 — `CODE-APPROVED` is always present once execution starts); and the
+(which, by exclusion, is always a decided result — OTTER-677); `isExecuting` (#5) out-ranks a
+present code decision (#6 — `CODE-APPROVED` is always present once execution starts); and the
 proposal-feedback rule is gated on `!hasSubmittedCode` so the code rules own the screen once code
 exists.
 
-**OTTER-727 — the hidden agreements gate.** A `reviewer-agreements` rule used to sit between #5 and
-#6, claiming `codeAwaitingDecision && !reviewerAgreementsAcked` so a Data Partner had to ack before
-the review page rendered. It was removed when the Agreements page was hidden: #6 now owns the whole
+**OTTER-727 — the hidden agreements gate.** A `reviewer-agreements` rule used to sit between #6 and
+#7, claiming `codeAwaitingDecision && !reviewerAgreementsAcked` so a Data Partner had to ack before
+the review page rendered. It was removed when the Agreements page was hidden: #7 now owns the whole
 `codeAwaitingDecision` state (its predicate is the same one minus the ack clause). The `ScreenId`,
 its `SCREEN_COMPONENTS` entry and `_screens/reviewer-agreements-screen.tsx` are deliberately
 **retained but unreachable** — restoring the gate means re-adding that one rule entry (plus the
@@ -348,15 +349,15 @@ Edit proposal. Of the proposal pages, only the draft's Step 2 steps back to Step
 
 **Reviewer table:**
 
-| Screen                                   | back → (`Previous step`, subtle) | forward (solid)                                                            |
-| ---------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
-| `reviewer-proposal-review`               | —                                | — (`Submit decision` is the form's)                                        |
-| `reviewer-proposal-feedback`             | —                                | code submitted: `Next step` → `/review/code`; else `Back to my studies`    |
-| `reviewer-agreements`                    | —                                | — (unreachable since OTTER-727)                                            |
-| `reviewer-code-review`                   | `/review/proposal`               | — (`Submit decision` is the form's)                                        |
-| `reviewer-code-feedback`                 | `/review/proposal`               | CODE-APPROVED: `Next step` → `/review` (always); else `Back to my studies` |
-| `reviewer-outputs-pending`, `-decided`   | `/review/code`                   | `Back to my studies`                                                       |
-| `reviewer-outputs-errored`, `-available` | `/review/code`                   | — (`View` / `Submit decision` are the panel's)                             |
+| Screen                                             | back → (`Previous step`, subtle) | forward (solid)                                                            |
+| -------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------- |
+| `reviewer-proposal-review`                         | —                                | — (`Submit decision` is the form's)                                        |
+| `reviewer-proposal-feedback`                       | —                                | code submitted: `Next step` → `/review/code`; else `Back to my studies`    |
+| `reviewer-agreements`                              | —                                | — (unreachable since OTTER-727)                                            |
+| `reviewer-code-review`                             | `/review/proposal`               | — (`Submit decision` is the form's)                                        |
+| `reviewer-code-feedback`                           | `/review/proposal`               | CODE-APPROVED: `Next step` → `/review` (always); else `Back to my studies` |
+| `reviewer-outputs-pending`, `-waiting`, `-decided` | `/review/code`                   | `Back to my studies`                                                       |
+| `reviewer-outputs-errored`, `-available`           | `/review/code`                   | — (`View` / `Submit decision` are the panel's)                             |
 
 `/submitted` is the anchor every code-phase "Previous step" walks back to, so it pins
 `proposal-feedback` (`renderScreenById`) rather than going through `resolveScreen`, which would
@@ -390,7 +391,7 @@ stays `APPROVED` through submission, so the answer comes from the job statuses, 
 Post-decision editing lives on `/resubmit`, gated by `canResearcherResubmitCode`, which requires a
 resubmission note. Both rules are enforced server-side as well as in the page:
 `requireUnsubmittedCodeRound` guards `submitStudyCodeAction`, and `requireChangeableCodeFiles`
-guards every delete, main-file and IDE-launch action (`server/study-code-gate.ts`). Its rule,
+guards every delete and main-file action, and IDE launch through `requireLaunchableIde` (`server/study-code-gate.ts`). Its rule,
 `canResearcherChangeCodeFiles`, is the union of the two plus a `DRAFT`, whose Explore example data
 tab launches the IDE before the proposal is submitted; a proposal under review, needing revision or
 declined cannot change files. Uploads have their own guard, `requireUploadableCodeFiles`
@@ -398,6 +399,38 @@ declined cannot change files. Uploads have their own guard, `requireUploadableCo
 The one exception: while a round reopened by Edit code is in draft (`isCodeResubmissionInDraft`:
 `nextCodeRoundInDraft` and `canResearcherResubmitCode`), `/code` redirects to `/resubmit`, where that
 round is resubmitted, instead of showing the decided round view-only (OTTER-1073).
+
+### Fusion studies: one job per Data Partner
+
+Each source of a fusion study has its own job and is decided on its own, so the state machine runs on
+one side at a time. The researcher's `/view`, `/view/code` and `/submitted` follow
+`researcherFacingSource` (`server/fusion/code.ts`): a source that asked for changes first; then, once
+the study's own code is approved, a source still reviewing; otherwise the study's own code. The
+researcher dashboard row applies the same rule (`isResearcherFacingJob`, `server/db/latest-job.ts`).
+
+`/resubmit` is open while any side may be resubmitted (`resubmittableCode`). It shows the files, the
+feedback and the one note for exactly those sides; the others keep their code and their approval.
+A source's files have guards of their own: `requireChangeableSourceFiles` and
+`requireUploadableSourceFiles`. The IDE holds every side's files, so `requireLaunchableIde` opens it
+while any side may change.
+
+When a run fails, every side's job ends `JOB-ERRORED` and the destination's reviewers get the errored
+outputs screen. Besides a decision it offers `Run again` (`server/fusion/run-again.ts`), which keeps
+every approval. Each side gets a new job of the same round (`repeatApprovedJob`), because the errored
+facts above are read as a set and would stay true on the old one. The new job copies the approved code
+and the original submission and approval rows; the failed job stays undecided in the code run history.
+`Run again` is gone once a Data Partner has decided on the failed run's outputs.
+
+**Outputs review.** Only the destination's job has outputs, and every Data Partner decides on them
+(`server/fusion/outputs.ts`): the destination first, then the sources in any order. Each decision is a
+`fusion_review_decision` row on the destination's job. The first decision not to share, or the last
+approval, writes one comment with everyone's feedback and closes every side's job with the same `FILES-*`
+row. Until then the lab sees **Awaiting outputs**. `outputsReviewTurn` is where that stands for the Data
+Partner looking at the study: `not-ready` (its own side finished before the destination, so its
+`RUN-COMPLETE` is ignored and the code still reads as running), `waiting`, `open` or `decided`. It is
+`open` for an ordinary study. `waiting` and `decided` show `reviewer-outputs-waiting` and the badge
+**Outputs in review**. A source can open the files only after the destination approved them, so a run the
+destination withheld is never readable by a source, also not from the code run history.
 
 `Back to my studies` always goes to the personal `/dashboard` (My studies), for both roles. The spec
 routes this exit to one fixed destination, never back to the entry point, so neither the page nor

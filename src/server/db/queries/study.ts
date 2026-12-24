@@ -2,6 +2,7 @@ import { type Expression, sql } from 'kysely'
 import { type DBExecutor, jsonArrayFrom } from '@/database'
 import { throwNotFound } from '@/lib/errors'
 import { currentDb } from '@/server/request-context'
+import { isResearcherFacingJob, isReviewerFacingJob, researcherFacingRank } from '@/server/db/latest-job'
 import { hasStep2CollabDocSql } from '@/server/db/step2-collab-doc'
 import { StudyJobStatus, StudyReviewCommentEntryType, StudyReviewCommentKind } from '@/database/types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
@@ -57,8 +58,20 @@ export const upcomingResubmissionNoteVersion = async (studyId: string): Promise<
 export const upcomingCodeResubmissionNoteVersion = (studyId: string): Promise<number> =>
     nextReviewCommentVersion(currentDb(), studyId, 'CODE', 'RESUBMISSION-NOTE')
 
-export const getProposalFeedbackForStudy = async (studyId: string) =>
+// Which Data Partner each proposal decision of a fusion study is from, oldest first.
+const fusionProposalDeciders = (studyId: string) =>
     currentDb()
+        .selectFrom('fusionReviewDecision')
+        .innerJoin('org', 'org.id', 'fusionReviewDecision.orgId')
+        .select(['fusionReviewDecision.round', 'fusionReviewDecision.decidedByUserId as userId', 'org.name as orgName'])
+        .where('fusionReviewDecision.studyId', '=', studyId)
+        .where('fusionReviewDecision.stage', '=', 'PROPOSAL')
+        .orderBy('fusionReviewDecision.decidedAt', 'asc')
+        .orderBy('fusionReviewDecision.id', 'asc')
+        .execute()
+
+export const getProposalFeedbackForStudy = async (studyId: string) => {
+    const rows = await currentDb()
         .selectFrom('studyProposalComment')
         .innerJoin('user as author', 'author.id', 'studyProposalComment.authorId')
         .select([
@@ -74,7 +87,20 @@ export const getProposalFeedbackForStudy = async (studyId: string) =>
         ])
         .where('studyProposalComment.studyId', '=', studyId)
         .orderBy('studyProposalComment.createdAt', 'desc')
+        .orderBy('studyProposalComment.id', 'desc')
         .execute()
+
+    // A comment does not record its organization. Each decision writes one comment, so a reviewer's
+    // comments in a round pair off with that reviewer's decisions in the order they were made.
+    const deciders = await fusionProposalDeciders(studyId)
+    const orgNameOf = new Map<string, string>()
+    for (const row of [...rows].reverse()) {
+        if (row.entryType !== 'REVIEWER-FEEDBACK') continue
+        const at = deciders.findIndex((d) => d.round === row.version && d.userId === row.authorId)
+        if (at >= 0) orgNameOf.set(row.id, deciders.splice(at, 1)[0].orgName)
+    }
+    return rows.map((row) => ({ ...row, orgName: orgNameOf.get(row.id) ?? null }))
+}
 
 // Users who wrote one of `statuses` on any job of the study; enclave run statuses have no user.
 function jobStatusUserIds(db: DBExecutor, studyId: StudyIdOperand, statuses: readonly StudyJobStatus[]) {
@@ -209,7 +235,13 @@ export async function getInfoForStudyId(studyId: string, throwIfNotFound = true)
 
 // Soft-delete applies to DRAFTs only and is scoped to dashboard listings; direct reads by id stay
 // lifecycle-agnostic, so stale editor tabs and bookmarked URLs remain a known gap.
-export function fetchStudyQuery(db: DBExecutor) {
+// `researcherFacing` follows the source of a fusion study that holds it up, as the researcher's pages do.
+// `reviewerOrgIds` follows a source's own job for the Data Partners that are sources of a fusion study.
+export function fetchStudyQuery(
+    db: DBExecutor,
+    { researcherFacing = false, reviewerOrgIds = [] }: { researcherFacing?: boolean; reviewerOrgIds?: string[] } = {},
+) {
+    const isFollowedJob = researcherFacing ? isResearcherFacingJob : isReviewerFacingJob(reviewerOrgIds)
     return db
         .selectFrom('study')
         .where('study.deletedAt', 'is', null)
@@ -219,9 +251,12 @@ export function fetchStudyQuery(db: DBExecutor) {
                     .selectFrom('studyJob')
                     .select(['studyJob.studyId', 'studyJob.id as jobId', 'studyJob.createdAt as studyJobCreatedAt'])
                     .select(['studyJob.round as jobRound', 'studyJob.currentStatus as jobCurrentStatus'])
+                    .select('studyJob.sourceOrgId')
+                    .where(isFollowedJob)
                     .distinctOn('studyId')
                     .orderBy('studyId')
-                    // The same rule as latestJobQuery: highest round, then newest id.
+                    .orderBy(researcherFacingRank, 'desc')
+                    // The same rule as latestJobQuery: the study's own jobs, highest round, then newest id.
                     .orderBy('studyJob.round', 'desc')
                     .orderBy('studyJob.id', 'desc')
                     .as('latestStudyJob'),

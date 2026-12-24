@@ -55,7 +55,7 @@ import { purgeReviewFeedbackYjsDocBeforeAt } from '@/server/db/yjs-cleanup'
 import { lexicalJson } from '@/lib/lexical'
 import { REVIEW_FEEDBACK_FIELD_TITLE, REVIEW_FEEDBACK_MAX_CHARACTERS } from '@/lib/proposal-review'
 import { overCharacterLimitError } from '@/lib/field-limits'
-import { proposalFieldsDocName } from '@/lib/collaboration-documents'
+import { proposalFieldsDocName, reviewFeedbackDocNameForVersion } from '@/lib/collaboration-documents'
 import { projectStudyState } from '@/lib/study-screen'
 import { dashboardRawStateFromRow } from '@/lib/study-screen/dashboard-raw-state'
 import { NOTHING_UNREAD } from '@/lib/nav/side-nav'
@@ -1844,7 +1844,11 @@ describe('submitProposalReviewAction', () => {
             })
             .execute()
 
-        await purgeReviewFeedbackYjsDocBeforeAt(db, { studyId: study.id, version: 1, beforeAt: before })
+        await purgeReviewFeedbackYjsDocBeforeAt(db, {
+            studyId: study.id,
+            docName: reviewFeedbackDocNameForVersion(study.id, 1),
+            beforeAt: before,
+        })
 
         const afterFirstPurge = await db
             .selectFrom('yjsDocument')
@@ -1863,7 +1867,11 @@ describe('submitProposalReviewAction', () => {
             })
             .execute()
 
-        await purgeReviewFeedbackYjsDocBeforeAt(db, { studyId: study.id, version: 1, beforeAt: before })
+        await purgeReviewFeedbackYjsDocBeforeAt(db, {
+            studyId: study.id,
+            docName: reviewFeedbackDocNameForVersion(study.id, 1),
+            beforeAt: before,
+        })
 
         const afterSecondPurge = await db
             .selectFrom('yjsDocument')

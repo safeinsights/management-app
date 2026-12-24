@@ -111,6 +111,7 @@ const SectionHeading: FC<SectionHeadingProps> = ({ description, fz, mih }) => (
 )
 
 type SectionLayoutProps = {
+    isVisible: boolean
     layout: YourFilesLayout
     description?: string
     launchControl: ReactNode
@@ -122,7 +123,9 @@ type SectionLayoutProps = {
  * Launch IDE button belong to that panel, so this renders the heading and the files alone. Explore
  * example data also sits inside the step card, but keeps Launch IDE on its own header row.
  */
-const SectionLayout: FC<SectionLayoutProps> = ({ layout, description, launchControl, body }) => {
+const SectionLayout: FC<SectionLayoutProps> = ({ isVisible, layout, description, launchControl, body }) => {
+    if (!isVisible) return null
+
     if (layout === 'explore') {
         return (
             <Stack gap="lg" data-testid="your-files-section">
@@ -167,6 +170,8 @@ type YourFilesSectionProps = {
     /** Sits under the section title; only /resubmit asks for one (OTTER-778). */
     description?: string
     layout?: YourFilesLayout
+    /** False leaves only the dialogs, for a page that launches the IDE for other files than these. */
+    showsFiles?: boolean
 }
 
 /**
@@ -185,6 +190,7 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
     showLaunchIde = true,
     description,
     layout = 'card',
+    showsFiles = true,
 }) => {
     // The dropzone and everything that opens it have to sit under one component.
     const openRef = useRef<() => void>(null)
@@ -211,7 +217,13 @@ export const YourFilesSection: FC<YourFilesSectionProps> = ({
 
     return (
         <>
-            <SectionLayout layout={layout} description={description} launchControl={launchControl} body={body} />
+            <SectionLayout
+                isVisible={showsFiles}
+                layout={layout}
+                description={description}
+                launchControl={launchControl}
+                body={body}
+            />
 
             <FileOrImagePreviewModal file={ide.viewingFile} onClose={ide.closeFileViewer} />
 

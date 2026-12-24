@@ -15,6 +15,9 @@ import { SUBMIT_CODE_ERROR_ID } from './submit-code-error'
 import { ProposalStepHeader, SUBMIT_CODE_STEP } from './proposal-step-header'
 import { SubmitCodeFaq } from './submit-code-faq'
 import { YourFilesSection } from './your-files-section'
+import { FusionSourceCodeSection } from './fusion-source-code-section'
+import { useFusionSourceCode } from '@/hooks/use-fusion-source-code'
+import { listNames } from '@/lib/utils'
 import { fontWeight } from '@/theme/tokens'
 import { submitCodeModalCopy } from '@/app/[orgSlug]/study/[studyId]/proposal/copy'
 
@@ -29,6 +32,8 @@ interface StudyCodeProps {
      * rather than defaulted, so a new mount has to decide rather than silently reopening the defect.
      */
     isEditable: boolean
+    /** A fusion study also collects code for each additional Data Partner. */
+    isFusion?: boolean
     nav: StepNav
     onSubmitSuccess?: () => void
     /** "Also editing" badges for the step header (OTTER-753). */
@@ -46,6 +51,9 @@ const SubmitCodeIntro: FC<{ dataPartnerName: string }> = ({ dataPartnerName }) =
         .
     </Text>
 )
+
+const fusionSourcesDescription = (destinationName: string) =>
+    `The files above run at ${destinationName}. Each additional Data Partner runs its own code, which is submitted for review together with them.`
 
 type SubmitCodeActionProps = {
     isVisible: boolean
@@ -118,6 +126,7 @@ export const StudyCode = ({
     isFirstVisit,
     videoDurationMinutes,
     isEditable,
+    isFusion = false,
     nav,
     onSubmitSuccess,
     presence,
@@ -136,7 +145,10 @@ export const StudyCode = ({
         footerRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
     }, [closeConfirm])
 
-    const ide = useIDEFiles({ studyId, onSubmitSuccess, onSubmitError: handleSubmitError })
+    const fusion = useFusionSourceCode({ studyId, isFusion })
+    // The code of a fusion study goes to every Data Partner at once.
+    const submittedTo = listNames([dataPartnerName, ...fusion.sources.map((source) => source.name)].sort())
+    const ide = useIDEFiles({ studyId, onSubmitSuccess, onSubmitError: handleSubmitError, fusion })
 
     // Read here rather than inside useIDEFiles: the IDE hook has no other reason to know about
     // legal documents, and the notice beside the button already carries the explanation.
@@ -183,6 +195,12 @@ export const StudyCode = ({
                     isEditable={isEditable}
                 />
 
+                <FusionSourceCodeSection
+                    fusion={fusion}
+                    description={fusionSourcesDescription(dataPartnerName)}
+                    isEditable={isEditable}
+                />
+
                 <div ref={footerRef}>
                     <SubmitCodeFooter
                         studyId={studyId}
@@ -200,7 +218,7 @@ export const StudyCode = ({
                 onClose={closeConfirm}
                 onConfirm={ide.submitDirectly}
                 isSubmitting={ide.isDirectSubmitting}
-                {...submitCodeModalCopy(dataPartnerName)}
+                {...submitCodeModalCopy(submittedTo)}
             />
         </>
     )

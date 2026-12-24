@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as apiHandler from './route'
 import { urlForStudyDocumentFile } from '@/server/storage'
 import { createTestProposalDraft, mockSessionWithTestData, setTestStudyStatus } from '@/tests/unit.helpers'
+import { insertTestFusionStudy } from '@/tests/fusion.helpers'
 
 // The route only reads the DB row for auth; stub the signed-URL helper so no S3 is needed.
 vi.mock(import('@/server/storage'), async (importOriginal) => {
@@ -37,5 +38,25 @@ describe('GET /dl/study-documents/[studyId]/[fileType]/[fileName] (OTTER-596)', 
         expect(resp.status).toBe(307)
         expect(resp.headers.get('location')).toBe('https://signed.example/description.pdf')
         expect(vi.mocked(urlForStudyDocumentFile)).toHaveBeenCalled()
+    })
+
+    it('redirects a reviewer of a source Data Partner of a fusion study', async () => {
+        const fusion = await insertTestFusionStudy()
+        await setTestStudyStatus(fusion.studyId, 'PENDING-REVIEW')
+
+        await mockSessionWithTestData({ orgSlug: fusion.source.org.slug, orgType: 'enclave' })
+        const resp = await apiHandler.GET(request(), params(fusion.studyId))
+
+        expect(resp.status).toBe(307)
+    })
+
+    it('still refuses a Data Partner that is not part of the fusion study', async () => {
+        const fusion = await insertTestFusionStudy()
+        await setTestStudyStatus(fusion.studyId, 'PENDING-REVIEW')
+
+        await mockSessionWithTestData({ orgType: 'enclave' })
+        const resp = await apiHandler.GET(request(), params(fusion.studyId))
+
+        expect(resp.status).toBe(401)
     })
 })

@@ -8,7 +8,7 @@ import {
 } from '@/lib/study-job-status'
 import { draftHasStep2Progress } from '@/lib/studies'
 import type { ResearcherScreenId, ScreenId } from './screens'
-import type { RawJob, RawStudyState, StudyState } from './state.types'
+import type { OutputsReviewTurn, RawJob, RawStudyState, StudyState } from './state.types'
 
 const has = (job: RawJob | undefined, statuses: readonly StudyJobStatus[]): boolean =>
     !!job && job.statusChanges.some((c) => statuses.includes(c.status))
@@ -45,8 +45,15 @@ const isNextCodeRoundInDraft = (jobs: ReadonlyArray<RawJob>): boolean => {
     return !!newest && newest.currentStatus === 'INITIATED' && newest.round > 1
 }
 
+// A source of a fusion study can finish first. Its run is still going until the destination has outputs.
+const withoutEarlyCompletion = (job: RawJob | undefined, turn: OutputsReviewTurn): RawJob | undefined =>
+    job && turn === 'not-ready'
+        ? { ...job, statusChanges: job.statusChanges.filter((change) => change.status !== 'RUN-COMPLETE') }
+        : job
+
 export function projectStudyState(raw: RawStudyState): StudyState {
-    const job = latestJob(raw.jobs)
+    const outputsReviewTurn = raw.outputsReviewTurn ?? 'open'
+    const job = withoutEarlyCompletion(latestJob(raw.jobs), outputsReviewTurn)
     const jobStatuses = new Set<StudyJobStatus>(job?.statusChanges.map((c) => c.status) ?? [])
 
     const hasLiveDecision = latestSubmittedJobHasLiveCodeDecision(job?.statusChanges ?? [])
@@ -94,6 +101,7 @@ export function projectStudyState(raw: RawStudyState): StudyState {
         resultsErrored,
         runErrored,
         resultsDisplayStatus,
+        outputsReviewTurn,
         resultsViewed: jobStatuses.has('RESULTS-VIEWED'),
         executionStage,
         nextCodeRoundInDraft: isNextCodeRoundInDraft(raw.jobs),
@@ -112,6 +120,11 @@ export const awaitingFilesDecisionOnError = (
 // hasOutputsDecision (@/lib/study-job-status), for the rule tables that read StudyState.
 export const isOutputsDecided = (s: Pick<StudyState, 'resultsApproved' | 'resultsRejected'>): boolean =>
     s.resultsApproved || s.resultsRejected
+
+// A run awaits its outputs decision, and the next one to decide is another Data Partner of a fusion study.
+export const isOutputsReviewElsewhere = (
+    s: Pick<StudyState, 'hasResults' | 'resultsApproved' | 'resultsRejected' | 'outputsReviewTurn'>,
+): boolean => s.hasResults && !isOutputsDecided(s) && s.outputsReviewTurn !== 'open'
 
 // Shared by the rule table and the screen's render guard so the two cannot drift (OTTER-695/697).
 export const isFeedbackOnlyOutcome = (s: Pick<StudyState, 'resultsRejected'>): boolean => s.resultsRejected

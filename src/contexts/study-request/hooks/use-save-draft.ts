@@ -52,6 +52,7 @@ export function useSaveDraft({ studyId, submittingOrgSlug, onStudyCreated }: Use
                         orgSlug: formValues.orgSlug,
                         studyInfo: { ...draftInfo, title },
                         submittingOrgSlug,
+                        fusionSourceOrgSlugs: formValues.isFusion ? formValues.fusionSourceOrgSlugs : [],
                     }),
                 )
             }

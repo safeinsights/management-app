@@ -21,6 +21,8 @@ export interface DraftStudyData {
     agreementDocPath?: string | null
     mainCodeFileName?: string | null
     additionalCodeFileNames?: string[]
+    /** The other Data Partners of a fusion study; absent or empty for an ordinary one. */
+    fusionSourceNames?: string[]
 }
 
 export interface ExistingFiles {
@@ -58,6 +60,8 @@ export const initialFormValues: StudyProposalFormValues = {
     piName: '',
     orgSlug: '',
     language: null,
+    isFusion: false,
+    fusionSourceOrgSlugs: [],
     stepIndex: 0,
     createdStudyId: null,
     ideMainFile: '',

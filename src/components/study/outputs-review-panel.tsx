@@ -38,6 +38,9 @@ type OutputsReviewPanelProps = {
     orgSlug: string
     studyId: string
     job: NonNullable<LatestJobForStudy>
+    /** The job that names this Data Partner's feedback draft and live updates: `job`, or for a source of
+     * a fusion study, which reviews the destination's outputs, its own. */
+    reviewJobId: string
     priorRuns: PriorCodeRun[]
     labName: string
     /** The page header, built by the screen from the study, so the h1 fallback lives in one place. */
@@ -52,6 +55,8 @@ type OutputsReviewPanelProps = {
     /** Only the errored screen sets this: for a completed run, no artifacts means delivery
      * went wrong, so the key step must not be skipped (OTTER-524). */
     allowDecisionWithoutArtifacts?: boolean
+    /** The way out of a failed run other than a decision, where the study has one. */
+    runAgain?: ReactNode
 }
 
 // Both phases live in one component so the decrypted plaintext stays in memory and never
@@ -60,6 +65,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
     orgSlug,
     studyId,
     job,
+    reviewJobId,
     priorRuns,
     labName,
     header,
@@ -67,6 +73,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
     unlockedBanner,
     nav,
     allowDecisionWithoutArtifacts = false,
+    runAgain,
 }) => {
     const { decryptedFiles, isLocked: isUndecrypted, onDecrypted } = useDecryptPhase()
     const priorOutputs = usePriorRunOutputs(priorRuns)
@@ -91,7 +98,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
     return (
         <StudyKickOutProvider
             studyId={studyId}
-            studyJobId={job.id}
+            studyJobId={reviewJobId}
             orgSlug={orgSlug}
             editableStatuses={[]}
             isEditable={isOutputsReviewEditable}
@@ -103,7 +110,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                 <OutputsReviewSubmissionListener
                     orgSlug={orgSlug}
                     studyId={studyId}
-                    jobId={job.id}
+                    jobId={reviewJobId}
                     enabled={isRoundOpen}
                 />
                 <Box bg={semanticColor('surface.page')}>
@@ -117,6 +124,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                             studyId={studyId}
                             consequence="You cannot release these outputs"
                         />
+                        {runAgain}
                         <LatestRunCard
                             isVisible={requiresKey}
                             job={job}
@@ -130,6 +138,7 @@ export const OutputsReviewPanel: FC<OutputsReviewPanelProps> = ({
                             orgSlug={orgSlug}
                             studyId={studyId}
                             job={job}
+                            reviewJobId={reviewJobId}
                             labName={labName}
                         />
                         {/* After both phases rather than inside either, so decrypting does not remount
@@ -188,28 +197,28 @@ type UnlockedPhaseProps = {
     orgSlug: string
     studyId: string
     job: NonNullable<LatestJobForStudy>
+    reviewJobId: string
     labName: string
 }
 
 // Split from the panel so mounting the collaborative editor and its websocket waits until
 // decryption has happened.
-const UnlockedPhase: FC<UnlockedPhaseProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
+const UnlockedPhase: FC<UnlockedPhaseProps> = ({ decryptedFiles, ...props }) => {
     if (decryptedFiles === null) return null
-    return (
-        <ReviewBody
-            decryptedFiles={decryptedFiles}
-            canShareOutputs={canShareOutputs}
-            orgSlug={orgSlug}
-            studyId={studyId}
-            job={job}
-            labName={labName}
-        />
-    )
+    return <ReviewBody decryptedFiles={decryptedFiles} {...props} />
 }
 
 type ReviewBodyProps = Omit<UnlockedPhaseProps, 'decryptedFiles'> & { decryptedFiles: JobFileInfo[] }
 
-const ReviewBody: FC<ReviewBodyProps> = ({ decryptedFiles, canShareOutputs, orgSlug, studyId, job, labName }) => {
+const ReviewBody: FC<ReviewBodyProps> = ({
+    decryptedFiles,
+    canShareOutputs,
+    orgSlug,
+    studyId,
+    job,
+    reviewJobId,
+    labName,
+}) => {
     const decision = useOutputsDecision({
         orgSlug,
         studyId,
@@ -221,7 +230,7 @@ const ReviewBody: FC<ReviewBodyProps> = ({ decryptedFiles, canShareOutputs, orgS
     return (
         <>
             <OutputsDecisionSection
-                jobId={job.id}
+                jobId={reviewJobId}
                 studyId={studyId}
                 labName={labName}
                 characterCount={decision.characterCount}

@@ -260,7 +260,9 @@ export const config = {
         // Excludes api requests: the api access wrapper hits the DB and middleware has no full
         // node env. robots.txt is exempt by exact path: ANON_ROUTES only covers signed-out requests,
         // and the org guard would read it as an org slug and redirect signed-in non-members.
-        '/((?!_next|api|robots\\.txt$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+        // The tunnel routes carry an org token, not a session. They are exempt by exact path, so no
+        // page under an org slug that starts the same way loses its session check.
+        '/((?!_next|api|tunnel/(?:keys|peer-key|relay-session|status|consumed)$|robots\\.txt$|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
         // The app posts no server action to /api, so only a probe sends one there.
         { source: '/api/:path*', has: [{ type: 'header', key: 'next-action' }] },
     ],

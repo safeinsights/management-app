@@ -48,6 +48,11 @@ export function sanitizeFileName(fileName: string) {
     )
 }
 
+const nameList = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/** "A", "A and B", "A, B, and C" */
+export const listNames = (names: string[]) => nameList.format(names)
+
 export const labOrgIds = (session: UserSession) =>
     Object.values(session.orgs)
         .filter((org) => org.type === 'lab')

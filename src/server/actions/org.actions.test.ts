@@ -319,6 +319,38 @@ describe('Org Actions', () => {
         })
     })
 
+    describe('updateOrgAction fusion setting', () => {
+        it('lets an SI admin save fusionEnabled with the public key, for a lab too', async () => {
+            await mockSessionWithTestData({ isSiAdmin: true })
+            const enclave = await insertTestOrg({ slug: faker.string.alpha(10).toLowerCase(), type: 'enclave' })
+            const lab = await insertTestOrg({ slug: faker.string.alpha(10).toLowerCase(), type: 'lab' })
+
+            await updateOrgAction({
+                id: enclave.id,
+                name: enclave.name,
+                email: enclave.email,
+                type: 'enclave',
+                settings: { publicKey: 'kept-key', fusionEnabled: true },
+            })
+            await updateOrgAction({
+                id: lab.id,
+                name: lab.name,
+                email: lab.email,
+                type: 'lab',
+                settings: { fusionEnabled: true },
+            })
+
+            const saved = await db
+                .selectFrom('org')
+                .select(['id', 'settings'])
+                .where('id', 'in', [enclave.id, lab.id])
+                .execute()
+            const settingsById = Object.fromEntries(saved.map((org) => [org.id, org.settings]))
+            expect(settingsById[enclave.id]).toEqual({ publicKey: 'kept-key', fusionEnabled: true })
+            expect(settingsById[lab.id]).toEqual({ fusionEnabled: true })
+        })
+    })
+
     describe('updateOrgSettingsAction', () => {
         const targetOrgSlug = faker.string.alpha(10)
         const initialName = 'Initial Org Name for Settings Update'

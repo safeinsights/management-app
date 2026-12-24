@@ -4,19 +4,38 @@ import { Box } from '@mantine/core'
 import { notFound, redirect } from 'next/navigation'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { EDIT_CODE_STEP } from '@/components/study/proposal-step-header'
-import { canResearcherResubmitCode, codeResubmissionNav, projectStudyState } from '@/lib/study-screen'
+import { codeResubmissionNav, projectStudyState } from '@/lib/study-screen'
 import { fetchCodeEnvForStudyIdOrNull, upcomingCodeResubmissionNoteVersion } from '@/server/db/queries'
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
+import { resubmittableCode } from '@/server/study-code-gate'
 import { getCodeReviewFeedbackAction } from '@/server/actions/review-feedback.actions'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { EditCodeResubmitProvider } from '@/contexts/edit-code-resubmit'
-import { EditStudyCodeView } from './edit-study-code-view'
+import { listNames } from '@/lib/utils'
+import { EditStudyCodeView, type FeedbackThread } from './edit-study-code-view'
 import { researcherPageGuard } from '../researcher-page-guard'
 import { currentDb } from '@/server/request-context'
 import { Routes } from '@/lib/routes'
 import { PageLayout } from '@/components/page-layout'
 
 export const metadata: Metadata = { title: EDIT_CODE_STEP.heading }
+
+type ResubmittedSide = { sourceOrgId: string | null; slug: string; name: string }
+
+// Null when any side's feedback cannot be read, as the page must not hide what was asked for.
+async function loadFeedbackThreads(
+    studyId: string,
+    sides: ResubmittedSide[],
+    isFusion: boolean,
+): Promise<FeedbackThread[] | null> {
+    const threads: FeedbackThread[] = []
+    for (const { sourceOrgId, slug, name } of sides) {
+        const entries = await getCodeReviewFeedbackAction({ studyId, sourceOrgId })
+        if ('error' in entries) return null
+        threads.push({ orgSlug: slug, title: isFusion ? `Feedback and notes from ${name}` : undefined, entries })
+    }
+    return threads
+}
 
 export default async function ResubmitStudyCodePage(props: { params: Promise<{ studyId: string; orgSlug: string }> }) {
     const { studyId, orgSlug } = await props.params
@@ -32,12 +51,16 @@ export default async function ResubmitStudyCodePage(props: { params: Promise<{ s
     if (!raw) return notFound()
     const state = projectStudyState(raw)
     // OTTER-949: Back after resubmitting, or a stale link, lands here once the round is closed.
-    if (!canResearcherResubmitCode(state)) redirect(Routes.studyView({ orgSlug, studyId }))
+    const { ownCode, sources } = await resubmittableCode(currentDb(), studyId)
+    if (!ownCode && sources.length === 0) redirect(Routes.studyView({ orgSlug, studyId }))
     const nav = codeResubmissionNav(state, { orgSlug, studyId })
 
-    const feedbackResult = await getCodeReviewFeedbackAction({ studyId })
-    if ('error' in feedbackResult) return notFound()
-    const feedbackEntries = feedbackResult
+    const sides: ResubmittedSide[] = [
+        ...(ownCode ? [{ sourceOrgId: null, slug: study.orgSlug, name: study.orgName }] : []),
+        ...sources.map(({ orgId, slug, name }) => ({ sourceOrgId: orgId, slug, name })),
+    ]
+    const feedbackThreads = await loadFeedbackThreads(studyId, sides, study.isFusion)
+    if (!feedbackThreads) return notFound()
 
     const studyHasCodeEnv = (await fetchCodeEnvForStudyIdOrNull(studyId, currentDb())) != null
     const noteVersion = await upcomingCodeResubmissionNoteVersion(studyId)
@@ -47,13 +70,15 @@ export default async function ResubmitStudyCodePage(props: { params: Promise<{ s
             <PageLayout header={<StudyPageHeader study={study} step={EDIT_CODE_STEP} />}>
                 <EditCodeResubmitProvider
                     studyId={studyId}
-                    orgName={study.orgName}
+                    orgName={listNames(sides.map((side) => side.name))}
                     initialNote={study.codeResubmissionNoteDraft ?? ''}
                 >
                     <EditStudyCodeView
                         studyId={studyId}
                         orgName={study.orgName}
-                        feedbackEntries={feedbackEntries}
+                        feedbackThreads={feedbackThreads}
+                        includesOwnCode={ownCode}
+                        sourceSlugs={sources.map((source) => source.slug)}
                         studyHasCodeEnv={studyHasCodeEnv}
                         noteVersion={noteVersion}
                         previousStep={nav.back}

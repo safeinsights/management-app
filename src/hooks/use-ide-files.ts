@@ -26,6 +26,7 @@ import { getLastSubmissionInfoAction, getStarterCodeInfoAction } from '@/server/
 import { queryKeys } from '@/lib/query-keys'
 import { useStudyEvents } from '@/hooks/use-study-events'
 import { useSubmitOnce } from '@/hooks/use-submit-once'
+import type { FusionSourceCode } from '@/hooks/use-fusion-source-code'
 
 /** The Figma toast's wording for a request that failed rather than a file that was too big. */
 const UPLOAD_RETRY_MESSAGE = 'Check your connection and try again.'
@@ -49,6 +50,8 @@ interface UseIDEFilesOptions {
     onSubmitSuccess?: () => void
     /** Lets the page close its confirmation and bring the submit button back into view. */
     onSubmitError?: () => void
+    /** A fusion study's other sides, submitted together with the study's own code. */
+    fusion?: Pick<FusionSourceCode, 'submission' | 'disabledReason'>
 }
 
 type LastJobInfo = {
@@ -81,7 +84,7 @@ function hasChangedSinceLastJob(
     return false
 }
 
-export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEFilesOptions) {
+export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError, fusion }: UseIDEFilesOptions) {
     const router = useRouter()
     const { tabId } = useStudyEvents()
 
@@ -150,6 +153,7 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
     const submitDisabledReason = (() => {
         if (fileNames.length === 0) return NO_CHANGES_MESSAGE
         if (mainFile === '') return SELECT_MAIN_FILE_MESSAGE
+        if (fusion?.disabledReason) return fusion.disabledReason
         if (!filesChanged) return NO_CHANGES_MESSAGE
         return null
     })()
@@ -274,6 +278,7 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             submitStudyCodeAction({
                 studyId,
                 mainFileName: mainFile,
+                fusionSources: fusion?.submission,
                 originTabId: tabId,
             }),
         invalidates: () => [
@@ -282,6 +287,7 @@ export function useIDEFiles({ studyId, onSubmitSuccess, onSubmitError }: UseIDEF
             queryKeys.userOrgs(),
             queryKeys.workspaceFiles(studyId),
             queryKeys.lastJob(studyId),
+            queryKeys.fusionSourceFiles(studyId),
         ],
         onSuccess: ({ ideChangesMayBeMissing }) => {
             showToast({ category: 'success', title: SUBMIT_SUCCESS_TITLE })

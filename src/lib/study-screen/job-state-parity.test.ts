@@ -43,7 +43,9 @@ describe('job state parity with the projection before OTTER-973', () => {
     it.each(JOB_HISTORIES)('agrees for $name', async ({ jobs }) => {
         const { raw } = await seedHistory(jobs)
         // Intended difference: submissionRound had no reader and is gone; studyJob.round replaces it.
-        const { submissionRound: _, ...legacy } = legacyProjectStudyState(raw)
+        const { submissionRound: _, ...projected } = legacyProjectStudyState(raw)
+        // Intended difference: outputsReviewTurn is new, and always open for an ordinary study.
+        const legacy = { ...projected, outputsReviewTurn: 'open' }
         const current = projectStudyState(raw)
         // Intended differences: nextCodeRoundInDraft (OTTER-1073) and hasCodeRound are new.
         const { nextCodeRoundInDraft: __, hasCodeRound: ___, ...comparable } = current

@@ -19,7 +19,7 @@ export default async function ReviewProposalPage(props: { params: Promise<{ orgS
     if (!guard.ok) return guard.render
     const { study } = guard
 
-    const raw = await rawStudyStateForStudy(studyId, currentDb())
+    const raw = await rawStudyStateForStudy(studyId, currentDb(), { sourceOrgId: study.reviewedSourceOrgId })
     if (!raw) return <AlertNotFound title="Study was not found" message="No such study exists" />
 
     if (!proposalReviewDecision(study)) {

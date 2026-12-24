@@ -9,6 +9,8 @@ import { triggerBuildImageForJob } from '@/server/aws'
 import { SIMULATE_CODE_BUILD } from '@/server/config'
 import { ActionFailure } from '@/lib/errors'
 import { bareExtension } from '@/lib/paths'
+import { isFusionStudy } from '@/server/db/fusion'
+import { formFusionRuns } from '@/server/fusion/runs'
 import { transitionJob } from '@/server/job-transitions'
 import type { CommandLines } from '@/database/types'
 
@@ -22,9 +24,28 @@ const notRunnable = (mainFileName: string, remedy: string) => ({
 
 // The workspace offers every file as the main file, a README.md too, and a submission the code env
 // cannot run used to fail only when the reviewer approved it (MANAGEMENT-APP-FPS).
-export async function requireRunnableMainFile(db: DBExecutor, studyId: string, mainFileName: string) {
+// A fusion source's side is built in its own code env, which may run other files than the destination's.
+async function fusionSourceCodeEnv(db: DBExecutor, studyId: string, sourceOrgSlug: string) {
+    const side = await db
+        .selectFrom('fusionStudyOrg')
+        .innerJoin('org', 'org.id', 'fusionStudyOrg.orgId')
+        .select('fusionStudyOrg.codeEnvSnapshot')
+        .where('fusionStudyOrg.studyId', '=', studyId)
+        .where('org.slug', '=', sourceOrgSlug)
+        .executeTakeFirst()
+    return side?.codeEnvSnapshot ?? null
+}
+
+export async function requireRunnableMainFile(
+    db: DBExecutor,
+    studyId: string,
+    mainFileName: string,
+    sourceOrgSlug?: string,
+) {
     // A study with no code env cannot run at all; approval reports that, not the submission.
-    const codeEnv = await fetchCodeEnvForStudyIdOrNull(studyId, db)
+    const codeEnv = sourceOrgSlug
+        ? await fusionSourceCodeEnv(db, studyId, sourceOrgSlug)
+        : await fetchCodeEnvForStudyIdOrNull(studyId, db)
     if (!codeEnv) return
     const ext = bareExtension(mainFileName)
     if (!codeEnv.commandLines[ext]) throw new ActionFailure(notRunnable(mainFileName, 'Choose another main file'))
@@ -56,6 +77,12 @@ export async function approveJobCode({
 }) {
     // Every caller is a decision action, which publishes its own decision event.
     await transitionJob(db, job.id, 'CODE-APPROVED', { actor: 'reviewer', userId, publish: false })
+
+    // Nothing is built for one side of a fusion study until every side has approved its code.
+    if (await isFusionStudy(db, studyId)) {
+        await formFusionRuns(db, studyId)
+        return
+    }
 
     if (SIMULATE_CODE_BUILD) {
         await transitionJob(db, job.id, 'JOB-READY', { actor: 'system', userId, publish: false })

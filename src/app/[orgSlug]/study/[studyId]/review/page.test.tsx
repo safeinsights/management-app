@@ -10,10 +10,15 @@ import {
     insertTestStudyOnly,
     mockDualRoleSessionWithTestData,
     mockSessionWithTestData,
+    renderWithProviders,
+    screen,
     setTestStudyStatus,
 } from '@/tests/unit.helpers'
 import type { StudyJobStatus } from '@/database/types'
 import { AccessDeniedAlert, AlertNotFound } from '@/components/errors'
+import { OutputsReviewPanel } from '@/components/study/outputs-review-panel'
+import { writeJobStatus } from '@/database/job-status-writer'
+import { insertTestFusionStudy, type FusionFixture } from '@/tests/fusion.helpers'
 import { Routes } from '@/lib/routes'
 import StudyReviewPage from './page'
 import StudyReviewCodePage from './code/page'
@@ -273,5 +278,66 @@ describe('StudyReviewPage', () => {
         const page = await callPage(org.slug, study.id)
 
         expect(page?.type).toBe(ReviewerOutputsDecided)
+    })
+})
+
+describe('/review of a fusion study that has outputs', () => {
+    const setup = async (outcome: 'RUN-COMPLETE' | 'JOB-ERRORED') => {
+        const fusion = await insertTestFusionStudy()
+        for (const { jobId } of [fusion.destination, fusion.source]) {
+            for (const status of ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-RUNNING', outcome] as const) {
+                await writeJobStatus(db, jobId, status, { actor: 'qa' })
+            }
+        }
+        await mockSessionWithTestData({ orgSlug: fusion.source.org.slug, orgType: 'enclave' })
+        return fusion
+    }
+    const decide = ({ studyId, destination, source }: FusionFixture, role: 'destination' | 'source') =>
+        db
+            .insertInto('fusionReviewDecision')
+            .values({
+                studyId,
+                studyJobId: destination.jobId,
+                orgId: { destination, source }[role].org.id,
+                stage: 'OUTPUTS',
+                round: 1,
+                decision: 'APPROVE',
+            })
+            .execute()
+
+    it.each([
+        ['RUN-COMPLETE', 'Outputs are in review'],
+        ['JOB-ERRORED', 'Code errored'],
+    ] as const)('has a source wait for the destination (%s)', async (outcome, title) => {
+        const { studyId, source, destination } = await setup(outcome)
+        renderWithProviders(await callPage(source.org.slug, studyId))
+
+        const banner = screen.getByTestId('status-alert')
+        expect(banner).toHaveTextContent(title)
+        expect(banner).toHaveTextContent(`${destination.org.name} reviews the outputs first`)
+        expect(screen.getByRole('link', { name: 'Back to my studies' })).toBeInTheDocument()
+    })
+
+    it("gives a source the destination's outputs once the destination approved, and its own draft", async () => {
+        const fusion = await setup('RUN-COMPLETE')
+        await decide(fusion, 'destination')
+
+        const page = await callPage(fusion.source.org.slug, fusion.studyId)
+        expect(page.type).toBe(OutputsReviewPanel)
+        expect(page.props).toMatchObject({
+            job: { id: fusion.destination.jobId },
+            reviewJobId: fusion.source.jobId,
+        })
+    })
+
+    it('says who still has to decide after its own decision', async () => {
+        const fusion = await setup('RUN-COMPLETE')
+        await decide(fusion, 'destination')
+        await mockSessionWithTestData({ orgSlug: fusion.destination.org.slug, orgType: 'enclave' })
+        renderWithProviders(await callPage(fusion.destination.org.slug, fusion.studyId))
+
+        const banner = screen.getByTestId('status-alert')
+        expect(banner).toHaveTextContent('Your decision was submitted')
+        expect(banner).toHaveTextContent(`Waiting for ${fusion.source.org.name}`)
     })
 })

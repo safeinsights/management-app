@@ -7,6 +7,7 @@ import { isSubmittedStudy } from '@/schema/study'
 import { renderScreenById } from '../_screens/render-screen'
 import { researcherPageGuard } from '../researcher-page-guard'
 import { currentDb } from '@/server/request-context'
+import { researcherFacingSource } from '@/server/fusion/code'
 import { SUBMIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 
 export const metadata: Metadata = { title: SUBMIT_PROPOSAL_STEP.heading }
@@ -31,7 +32,8 @@ export default async function StudySubmittedRoute(props: {
         return <AlertNotFound title="Study was not found" message="This study has not been submitted yet" />
     }
 
-    const raw = await rawStudyStateForStudy(studyId, currentDb())
+    const source = await researcherFacingSource(currentDb(), studyId)
+    const raw = await rawStudyStateForStudy(studyId, currentDb(), { sourceOrgId: source?.orgId })
     if (!raw) {
         return <AlertNotFound title="Study was not found" message="No such study exists" />
     }

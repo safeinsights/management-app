@@ -2,11 +2,15 @@
 // study/job state without driving the browser. Everything targets the fixed identities
 // `db:migrate` creates, so the app authorises the same role the tests sign in as.
 
+import { randomUUID } from 'node:crypto'
 import { PutObjectCommand } from '@aws-sdk/client-s3'
 import { v7 as uuidv7 } from 'uuid'
 import { db, sql } from '@/database'
 import type { Language, StudyJobStatus, StudyStatus } from '@/database/types'
 import { pathForLegalDocumentVersion, pathForStudyJobCodeFile } from '@/lib/paths'
+import { insertFusionParticipants } from '@/server/db/fusion'
+import { setOrgFusionEnabled } from '@/server/db/fusion-flags'
+import { jobOrgId } from '@/server/db/latest-job'
 import { findOrCreateLegalDocument, writeStudyAgreementVersion } from '@/server/db/legal-document'
 import { getS3Client, s3BucketName, withS3Prefix } from '@/server/aws'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
@@ -285,13 +289,24 @@ async function insertSubmittedJob(
         withReview = true,
         reviewRound = 1,
         endingAt,
-    }: { withMainCode?: boolean; withReview?: boolean; reviewRound?: number; endingAt?: Date } = {},
+        source,
+    }: {
+        withMainCode?: boolean
+        withReview?: boolean
+        reviewRound?: number
+        endingAt?: Date
+        source?: SeededOrgRef
+    } = {},
 ) {
     const actors = { researcherId: await resolveUserId('researcher'), reviewerId: await resolveUserId('reviewer') }
     // Backdated so a status a later step appends at server-now sorts after the seeded ones.
     const last = endingAt?.getTime() ?? Date.now() - 1000
     const statusAt = (index: number) => new Date(last - (statuses.length - 1 - index) * 1000)
-    const job = await openStudyJob(db, studyId, { actor: 'qa', at: new Date(statusAt(0).getTime() - 1000) })
+    const job = await openStudyJob(db, studyId, {
+        actor: 'qa',
+        at: new Date(statusAt(0).getTime() - 1000),
+        sourceOrgId: source?.id,
+    })
 
     if (withMainCode) {
         // Where the app reads a code file from (src/server/storage.ts), with the object behind it, so
@@ -302,7 +317,10 @@ async function insertSubmittedJob(
             .select('org.slug')
             .where('study.id', '=', studyId)
             .executeTakeFirstOrThrow()
-        const codePath = pathForStudyJobCodeFile({ orgSlug: enclave.slug, studyId, studyJobId: job.id }, 'analysis.r')
+        const codePath = pathForStudyJobCodeFile(
+            { orgSlug: source?.slug ?? enclave.slug, studyId, studyJobId: job.id },
+            'analysis.r',
+        )
         await uploadObject(codePath, fs.readFileSync(CODE_FIXTURE), 'text/plain')
         await db
             .insertInto('studyJobFile')
@@ -684,6 +702,105 @@ export async function seedOrg({
             .execute()
     }
     return { id: org.id, slug, name }
+}
+
+export type SeededFusionOrgs = { lab: SeededOrgRef; destination: SeededOrgRef; source: SeededOrgRef }
+
+// A lab and two Data Partners enabled for fusion. Orgs of their own, because the flag on a fixture
+// org would put the fusion field in front of every other worker's proposal.
+export async function seedFusionOrgs(): Promise<SeededFusionOrgs> {
+    const lab = await seedOrg({ type: 'lab', memberRoles: ['researcher'] })
+    const destination = await seedOrg({ type: 'enclave', memberRoles: ['reviewer'] })
+    const source = await seedOrg({ type: 'enclave', memberRoles: ['reviewer'] })
+    for (const org of [lab, destination, source]) await setOrgFusionEnabled(db, { orgId: org.id, enabled: true })
+    for (const org of [destination, source]) {
+        await seedCodeEnv({ orgSlug: org.slug, name: 'R', identifier: 'r_fusion', scanStatus: 'SCAN-COMPLETE' })
+        await db.insertInto('orgDataSource').values({ orgId: org.id, name: 'Student Activity Logs' }).execute()
+    }
+    return { lab, destination, source }
+}
+
+export async function seedApprovedFusionStudy(
+    title: string,
+    { lab, destination, source }: SeededFusionOrgs,
+): Promise<SeedResult> {
+    const { study } = await insertStudy({
+        title,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        labSlug: lab.slug,
+        enclaveSlug: destination.slug,
+    })
+    await db.updateTable('study').set({ isFusion: true }).where('id', '=', study.id).execute()
+    await insertFusionParticipants(db, {
+        studyId: study.id,
+        destinationOrgId: destination.id,
+        sourceOrgIds: [source.id],
+    })
+    return { studyId: study.id }
+}
+
+// The destination has approved its code; the source still has its own to review.
+export async function seedSubmittedFusionCode(studyId: string, { source }: SeededFusionOrgs) {
+    await insertSubmittedJob(studyId, ['CODE-SUBMITTED', 'CODE-APPROVED'])
+    await insertSubmittedJob(studyId, ['CODE-SUBMITTED'], { source })
+}
+
+// Both sides approved their code, and the run is under way or failed in the source's enclave.
+export async function seedFusionRun(
+    studyId: string,
+    { destination, source }: SeededFusionOrgs,
+    status: 'RUNNING' | 'FAILED',
+) {
+    const ran: StudyJobStatus[] = ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-READY', 'JOB-RUNNING']
+    if (status === 'FAILED') ran.push('JOB-ERRORED')
+    const destinationJob = await insertSubmittedJob(studyId, ran)
+    const sourceJob = await insertSubmittedJob(studyId, ran, { source })
+    const leg = await db
+        .selectFrom('fusionLeg')
+        .select('id')
+        .where('studyId', '=', studyId)
+        .where('destinationOrgId', '=', destination.id)
+        .executeTakeFirstOrThrow()
+    await db
+        .insertInto('fusionLegRun')
+        .values({
+            legId: leg.id,
+            attempt: 1,
+            status,
+            failureCode: status === 'FAILED' ? 'FUSION-PEER-ERRORED' : null,
+            sourceJobId: sourceJob.id,
+            destinationJobId: destinationJob.id,
+            relaySessionId: `rs-${randomUUID()}`,
+            sessionNonce: randomUUID(),
+        })
+        .execute()
+    return { destinationJobId: destinationJob.id }
+}
+
+export const fusionRunStatuses = async (studyId: string) =>
+    (
+        await db
+            .selectFrom('fusionLegRun')
+            .innerJoin('fusionLeg', 'fusionLeg.id', 'fusionLegRun.legId')
+            .select('fusionLegRun.status')
+            .where('fusionLeg.studyId', '=', studyId)
+            .orderBy('fusionLegRun.attempt')
+            .execute()
+    ).map((run) => run.status)
+
+export async function submittedMainFilesByOrg(studyId: string) {
+    const rows = await db
+        .selectFrom('studyJob')
+        .innerJoin('study', 'study.id', 'studyJob.studyId')
+        .innerJoin('org', (join) => join.on('org.id', '=', jobOrgId))
+        .innerJoin('studyJobFile', 'studyJobFile.studyJobId', 'studyJob.id')
+        .select(['org.slug', 'studyJobFile.name'])
+        .where('studyJob.studyId', '=', studyId)
+        .where('studyJob.currentStatus', '!=', 'INITIATED')
+        .where('studyJobFile.fileType', '=', 'MAIN-CODE')
+        .execute()
+    return Object.fromEntries(rows.map(({ slug, name }) => [slug, name]))
 }
 
 export async function orgMemberIsAdmin(userId: string, orgSlug: string): Promise<boolean> {

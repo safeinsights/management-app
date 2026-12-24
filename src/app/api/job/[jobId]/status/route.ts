@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { wrapApiOrgAction } from '@/server/api-wrappers'
+import { jobOrgId } from '@/server/db/latest-job'
 import { apiRequestingOrg, currentDb } from '@/server/request-context'
 
 const handler = async (req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
@@ -11,8 +12,10 @@ const handler = async (req: Request, { params }: { params: Promise<{ jobId: stri
 
     const status = await currentDb()
         .selectFrom('studyJob')
-        .where('id', '=', jobId)
-        .select('currentStatus as status')
+        .innerJoin('study', 'study.id', 'studyJob.studyId')
+        .where('studyJob.id', '=', jobId)
+        .where(jobOrgId, '=', org.id)
+        .select('studyJob.currentStatus as status')
         .executeTakeFirst()
 
     if (!status) {

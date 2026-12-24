@@ -1,12 +1,14 @@
 import { captureException } from '@sentry/nextjs'
 import { getProposalFeedbackForStudyAction, type ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { SelectedStudy } from '@/server/actions/study.actions'
-import { deriveStudyVersion } from '@/lib/studies'
+import { deriveStudyVersion, reviewingPartnersName } from '@/lib/studies'
 import { isActionError } from '@/lib/errors'
 import type { Submitted } from '@/schema/study'
 
 export type ProposalSubmittedData = {
     orgName: string
+    /** Every Data Partner the proposal was sent to, as one name. */
+    reviewersName: string
     entries: ProposalFeedbackEntry[]
     studyVersion: number
     feedbackError: boolean
@@ -22,5 +24,11 @@ export async function loadProposalSubmittedData(study: Submitted<SelectedStudy>)
     }
 
     const entries = feedbackError ? [] : feedbackResult
-    return { orgName: study.orgName, entries, studyVersion: deriveStudyVersion(entries), feedbackError }
+    return {
+        orgName: study.orgName,
+        reviewersName: reviewingPartnersName(study),
+        entries,
+        studyVersion: deriveStudyVersion(entries),
+        feedbackError,
+    }
 }

@@ -15,6 +15,7 @@ import { isStudyUnread } from '@/lib/study-screen/dashboard-raw-state'
 import type { StudyRow } from '@/lib/study-screen/dashboard-row.types'
 import { CODE_DECISION_JOB_STATUSES, ROUND_CLOSING_JOB_STATUSES } from '@/lib/study-job-status'
 import { enclaveOrgIds, labOrgIds } from '@/lib/utils'
+import { outputsReviewTurnOf } from '@/server/db/fusion-outputs'
 import { fetchStudyQuery, studyDeciderIds, studyLabMemberIds } from '@/server/db/queries'
 import { Action, z } from './action'
 
@@ -38,8 +39,12 @@ const ownEditsAtSql = (audience: StudyRole) =>
 // the earliest skips CREATED rows that code submission writes later.
 const PROPOSAL_AUDIT_SKEW = sql`interval '5 seconds'`
 
-function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: string) {
-    return fetchStudyQuery(db)
+function fetchDashboardStudyQuery(
+    db: DBExecutor,
+    audience: StudyRole,
+    { userId, reviewerOrgIds = [] }: { userId: string; reviewerOrgIds?: string[] },
+) {
+    return fetchStudyQuery(db, { researcherFacing: audience === 'researcher', reviewerOrgIds })
         .leftJoin('studyLastOpened', (join) =>
             join
                 .onRef('studyLastOpened.studyId', '=', 'study.id')
@@ -117,6 +122,9 @@ function fetchDashboardStudyQuery(db: DBExecutor, audience: StudyRole, userId: s
             'studyLastOpened.openedAt as lastOpenedAt',
         ])
         .select(ownEditsAtSql(audience).as('ownEditsAt'))
+        .select((eb) =>
+            outputsReviewTurnOf(eb.ref('study.id'), eb.ref('latestStudyJob.sourceOrgId')).as('outputsReviewTurn'),
+        )
 }
 
 const CODE_SUBMISSION_JOB_STATUSES: readonly StudyJobStatus[] = ['CODE-SUBMITTED']
@@ -136,6 +144,7 @@ function jobStageActors(eb: ExpressionBuilder<DB, 'study'>) {
         .innerJoin('studyJob', 'studyJob.id', 'jobStatusChange.studyJobId')
         .innerJoin('user as actor', 'actor.id', 'jobStatusChange.userId')
         .whereRef('studyJob.studyId', '=', 'study.id')
+        .where(sql<boolean>`study_job.source_org_id is not distinct from latest_study_job.source_org_id`)
         .where('jobStatusChange.status', 'in', [
             ...CODE_SUBMISSION_JOB_STATUSES,
             ...CODE_DECISION_JOB_STATUSES,
@@ -153,19 +162,31 @@ function jobStageActors(eb: ExpressionBuilder<DB, 'study'>) {
 
 const audienceForOrg = (orgType: OrgType): StudyRole => (orgType === 'enclave' ? 'reviewer' : 'researcher')
 
+// The studies these Data Partners review: the ones filed under them, and the fusion studies they take part in.
+const reviewedByOrgs = (orgIds: string[]) => (eb: ExpressionBuilder<DB, 'study'>) =>
+    eb.or([
+        eb('study.orgId', 'in', orgIds),
+        eb.exists(
+            eb
+                .selectFrom('fusionStudyOrg')
+                .select('fusionStudyOrg.id')
+                .whereRef('fusionStudyOrg.studyId', '=', 'study.id')
+                .where('fusionStudyOrg.orgId', 'in', orgIds),
+        ),
+    ])
+
 // The column that places a study on an org's dashboard: the Data Partner it runs at, or the lab that submitted it.
 const dashboardOrgColumn = (orgType: OrgType): 'orgId' | 'submittedByOrgId' =>
     orgType === 'enclave' ? 'orgId' : 'submittedByOrgId'
 
 // Takes every org of one type at once, so the side nav reads all of a user's orgs in two queries (OTTER-1137).
 function orgsDashboardStudies(db: DBExecutor, orgIds: string[], orgType: OrgType, userId: string) {
-    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), userId).where(
-        `study.${dashboardOrgColumn(orgType)}`,
-        'in',
-        orgIds,
-    )
+    const reviewerOrgIds = orgType === 'enclave' ? orgIds : []
+    let query = fetchDashboardStudyQuery(db, audienceForOrg(orgType), { userId, reviewerOrgIds })
     if (orgType === 'enclave') {
-        query = query.where('study.status', '!=', 'DRAFT')
+        query = query.where(reviewedByOrgs(orgIds)).where('study.status', '!=', 'DRAFT')
+    } else {
+        query = query.where('study.submittedByOrgId', 'in', orgIds)
     }
     return query
         .innerJoin('org as reviewerOrg', 'reviewerOrg.id', 'study.orgId')
@@ -181,7 +202,7 @@ async function researcherMyStudies(db: DBExecutor, userId: string, labIds: strin
     if (labIds.length === 0) {
         return []
     }
-    return fetchDashboardStudyQuery(db, 'researcher', userId)
+    return fetchDashboardStudyQuery(db, 'researcher', { userId })
         .where('study.submittedByOrgId', 'in', labIds)
         .where((eb) => eb(eb.val(userId), 'in', studyLabMemberIds(db, eb.ref('study.id'))))
         .innerJoin('org', 'org.id', 'study.orgId')
@@ -201,13 +222,21 @@ async function reviewerMyStudies(db: DBExecutor, userId: string, reviewerOrgIds:
     }
     // Only studies the user decided on, at any stage of any round; reviewerId covers decisions
     // made before decisions were recorded per stage.
-    return fetchDashboardStudyQuery(db, 'reviewer', userId)
-        .where('study.orgId', 'in', reviewerOrgIds)
+    return fetchDashboardStudyQuery(db, 'reviewer', { userId, reviewerOrgIds })
+        .where(reviewedByOrgs(reviewerOrgIds))
         .where('study.status', '!=', 'DRAFT')
         .where((eb) =>
             eb.or([
                 eb('study.reviewerId', '=', userId),
                 eb(eb.val(userId), 'in', studyDeciderIds(db, eb.ref('study.id'))),
+                // A fusion decision that left the study waiting on other Data Partners.
+                eb.exists(
+                    eb
+                        .selectFrom('fusionReviewDecision')
+                        .select('fusionReviewDecision.id')
+                        .whereRef('fusionReviewDecision.studyId', '=', 'study.id')
+                        .where('fusionReviewDecision.decidedByUserId', '=', userId),
+                ),
             ]),
         )
         .innerJoin('org', 'org.id', 'study.orgId')

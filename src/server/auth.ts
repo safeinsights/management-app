@@ -6,12 +6,20 @@ import { currentDb } from '@/server/request-context'
 
 // `status` gates the reviewer path only: unsubmitted drafts are private to the submitting lab,
 // whose own path stays status-agnostic (OTTER-596).
-export async function canViewStudyResults(study: { orgId: string; submittedByOrgId: string; status: StudyStatus }) {
+// `participatingOrgIds` admits the reviewers of every Data Partner of a fusion study.
+export async function canViewStudyResults(study: {
+    orgId: string
+    submittedByOrgId: string
+    status: StudyStatus
+    participatingOrgIds?: string[]
+}) {
     const session = await sessionFromClerk()
+    const { participatingOrgIds = [], status } = study
 
     return (
         session &&
-        (session.can('view', toRecord('Study', { orgId: study.orgId, status: study.status })) ||
+        (session.can('view', toRecord('Study', { orgId: study.orgId, status })) ||
+            session.can('view', toRecord('Study', { participatingOrgIds, status })) ||
             session.can('view', toRecord('Study', { submittedByOrgId: study.submittedByOrgId })))
     )
 }

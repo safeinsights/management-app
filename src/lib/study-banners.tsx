@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { OrgName } from '@/components/study/org-name'
 import { STATUS_ALERT_VARIANT, type StatusAlertVariant } from '@/components/study/status-alert'
 import type { ReviewDecision, StudyStatus } from '@/database/types'
+import { listNames } from '@/lib/utils'
 import type { CodeDecisionStatus } from '@/lib/study-job-status'
 import type { SharedOutputsScreenId } from '@/lib/study-screen'
 
@@ -13,6 +14,10 @@ export type BannerCopy = {
 
 export type BannerParams = {
     dataPartner: string
+    /** Everyone a submission went to, as one name, when that is more than dataPartner. */
+    submittedTo?: string
+    /** The Data Partner whose decision sent the proposal back or ended it, when that is not dataPartner. */
+    decidedBy?: string
     /** Submission round. Anything above 1 renders the resubmission title. */
     version?: number
 }
@@ -30,18 +35,21 @@ const awaitingCodeReview = (dataPartner: string) => (
     </>
 )
 
+// "A, B, and C have reviewed", "A has reviewed".
+const hasOrHave = (everyone: string, dataPartner: string) => (everyone === dataPartner ? 'has' : 'have')
+
 const resubmissionTitle = (noun: string, dataPartner: string, version: number) =>
     version > 1 ? `${noun} v${version}.0 resubmitted to ${dataPartner}` : `${noun} submitted to ${dataPartner}`
 
 export function researcherProposalBanner(
     status: StudyStatus,
-    { dataPartner, version = 1 }: BannerParams,
+    { dataPartner, submittedTo = dataPartner, decidedBy = dataPartner, version = 1 }: BannerParams,
 ): BannerCopy | null {
     switch (status) {
         case 'PENDING-REVIEW':
             return {
                 variant: STATUS_ALERT_VARIANT.informative,
-                title: resubmissionTitle('Proposal', dataPartner, version),
+                title: resubmissionTitle('Proposal', submittedTo, version),
                 body: AWAITING_PROPOSAL_REVIEW,
             }
         case 'CHANGE-REQUESTED':
@@ -50,7 +58,7 @@ export function researcherProposalBanner(
                 title: 'Revision requested',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed your proposal and requested changes. Read their
+                        <OrgName>{decidedBy}</OrgName> has reviewed your proposal and requested changes. Read their
                         feedback below, then revise and resubmit.
                     </>
                 ),
@@ -61,8 +69,8 @@ export function researcherProposalBanner(
                 title: 'Proposal approved',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed and approved your proposal. Read their feedback
-                        below, then proceed to the next step.
+                        <OrgName>{submittedTo}</OrgName> {hasOrHave(submittedTo, dataPartner)} reviewed and approved
+                        your proposal. Read their feedback below, then proceed to the next step.
                     </>
                 ),
             }
@@ -72,7 +80,7 @@ export function researcherProposalBanner(
                 title: 'Proposal declined',
                 body: (
                     <>
-                        <OrgName>{dataPartner}</OrgName> has reviewed your proposal and is unable to support it. Read
+                        <OrgName>{decidedBy}</OrgName> has reviewed your proposal and is unable to support it. Read
                         their feedback below for more details.
                     </>
                 ),
@@ -137,8 +145,10 @@ export type PhasedBannerCopy = {
 
 export function researcherSharedOutputsBanner(
     screen: SharedOutputsScreenId,
-    { dataPartner }: BannerParams,
+    { dataPartner, submittedTo = dataPartner }: BannerParams,
 ): PhasedBannerCopy {
+    // Every Data Partner of a fusion study approves before its outputs are shared.
+    const verb = hasOrHave(submittedTo, dataPartner)
     switch (screen) {
         case 'outputs-shared':
             return {
@@ -147,7 +157,7 @@ export function researcherSharedOutputsBanner(
                     title: 'Decrypt to view your outputs and feedback',
                     body: (
                         <>
-                            <OrgName>{dataPartner}</OrgName> has reviewed and shared the outputs for the latest code
+                            <OrgName>{submittedTo}</OrgName> {verb} reviewed and shared the outputs for the latest code
                             run. Enter your security key to view them.
                         </>
                     ),
@@ -166,7 +176,7 @@ export function researcherSharedOutputsBanner(
                     title: 'Code run errored. Decrypt to view your outputs and feedback',
                     body: (
                         <>
-                            <OrgName>{dataPartner}</OrgName> has shared the outputs and feedback for the latest code
+                            <OrgName>{submittedTo}</OrgName> {verb} shared the outputs and feedback for the latest code
                             run. Enter your security key to view them and diagnose the issue.
                         </>
                     ),
@@ -392,6 +402,50 @@ export function reviewerOutputsDecisionBanner(
             <>
                 Feedback has been shared with <OrgName>{researchLab}</OrgName> without the outputs. We will notify you
                 when they resubmit.
+            </>
+        ),
+    }
+}
+
+type OutputsWaitingParams = {
+    /** The Data Partner reading this has approved sharing the outputs. */
+    hasDecided: boolean
+    resultsErrored: boolean
+    researchLab: string
+    destination: string
+    /** The Data Partners of the fusion study that have not decided. */
+    waitingFor: string[]
+}
+
+// A fusion study's outputs while another Data Partner decides on them: the destination first, then the sources.
+export function outputsWaitingBanner({
+    hasDecided,
+    resultsErrored,
+    researchLab,
+    destination,
+    waitingFor,
+}: OutputsWaitingParams): BannerCopy {
+    if (hasDecided) {
+        return {
+            variant: STATUS_ALERT_VARIANT.informative,
+            title: 'Your decision was submitted',
+            body: (
+                <>
+                    The outputs will be shared with <OrgName>{researchLab}</OrgName> once every Data Partner approves.
+                    Waiting for <OrgName>{listNames(waitingFor)}</OrgName>.
+                </>
+            ),
+        }
+    }
+    const opening = resultsErrored ? 'The study code failed to process. ' : ''
+    return {
+        variant: STATUS_ALERT_VARIANT.informative,
+        title: resultsErrored ? 'Code errored' : 'Outputs are in review',
+        body: (
+            <>
+                {opening}
+                <OrgName>{destination}</OrgName> reviews the outputs first. You can review them once it approves sharing
+                them with <OrgName>{researchLab}</OrgName>.
             </>
         ),
     }

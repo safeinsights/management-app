@@ -191,12 +191,14 @@ export type OpenStudyJobOptions = {
     at?: Date
     // A fixed job id for seeded fixtures whose file paths embed it. QA only.
     id?: string
+    // A fusion study's source organization, which gets its own job. Omitted for the study's own job.
+    sourceOrgId?: string
 }
 
 export async function openStudyJob(
     executor: Executor,
     studyId: string,
-    { actor, createdAt, at, id }: OpenStudyJobOptions,
+    { actor, createdAt, at, id, sourceOrgId }: OpenStudyJobOptions,
 ): Promise<{ id: string; createdAt: Date; statusChangeId: string; round: number }> {
     if (at && actor !== 'qa') throw new Error('only a qa write may set its own timestamp')
     if (id && actor !== 'qa') throw new Error('only a qa write may set its own job id')
@@ -208,6 +210,8 @@ export async function openStudyJob(
             .selectFrom('studyJob')
             .select(['round', 'currentStatus'])
             .where('studyId', '=', studyId)
+            // Rounds are counted per side, so a source organization's job never renumbers the study's own.
+            .where('sourceOrgId', 'is not distinct from', sourceOrgId ?? null)
             .orderBy('round', 'desc')
             .orderBy('id', 'desc')
             .limit(1)
@@ -217,7 +221,13 @@ export async function openStudyJob(
         const { job, initiated } = await insertAsWriter(trx, async () => {
             const job = await trx
                 .insertInto('studyJob')
-                .values({ studyId, round, ...(createdAt ? { createdAt } : {}), ...(id ? { id } : {}) })
+                .values({
+                    studyId,
+                    round,
+                    ...(sourceOrgId ? { sourceOrgId } : {}),
+                    ...(createdAt ? { createdAt } : {}),
+                    ...(id ? { id } : {}),
+                })
                 .returning(['id', 'createdAt'])
                 .executeTakeFirstOrThrow()
             const initiated = await trx
@@ -233,6 +243,61 @@ export async function openStudyJob(
             .where('id', '=', job.id)
             .execute()
         return { id: job.id, createdAt: job.createdAt, statusChangeId: initiated.id, round }
+    })
+}
+
+// Opens another job for code that was already approved, for a run that failed. The submission and the
+// approval are copied as they were recorded, so the new job shows who approved the code and when.
+export async function repeatApprovedJob(executor: Executor, jobId: string): Promise<{ id: string }> {
+    return inTransaction(executor, async (trx) => {
+        const { studyId } = await lockJobForTransition(trx, jobId)
+        const { round, sourceOrgId } = await trx
+            .selectFrom('studyJob')
+            .select(['round', 'sourceOrgId'])
+            .where('id', '=', jobId)
+            .executeTakeFirstOrThrow()
+        const newestRow = (status: JobStatus) =>
+            trx
+                .selectFrom('jobStatusChange')
+                .select(['id', 'status', 'userId'])
+                .where('studyJobId', '=', jobId)
+                .where('status', '=', status)
+                .orderBy('createdAt', 'desc')
+                .orderBy('id', 'desc')
+                .limit(1)
+                .executeTakeFirst()
+        // Only the round that was approved: the rounds before it stay counted on the job they happened on.
+        const initiated = await newestRow('INITIATED')
+        const submitted = await newestRow('CODE-SUBMITTED')
+        const scanned = await newestRow('CODE-SCANNED')
+        const approved = await newestRow('CODE-APPROVED')
+        if (!submitted || !approved) throw new Error(`job ${jobId} has no approved code to run again`)
+
+        return insertAsWriter(trx, async () => {
+            const job = await trx
+                .insertInto('studyJob')
+                .values({ studyId, round, sourceOrgId })
+                .returning('id')
+                .executeTakeFirstOrThrow()
+            for (const row of [initiated, submitted, scanned, approved]) {
+                if (!row) continue
+                await trx
+                    .insertInto('jobStatusChange')
+                    .values({
+                        studyJobId: job.id,
+                        status: row.status,
+                        userId: row.userId,
+                        createdAt: statusRowTime(row.id),
+                    })
+                    .execute()
+            }
+            await trx
+                .updateTable('studyJob')
+                .set({ currentStatus: 'CODE-APPROVED', statusChangedAt: statusRowTime(approved.id) })
+                .where('id', '=', job.id)
+                .execute()
+            return job
+        })
     })
 }
 

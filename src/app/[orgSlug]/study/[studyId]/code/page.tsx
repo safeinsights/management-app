@@ -82,6 +82,7 @@ export default async function StudyCodeUploadRoute(props: { params: Promise<{ st
                 isFirstVisit={isFirstVisit}
                 videoDurationMinutes={videoDurationMinutes}
                 isEditable={isEditable}
+                isFusion={result.isFusion}
                 nav={codeSubmissionNav(result.status, { orgSlug, studyId })}
             />
         </PageLayout>

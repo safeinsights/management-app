@@ -14,7 +14,7 @@ export async function guardSubmittedJob(
         return <AlertNotFound title="Study was not found" message="No such study exists" />
     }
 
-    const job = await latestSubmittedJobForStudy(study.id)
+    const job = await latestSubmittedJobForStudy(study.id, { sourceOrgId: study.reviewedSourceOrgId })
     if (!job) {
         return <AlertNotFound title="No submission found" message={noJobMessage} />
     }

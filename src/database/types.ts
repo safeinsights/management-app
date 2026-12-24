@@ -3,7 +3,16 @@
  * Please do not edit it manually.
  */
 
-import type { CodeEnvSnapshot, CommandLines, OrgCodeEnvSettings } from './types-manual'
+import type {
+    CodeEnvSnapshot,
+    CommandLines,
+    FusionCaps,
+    FusionCapsConsumed,
+    FusionGuards,
+    FusionOperation,
+    FusionStatusReport,
+    OrgCodeEnvSettings,
+} from './types-manual'
 import type { ColumnType } from 'kysely'
 
 export type AuditEventType =
@@ -19,7 +28,13 @@ export type AuditEventType =
     | 'UPDATED'
     | 'VIEWED'
 
-export type AuditRecordType = 'CODE_ENV' | 'STUDY' | 'USER'
+export type AuditRecordType = 'CODE_ENV' | 'ORG' | 'STUDY' | 'USER'
+
+export type FusionLegRunStatus = 'COMPLETE' | 'FAILED' | 'LAUNCHING' | 'PENDING' | 'READY' | 'RUNNING'
+
+export type FusionOrgRole = 'destination' | 'source'
+
+export type FusionReviewStage = 'OUTPUTS' | 'PROPOSAL'
 
 export type Generated<T> =
     T extends ColumnType<infer S, infer I, infer U> ? ColumnType<S, I | undefined, U> : ColumnType<T, T | undefined, T>
@@ -122,6 +137,88 @@ export interface CodeScan {
     id: Generated<string>
     results: string | null
     status: ScanStatus
+}
+
+export interface FusionLeg {
+    caps: Generated<FusionCaps>
+    createdAt: Generated<Timestamp>
+    destinationOrgId: string
+    guards: FusionGuards | null
+    id: Generated<string>
+    operations: FusionOperation[] | null
+    sourceOrgId: string
+    studyId: string
+}
+
+export interface FusionLegRun {
+    attempt: number
+    createdAt: Generated<Timestamp>
+    destinationJobId: string
+    failureCode: string | null
+    id: Generated<string>
+    launchDeadlineAt: Timestamp | null
+    launchWindowStartedAt: Timestamp | null
+    legId: string
+    relaySessionId: string
+    sessionNonce: string
+    settledAt: Timestamp | null
+    sourceJobId: string
+    status: Generated<FusionLegRunStatus>
+}
+
+export interface FusionReviewDecision {
+    body: Json | null
+    decidedAt: Generated<Timestamp>
+    decidedByUserId: string | null
+    decision: ReviewDecision
+    id: Generated<string>
+    orgId: string
+    round: number
+    stage: FusionReviewStage
+    studyId: string
+    studyJobId: string | null
+}
+
+export interface FusionStudyOrg {
+    codeEnvSnapshot: CodeEnvSnapshot | null
+    containerLocation: string | null
+    createdAt: Generated<Timestamp>
+    datasets: string[] | null
+    id: Generated<string>
+    orgId: string
+    pinnedPublicKeyPem: string | null
+    role: FusionOrgRole
+    studyId: string
+}
+
+export interface FusionTunnelKey {
+    connectionId: string
+    fingerprint: string
+    generation: number
+    id: Generated<string>
+    jobId: string
+    keySignature: string
+    legRunId: string
+    orgId: string
+    popKey: string
+    publicKey: string
+    publishedAt: Generated<Timestamp>
+}
+
+export interface FusionTunnelStatus {
+    capsConsumed: FusionCapsConsumed | null
+    id: Generated<string>
+    jobId: string
+    legRunId: string
+    orgId: string
+    reason: string
+    receivedAt: Generated<Timestamp>
+    report: FusionStatusReport
+    reportedAt: Timestamp
+    role: FusionOrgRole
+    roundsCompleted: number
+    state: string
+    terminalCode: string | null
 }
 
 export interface JobStatusChange {
@@ -288,6 +385,7 @@ export interface Study {
     impact: Json | null
     irbDocPath: string | null
     irbProtocols: string | null
+    isFusion: Generated<boolean>
     isTestStudy: Generated<boolean>
     labEditedAt: Timestamp | null
     language: Generated<Language>
@@ -316,6 +414,7 @@ export interface StudyJob {
     currentStatus: Generated<StudyJobStatus>
     id: Generated<string>
     round: Generated<number>
+    sourceOrgId: string | null
     statusChangedAt: Generated<Timestamp>
     studyId: string
 }
@@ -434,6 +533,12 @@ export interface DB {
     agentContext: AgentContext
     audit: Audit
     codeScan: CodeScan
+    fusionLeg: FusionLeg
+    fusionLegRun: FusionLegRun
+    fusionReviewDecision: FusionReviewDecision
+    fusionStudyOrg: FusionStudyOrg
+    fusionTunnelKey: FusionTunnelKey
+    fusionTunnelStatus: FusionTunnelStatus
     jobStatusChange: JobStatusChange
     legalDocument: LegalDocument
     legalDocumentAcknowledgement: LegalDocumentAcknowledgement

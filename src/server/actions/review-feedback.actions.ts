@@ -4,7 +4,7 @@ import { type DBExecutor } from '@/database'
 import { toOutputsFeedbackEntry } from '@/lib/outputs-review'
 import { ActionSuccessType } from '@/lib/types'
 import { getProposalFeedbackForStudy } from '@/server/db/queries'
-import { Action, z } from './action'
+import { Action, ActionFailure, z } from './action'
 import { withStudyAccessSubject } from './study-subject'
 
 export const getProposalFeedbackForStudyAction = new Action('getProposalFeedbackForStudyAction')
@@ -18,10 +18,12 @@ export type ProposalFeedbackEntry = ActionSuccessType<typeof getProposalFeedback
 // The code-phase thread: reviewer decisions interleaved with the researcher's resubmission notes.
 // The outputs phase deliberately carries neither the notes nor this version scheme (OTTER-766), so
 // it reads its decisions through getOutputsDecisionFeedbackAction instead.
-async function loadCodeReviewFeedbackThread(db: DBExecutor, studyId: string) {
+// Each side of a fusion study has a thread of its own, on its own job.
+async function loadCodeReviewFeedbackThread(db: DBExecutor, studyId: string, sourceOrgId: string | null) {
     const rows = await db
         .selectFrom('studyReviewComment')
         .innerJoin('user as author', 'author.id', 'studyReviewComment.authorId')
+        .innerJoin('studyJob', 'studyJob.id', 'studyReviewComment.studyJobId')
         .select([
             'studyReviewComment.id',
             'studyReviewComment.authorId',
@@ -34,6 +36,7 @@ async function loadCodeReviewFeedbackThread(db: DBExecutor, studyId: string) {
             'author.fullName as authorName',
         ])
         .where('studyReviewComment.studyId', '=', studyId)
+        .where('studyJob.sourceOrgId', 'is not distinct from', sourceOrgId)
         .where('studyReviewComment.reviewKind', '=', 'CODE')
         .where('studyReviewComment.entryType', 'in', ['DECISION', 'RESUBMISSION-NOTE'])
         .orderBy('studyReviewComment.createdAt', 'desc')
@@ -57,10 +60,21 @@ async function loadCodeReviewFeedbackThread(db: DBExecutor, studyId: string) {
 }
 
 export const getCodeReviewFeedbackAction = new Action('getCodeReviewFeedbackAction')
-    .params(z.object({ studyId: z.uuid() }))
+    .params(z.object({ studyId: z.uuid(), sourceOrgId: z.uuid().nullish() }))
     .middleware(withStudyAccessSubject)
     .requireAbilityTo('view', 'Study')
-    .handler(async ({ params: { studyId }, db }) => loadCodeReviewFeedbackThread(db, studyId))
+    .handler(
+        async ({ params: { studyId, sourceOrgId }, db, session, orgId, submittedByOrgId, participatingOrgIds }) => {
+            // Each Data Partner of a fusion study reviews its own code, so a reviewer reads only its own thread.
+            if (participatingOrgIds.length > 0 && !session.user.isSiAdmin) {
+                const memberOf = new Set(Object.values(session.orgs).map((org) => org.id))
+                if (!memberOf.has(submittedByOrgId) && !memberOf.has(sourceOrgId ?? orgId)) {
+                    throw new ActionFailure({ feedback: 'on the code of another Data Partner cannot be read' })
+                }
+            }
+            return loadCodeReviewFeedbackThread(db, studyId, sourceOrgId ?? null)
+        },
+    )
 
 export type CodeReviewFeedbackEntry = ActionSuccessType<typeof getCodeReviewFeedbackAction>[number]
 

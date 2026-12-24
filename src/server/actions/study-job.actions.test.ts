@@ -153,6 +153,35 @@ describe('Study Job Actions', () => {
         expect(result.map((file) => file.studyJobFileId)).toEqual([latestFile.id])
     })
 
+    test("fetchEncryptedJobFilesAction leaves out an archive stored under another job's folder", async () => {
+        const { org } = await mockSessionWithTestData({ orgType: 'enclave' })
+        const { study, job: earlierJob } = await insertTestStudyJobData({ org, jobStatus: 'RUN-COMPLETE' })
+        const latestJob = await insertTestLaterJob(study.id, ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE'])
+        const folder = (jobId: string) => `studies/${org.slug}/${study.id}/jobs/${jobId}/results`
+        const [, own] = await db
+            .insertInto('studyJobFile')
+            .values([
+                {
+                    path: `${folder(earlierJob.id)}/scan.zip`,
+                    name: 'scan.zip',
+                    studyJobId: latestJob.id,
+                    fileType: 'ENCRYPTED-SECURITY-SCAN-LOG',
+                },
+                {
+                    path: `${folder(latestJob.id)}/encrypted-results.zip`,
+                    name: 'encrypted-results.zip',
+                    studyJobId: latestJob.id,
+                    fileType: 'ENCRYPTED-RESULT',
+                },
+            ])
+            .returning('id')
+            .execute()
+
+        const result = actionResult(await fetchEncryptedJobFilesAction({ jobId: latestJob.id, type: 'reviewer' }))
+
+        expect(result.map((file) => file.studyJobFileId)).toEqual([own.id])
+    })
+
     test('fetchEncryptedJobFilesAction returns researcher keys for shared files', async () => {
         const { org, user } = await mockSessionWithTestData({ orgType: 'lab' })
         const { job } = await insertTestStudyJobData({ org })

@@ -146,7 +146,7 @@ describe('transitionJob', () => {
 })
 
 describe('transitionJob JOB-ERRORED email', () => {
-    const errorEmailsFor = async (statuses: StudyJobStatus[], actor: 'service' | 'enclave' | 'qa') => {
+    const errorEmailsFor = async (statuses: StudyJobStatus[], actor: 'service' | 'enclave' | 'qa' | 'fusion') => {
         const { jobId } = await jobAt(statuses)
         vi.mocked(sendDataPartnerCodeErroredEmail).mockClear()
         await transitionJob(db, jobId, 'JOB-ERRORED', { actor })
@@ -176,6 +176,11 @@ describe('transitionJob JOB-ERRORED email', () => {
 
     it('does not email for a qa write', async () => {
         expect(await errorEmailsFor(['CODE-SUBMITTED'], 'qa')).toBe(0)
+    })
+
+    // The side that failed already reported it; this job errors only because its peer did.
+    it('does not email when a fusion run fails this side because of its peer', async () => {
+        expect(await errorEmailsFor(['CODE-APPROVED', 'JOB-READY', 'JOB-RUNNING'], 'fusion')).toBe(0)
     })
 
     it('sends nothing when the transaction that moved the job rolls back', async () => {

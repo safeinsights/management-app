@@ -65,9 +65,9 @@ export async function SharedOutputsScreen({
     })
     if (!('job' in result)) return result
 
-    const { job, entries, feedbackLoadError, dataPartner, decidedAt, priorRuns } = result
+    const { job, entries, feedbackLoadError, dataPartner, reviewedBy, decidedAt, priorRuns } = result
 
-    const banner = researcherSharedOutputsBanner(descriptor.screen, { dataPartner })
+    const banner = researcherSharedOutputsBanner(descriptor.screen, { dataPartner, submittedTo: reviewedBy })
     const hasViewed = hasViewedSharedOutputs(projectStudyState(raw))
 
     return (

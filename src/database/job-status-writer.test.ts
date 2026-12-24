@@ -1,4 +1,4 @@
-import { db, describe, expect, insertTestStudyOnly, it } from '@/tests/unit.helpers'
+import { db, describe, expect, insertTestOrg, insertTestStudyOnly, it } from '@/tests/unit.helpers'
 import type { JobStatus } from '@/lib/job-status-rules'
 import { openStudyJob, writeJobStatus } from './job-status-writer'
 
@@ -145,5 +145,35 @@ describe('openStudyJob', () => {
         const backdated = await openStudyJob(db, study.id, { actor: 'qa', createdAt: at(-10) })
 
         expect(backdated.round).toBe(2)
+    })
+
+    it('opens a source organization job without renumbering the study own job', async () => {
+        const { study } = await insertTestStudyOnly()
+        const source = await insertTestOrg()
+        await writeHistory(study.id, ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE', 'FILES-APPROVED'])
+
+        const sourceJob = await openStudyJob(db, study.id, { actor: 'system', sourceOrgId: source.id })
+        const ownJob = await openStudyJob(db, study.id, { actor: 'system' })
+
+        expect(sourceJob.round).toBe(1)
+        expect(ownJob.round).toBe(2)
+        const rows = await db
+            .selectFrom('studyJob')
+            .select(['id', 'sourceOrgId'])
+            .where('studyId', '=', study.id)
+            .execute()
+        expect(rows.find((row) => row.id === sourceJob.id)?.sourceOrgId).toBe(source.id)
+        expect(rows.filter((row) => row.sourceOrgId === null)).toHaveLength(2)
+    })
+
+    it('numbers a source organization job from that organization earlier jobs', async () => {
+        const { study } = await insertTestStudyOnly()
+        const source = await insertTestOrg()
+        const first = await openStudyJob(db, study.id, { actor: 'system', sourceOrgId: source.id })
+        for (const status of ['CODE-SUBMITTED', 'CODE-APPROVED', 'RUN-COMPLETE', 'FILES-REJECTED'] as const) {
+            await writeJobStatus(db, first.id, status, { actor: 'qa' })
+        }
+
+        expect((await openStudyJob(db, study.id, { actor: 'system', sourceOrgId: source.id })).round).toBe(2)
     })
 })

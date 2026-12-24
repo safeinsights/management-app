@@ -2,7 +2,7 @@ import type { FileType } from '@/database/types'
 import { logLabel } from '@/lib/file-type-helpers'
 import logger from '@/lib/logger'
 import { createEncryptedLogBlob } from '@/server/encryption/encrypt-log'
-import { getOrgPublicKeys } from '@/server/db/queries'
+import { getReviewerPublicKeysForJob } from '@/server/db/queries'
 import { storeStudyEncryptedLogFile } from '@/server/storage'
 
 function logFilename(fileType: FileType): string {
@@ -25,7 +25,7 @@ export async function encryptAndStoreLog({
     job,
 }: EncryptAndStoreLogParams): Promise<{ stored: boolean } | null> {
     try {
-        const recipients = await getOrgPublicKeys(job.orgId)
+        const recipients = await getReviewerPublicKeysForJob(job.jobId)
         if (recipients.length === 0) return null
 
         const zipBlob = await createEncryptedLogBlob(plaintextLog, recipients, logFilename(fileType), job.jobId)

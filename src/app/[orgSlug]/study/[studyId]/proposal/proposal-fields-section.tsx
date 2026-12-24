@@ -42,6 +42,8 @@ interface ProposalFieldsSectionProps {
     /** "Submit proposal" on Step 2, "Edit proposal" on the revision page; the card is otherwise the same. */
     step: PageHeaderStep
     orgName: string
+    /** Every Data Partner that reviews the proposal, as one name. Defaults to orgName. */
+    reviewersName?: string
     language: Language
     members: MemberOption[]
     researcherName: string
@@ -211,9 +213,13 @@ const SetupChoiceRow: FC<{ label: string; value: string }> = ({ label, value }) 
 )
 
 // Fixed on Step 1, so shown as plain values rather than fields.
-const SetupChoices: FC<{ orgName: string; language: Language }> = ({ orgName, language }) => (
+const SetupChoices: FC<{ partnersName: string; isSeveral: boolean; language: Language }> = ({
+    partnersName,
+    isSeveral,
+    language,
+}) => (
     <Stack component="dl" gap="xl" m={0}>
-        <SetupChoiceRow label="Data Partner" value={orgName} />
+        <SetupChoiceRow label={isSeveral ? 'Data Partners' : 'Data Partner'} value={partnersName} />
         <SetupChoiceRow label="Programming language" value={languageLabels[language]} />
     </Stack>
 )
@@ -285,6 +291,7 @@ const ProposalFieldList: FC<ProposalFieldListProps> = ({
 export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     step,
     orgName,
+    reviewersName = orgName,
     language,
     banner,
     tabs,
@@ -306,7 +313,7 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
     // Datasets and PI share the one doc, so they unlock together.
     const isAwaitingSavedValues = useIsAwaitingSavedValues(yjsForm)
 
-    const intro = proposalIntroText(orgName)
+    const intro = proposalIntroText(reviewersName)
 
     return (
         <Stack gap="xxl">
@@ -319,7 +326,11 @@ export const ProposalFieldsSection: FC<ProposalFieldsSectionProps> = ({
                         <Text>{intro}</Text>
                         {banner}
                         <Stack gap="xl">
-                            <SetupChoices orgName={orgName} language={language} />
+                            <SetupChoices
+                                partnersName={reviewersName}
+                                isSeveral={reviewersName !== orgName}
+                                language={language}
+                            />
                             <ProposalFieldList
                                 {...fields}
                                 orgName={orgName}

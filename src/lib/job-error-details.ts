@@ -53,7 +53,14 @@ function errorLogSentence(files: ReadonlyArray<{ fileType: FileType }>): string 
 // TODO(OTTER-524): trusted by value, not by source — any producer that knows a code here can have
 // it read back as a containerizer classification. Needs its own column before a code carries a
 // sentence a reviewer would act on.
-export const JOB_FAILURE_REASONS = ['BASE_IMAGE_UNAVAILABLE'] as const
+export const JOB_FAILURE_REASONS = [
+    'BASE_IMAGE_UNAVAILABLE',
+    'FUSION-BUILD-NOT-STARTED',
+    'FUSION-LAUNCH-WINDOW-EXPIRED',
+    'FUSION-PEER-ERRORED',
+    'FUSION-LIMIT-EXCEEDED',
+    'FUSION-SESSION-ERRORED',
+] as const
 export type JobFailureReason = (typeof JOB_FAILURE_REASONS)[number]
 
 export function isKnownFailureReason(value: string | null | undefined): value is JobFailureReason {
@@ -65,6 +72,13 @@ export function isKnownFailureReason(value: string | null | undefined): value is
 const FAILURE_REASON_EXPLANATION: Record<JobFailureReason, string> = {
     BASE_IMAGE_UNAVAILABLE:
         'The code environment image could not be found or could not be accessed, so the code never ran. An organization administrator can check the image URL on the Code Environments page.',
+    'FUSION-BUILD-NOT-STARTED':
+        'The code environment image of one of the Data Partners could not be prepared, so the code never ran.',
+    'FUSION-LAUNCH-WINDOW-EXPIRED':
+        'The code did not start in every Data Partner’s secure enclave in time, so the run was stopped.',
+    'FUSION-PEER-ERRORED': 'The code of another Data Partner in this study failed, so the run was stopped.',
+    'FUSION-LIMIT-EXCEEDED': 'The run reached a limit on the data exchanged between the Data Partners and was stopped.',
+    'FUSION-SESSION-ERRORED': 'The connection between the Data Partners’ secure enclaves failed during the run.',
 }
 
 export type JobErrorDetails = {

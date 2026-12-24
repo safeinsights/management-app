@@ -13,7 +13,7 @@ import { isSubmittedProposalReviewStatus } from '@/lib/proposal-review'
 import { ReviewSubmissionListener } from './review-submission-listener'
 import { ProposalReviewLayoutView } from './proposal-review-layout-view'
 import { DecisionConfirmationModal } from './decision-confirmation-modal'
-import { Button, Group } from '@mantine/core'
+import { Alert, Button, Group } from '@mantine/core'
 import { type FC, useState } from 'react'
 import type { ProposalFeedbackEntry } from '@/server/actions/review-feedback.actions'
 import { FeedbackAndNotesSection } from '@/components/study/feedback-and-notes'
@@ -117,14 +117,32 @@ function useProposalReview({
 
 type ReviewActionsBarProps = {
     study: StudyForReview
+    reviewVersion: number
     isSubmitting: boolean
     onSubmit: () => void
 }
 
-const ReviewActionsBar: FC<ReviewActionsBarProps> = ({ study, isSubmitting, onSubmit }) => {
+// A fusion proposal stays in review until every Data Partner has approved it.
+function fusionWaitingOn(study: StudyForReview, reviewVersion: number) {
+    const decided = new Set(study.fusionProposalDecisions.filter((d) => d.round === reviewVersion).map((d) => d.orgId))
+    const hasOwnDecision = !!study.reviewingOrgId && decided.has(study.reviewingOrgId)
+    const names = study.fusionParticipants.filter((org) => !decided.has(org.orgId)).map((org) => org.name)
+    return { hasOwnDecision, names }
+}
+
+const FusionWaitingNotice: FC<{ names: string[] }> = ({ names }) => (
+    <Alert color="blue" title="Your organization has approved this proposal" data-testid="fusion-waiting-notice">
+        Waiting for a decision from: {names.join(', ')}.
+    </Alert>
+)
+
+const ReviewActionsBar: FC<ReviewActionsBarProps> = ({ study, reviewVersion, isSubmitting, onSubmit }) => {
     if (isSubmittedProposalReviewStatus(study.status)) {
         return null
     }
+    const waiting = fusionWaitingOn(study, reviewVersion)
+    if (waiting.hasOwnDecision) return <FusionWaitingNotice names={waiting.names} />
+
     return (
         <Group justify="flex-end" id={ACTIONS_BAR_ID}>
             <Button onClick={onSubmit} disabled={isSubmitting}>
@@ -165,10 +183,18 @@ function ProposalReviewViewContent({ orgSlug, study, priorEntries, reviewVersion
                     submittingLabName={study.submittingLabName}
                     studyId={study.id}
                     reviewVersion={reviewVersion}
+                    fusionOrgId={study.isFusion ? study.reviewingOrgId : null}
                 />
             }
             decision={<ReviewDecisionSection decision={decision} study={study} labName={study.submittingLabName} />}
-            actions={<ReviewActionsBar study={study} isSubmitting={isSubmitting} onSubmit={handleSubmit} />}
+            actions={
+                <ReviewActionsBar
+                    study={study}
+                    reviewVersion={reviewVersion}
+                    isSubmitting={isSubmitting}
+                    onSubmit={handleSubmit}
+                />
+            }
             modals={
                 <DecisionConfirmationModal
                     decision={confirming}

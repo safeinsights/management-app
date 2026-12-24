@@ -22,6 +22,7 @@ import {
 import type { StudyJobStatus } from '@/database/types'
 import { NO_ERROR_LOG_TEXT } from '@/lib/job-error-details'
 import { seedEncryptedArtifact, seedJobFileRow } from '@/tests/artifact.helpers'
+import { insertTestFusionStudy } from '@/tests/fusion.helpers'
 import { getStudyAction } from '@/server/actions/study.actions'
 import { latestJobForStudy } from '@/server/db/queries'
 import { ReviewerOutputsAvailableScreen } from './reviewer-outputs-available-screen'
@@ -577,3 +578,35 @@ describe('ReviewerOutputsErroredScreen with an earlier run', () => {
 // History rows render their own outputs section, so look inside the latest run's card.
 const latestRunOutputs = (root: HTMLElement = document.body) =>
     within(within(root).getByTestId('code-run-card')).getByTestId('code-run-outputs')
+
+describe('ReviewerOutputsErroredScreen of a fusion study', () => {
+    const setupFusion = async (runStatus: 'FAILED' | 'RUNNING') => {
+        const fusion = await insertTestFusionStudy({ status: runStatus })
+        for (const { jobId } of [fusion.source, fusion.destination]) {
+            await insertTestJobStatuses(jobId, ['CODE-SUBMITTED', 'CODE-APPROVED', 'JOB-READY', 'JOB-ERRORED'])
+        }
+        const orgSlug = fusion.destination.org.slug
+        await mockSessionWithTestData({ orgSlug, orgType: 'enclave' })
+        ;(useParams as Mock).mockReturnValue({ orgSlug, studyId: fusion.studyId })
+        const study = actionResult(await getStudyAction({ studyId: fusion.studyId, orgSlug }))
+        await renderScreen({ study, raw: await requireRawState(fusion.studyId) }, orgSlug)
+    }
+
+    it('offers to run the code again, and asks first', async () => {
+        await setupFusion('FAILED')
+        fireEvent.click(screen.getByRole('button', { name: 'Run again' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Run the code again?' })
+        expect(within(dialog).getByRole('button', { name: 'Run again' })).toBeInTheDocument()
+    })
+
+    it('does not offer it while the attempt is still open', async () => {
+        await setupFusion('RUNNING')
+        expect(screen.queryByTestId('run-fusion-again-section')).not.toBeInTheDocument()
+    })
+
+    it('does not offer it for an ordinary study', async () => {
+        const { org, study, raw } = await setupErrored()
+        await renderScreen({ study, raw }, org.slug)
+        expect(screen.queryByTestId('run-fusion-again-section')).not.toBeInTheDocument()
+    })
+})

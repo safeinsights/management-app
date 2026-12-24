@@ -1,9 +1,12 @@
 // OTTER-556: a late CODE-SCANNED webhook can land as statusChanges[0], so reading the topmost row
 // would wrongly turn away a resubmittable study. The page gates on canResearcherResubmitCode instead.
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { redirect } from 'next/navigation'
+import { db } from '@/database'
 import type { StudyJobStatus } from '@/database/types'
 import {
+    cleanupWorkspaceDirs,
+    createWorkspaceDir,
     insertTestJob,
     insertTestJobStatus,
     insertTestStudyJobData,
@@ -11,9 +14,12 @@ import {
     mockSessionWithTestData,
     renderWithProviders,
     screen,
+    userEvent,
     within,
 } from '@/tests/unit.helpers'
 import { Routes } from '@/lib/routes'
+import { insertTestFusionStudy } from '@/tests/fusion.helpers'
+import StudyView from '../view/page'
 import ResubmitStudyCodePage from './page'
 
 const insertStatus = (studyJobId: string, status: StudyJobStatus) => insertTestJobStatus(studyJobId, status)
@@ -180,5 +186,60 @@ describe('/resubmit for a Data Partner member (OTTER-768)', () => {
             ResubmitStudyCodePage({ params: Promise.resolve({ orgSlug: enclave.slug, studyId: study.id }) }),
         ).rejects.toThrow('NEXT_REDIRECT')
         expect(redirect).toHaveBeenCalledWith(Routes.studyReview({ orgSlug: enclave.slug, studyId: study.id }))
+    })
+})
+
+describe('/resubmit for a fusion study', () => {
+    const workspaceRoots: string[] = []
+    afterEach(() => cleanupWorkspaceDirs(workspaceRoots))
+
+    const setup = async (destinationStatus: StudyJobStatus) => {
+        workspaceRoots.push(await createWorkspaceDir('resubmit-page'))
+        const fusion = await insertTestFusionStudy()
+        for (const side of [fusion.source, fusion.destination]) await insertStatus(side.jobId, 'CODE-SUBMITTED')
+        await insertStatus(fusion.source.jobId, 'CODE-CHANGES-REQUESTED')
+        await insertStatus(fusion.destination.jobId, destinationStatus)
+        const lab = await db
+            .selectFrom('study')
+            .innerJoin('org', 'org.id', 'study.submittedByOrgId')
+            .select('org.slug')
+            .where('study.id', '=', fusion.studyId)
+            .executeTakeFirstOrThrow()
+        await mockSessionWithTestData({ orgSlug: lab.slug, orgType: 'lab' })
+        return { ...fusion, params: Promise.resolve({ orgSlug: lab.slug, studyId: fusion.studyId }) }
+    }
+
+    it('asks only for the code of the source that wants changes', async () => {
+        const { params, source, destination } = await setup('CODE-APPROVED')
+        // Without a shared note draft to wait for, so the button can be pressed.
+        renderWithProviders(await ResubmitStudyCodePage({ params }), { singleUserEditing: true })
+
+        expect(await screen.findByRole('tab', { name: source.org.name })).toBeInTheDocument()
+        expect(screen.queryByTestId('your-files-section')).not.toBeInTheDocument()
+        const note = screen.getByTestId('resubmission-note-section')
+        expect(note).toHaveTextContent(`feedback from ${source.org.name},`)
+        expect(note).not.toHaveTextContent(destination.org.name)
+
+        await userEvent.click(screen.getByRole('button', { name: 'Resubmit code for review' }))
+        expect(await screen.findByText(`Add the code that will run at ${source.org.name}`)).toBeInTheDocument()
+    })
+
+    it('asks for both when both want changes', async () => {
+        const { params, source, destination } = await setup('CODE-CHANGES-REQUESTED')
+        renderWithProviders(await ResubmitStudyCodePage({ params }))
+
+        expect(await screen.findByRole('tab', { name: source.org.name })).toBeInTheDocument()
+        expect(screen.getByTestId('your-files-section')).toBeInTheDocument()
+        expect(screen.getByTestId('resubmission-note-section')).toHaveTextContent(
+            `feedback from ${destination.org.name} and ${source.org.name}`,
+        )
+    })
+
+    it('is reached from the study page, which shows what the source asked for', async () => {
+        const { params, source } = await setup('CODE-APPROVED')
+        renderWithProviders(await StudyView({ params }))
+
+        expect(screen.getByTestId('status-alert')).toHaveTextContent(source.org.name)
+        expect(screen.getByTestId('cta-edit-code')).toBeInTheDocument()
     })
 })

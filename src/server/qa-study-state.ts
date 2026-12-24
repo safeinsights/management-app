@@ -3,7 +3,7 @@
 import { type Kysely } from 'kysely'
 import { type DB, type StudyJobStatus, type StudyStatus, type FileType } from '@/database/types'
 import { ResultsWriter } from 'si-encryption/job-results/writer'
-import { getOrgPublicKeys } from '@/server/db/queries'
+import { getReviewerPublicKeysForJob } from '@/server/db/queries'
 import { getOrCreateCurrentRoundJob } from '@/server/db/mutations'
 import {
     deleteDiscardedScanLogObjects,
@@ -13,6 +13,7 @@ import {
 } from '@/server/storage'
 import { QaCleanupNotFoundError } from '@/server/qa-cleanup'
 import { QaInvalidRequestError } from '@/server/qa-provision'
+import { currentSides, syncFusionRuns } from '@/server/fusion/runs'
 import { transitionJob } from '@/server/job-transitions'
 import { withTransaction } from '@/server/request-context'
 import { notifyStudyChanged } from '@/server/study-events'
@@ -40,8 +41,8 @@ export type QaStudyStateResult = {
 }
 
 // An org with no enrolled keys cannot produce a readable artifact, so that is a 400.
-async function encryptForReviewers(db: Kysely<DB>, orgId: string, file: File, storedName: string, jobId: string) {
-    const recipients = await getOrgPublicKeys(orgId)
+async function encryptForReviewers(file: File, storedName: string, jobId: string) {
+    const recipients = await getReviewerPublicKeysForJob(jobId)
     if (recipients.length === 0) {
         throw new QaInvalidRequestError(
             'reviewing org has no public keys enrolled; set one via PATCH /api/qa/users/{idOrEmail} before attaching files',
@@ -66,14 +67,22 @@ async function storeArtifact(
     const jobInfo = { orgSlug: info.orgSlug, studyId: info.studyId, studyJobId: info.studyJobId }
 
     if (key === 'result') {
-        const encrypted = await encryptForReviewers(db, info.orgId, file, 'encrypted-results.zip', info.studyJobId)
+        const encrypted = await encryptForReviewers(file, 'encrypted-results.zip', info.studyJobId)
         await storeStudyEncryptedResultsFile(jobInfo, encrypted)
     } else {
-        const encrypted = await encryptForReviewers(db, info.orgId, file, 'encrypted-logs.zip', info.studyJobId)
+        const encrypted = await encryptForReviewers(file, 'encrypted-logs.zip', info.studyJobId)
         await storeStudyEncryptedLogFile(jobInfo, encrypted, fileType)
     }
 
     return { key, fileType, name: file.name }
+}
+
+// No enclave runs a QA study, so the sources of a fusion study follow the study's own job.
+async function moveFusionSources(db: Kysely<DB>, studyId: string, status: StudyJobStatus) {
+    for (const { role, job } of await currentSides(db, studyId)) {
+        if (role === 'source' && job) await transitionJob(db, job.id, status, { actor: 'qa' })
+    }
+    await syncFusionRuns(db, studyId)
 }
 
 // Omitted fields are untouched. Files are stored before the job status is appended, so
@@ -127,6 +136,7 @@ export async function setQaStudyState(
             await deleteDiscardedScanLogObjects(discarded)
         }
         await transitionJob(db, studyJobId, update.jobStatus, { actor: 'qa' })
+        await moveFusionSources(db, study.studyId, update.jobStatus)
     }
 
     let studyStatus = row.status

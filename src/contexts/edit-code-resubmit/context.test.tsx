@@ -255,6 +255,7 @@ describe('EditCodeResubmitProvider', () => {
         ;(useParams as Mock).mockReturnValue({ orgSlug: 'lab-1' })
         vi.mocked(resubmitStudyCodeAction).mockResolvedValueOnce({
             studyJobId: 'job-1',
+            studyJobIds: ['job-1'],
             ideChangesMayBeMissing: true,
         })
 

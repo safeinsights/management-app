@@ -25,6 +25,8 @@ const RESUBMIT_EDITABLE_STATUSES = ['CHANGE-REQUESTED'] as const
 interface EditResubmitFormProps {
     header: ReactNode
     orgName: string
+    /** Every Data Partner that reviews the proposal, as one name. Defaults to orgName. */
+    reviewersName?: string
     language: Language
     members: MemberOption[]
     researcherName: string
@@ -42,6 +44,7 @@ interface EditResubmitFormProps {
 export const EditResubmitForm: FC<EditResubmitFormProps> = ({
     header,
     orgName,
+    reviewersName = orgName,
     language,
     members,
     researcherName,
@@ -74,6 +77,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     websocketProvider={websocketProvider}
                     step={EDIT_PROPOSAL_STEP}
                     orgName={orgName}
+                    reviewersName={reviewersName}
                     language={language}
                     members={members}
                     researcherName={researcherName}
@@ -98,7 +102,7 @@ export const EditResubmitForm: FC<EditResubmitFormProps> = ({
                     researcherName={researcherName}
                     researcherId={researcherId}
                     enclaveOrgSlug={enclaveOrgSlug}
-                    orgName={orgName}
+                    orgName={reviewersName}
                     studyTitle={studyTitle}
                 />
             </PageLayout>

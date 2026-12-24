@@ -5,7 +5,6 @@ import { isOutputsDecided, latestJob, projectStudyState } from '@/lib/study-scre
 import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { assertDecisionFeedback } from './decision-feedback'
 import { isEncryptedArtifact, isEncryptedLogType } from '@/lib/file-type-helpers'
-import { outputsReviewFeedbackDocName } from '@/lib/collaboration-documents'
 import {
     hasReviewableOutputs,
     OUTPUTS_FEEDBACK_FIELD_TITLE,
@@ -26,15 +25,39 @@ import {
 } from '@/server/db/queries'
 import { markStudyOpened, markStudyUpdated } from '@/server/db/mutations'
 import { isStudyReviewStale, studyReviewState } from '@/lib/study-review'
-import { onStudyResultsApproved, onStudyResultsRejected, onStudyReviewRequested } from '@/server/events'
+import {
+    onFusionOutputsReviewed,
+    onFusionRunAgain,
+    onStudyResultsApproved,
+    onStudyResultsRejected,
+    onStudyReviewRequested,
+} from '@/server/events'
+import { isSupersededJob } from '@/server/db/latest-job'
+import { isFusionStudy } from '@/server/db/fusion'
+import {
+    closeSourceJobs,
+    deleteOutputsFeedbackDrafts,
+    outputsReviewJobIds,
+    recordFusionOutputsDecision,
+} from '@/server/fusion/outputs'
+import { decidingOrgFor } from '@/server/fusion/review'
+import { runFusionAgain } from '@/server/fusion/run-again'
 import { insertSharedFileKeys } from '@/server/results-sharing'
 import { fetchFileContents } from '@/server/storage'
 import { Action, z } from './action'
-import { loadStudyJob, withReviewerStudyJobSubject, withStudyAccessSubject, withStudyJobSubject } from './study-subject'
+import {
+    loadStudyJob,
+    withOutputsFilesSubject,
+    withOutputsReviewSubject,
+    withReviewerStudyJobSubject,
+    withStudyAccessSubject,
+    withStudyJobSubject,
+} from './study-subject'
 import { requireStudyAgreement } from '@/server/study-agreement'
 import { transitionJob } from '@/server/job-transitions'
 import { refresh } from 'next/cache'
 import { notifyStudyChanged } from '@/server/study-events'
+import { isHeldBackFromOutputs } from '@/server/db/fusion-outputs'
 
 // insertSharedFileKeys silently accepts partial sets, and recording an approval the lab cannot
 // act on is worse than refusing.
@@ -59,7 +82,8 @@ function assertSharesEveryArtifact(
 export const fetchLabPublicKeysAction = new Action('fetchLabPublicKeysAction')
     .params(z.object({ studyId: z.string() }))
     .middleware(withStudyAccessSubject)
-    .requireAbilityTo('approve', 'Study')
+    // 'review' admits the same people as 'approve', and the sources of a fusion study, who share outputs too.
+    .requireAbilityTo('review', 'Study')
     .handler(async ({ params: { studyId } }) => {
         return await getLabPublicKeysForStudy(studyId)
     })
@@ -80,11 +104,11 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             originTabId: z.string().max(64).optional(),
         }),
     )
-    .middleware(withReviewerStudyJobSubject)
+    .middleware(withOutputsReviewSubject)
     .requireAbilityTo('review', 'Study')
     .middleware(requireStudyAgreement(({ studyId }) => studyId))
     .middleware(loadStudyJob)
-    .handler(async ({ params: { decision, feedback, sharedFiles, originTabId }, studyJob, session, db }) => {
+    .handler(async ({ params: { orgSlug, decision, feedback, sharedFiles, originTabId }, studyJob, session, db }) => {
         const userId = session.user.id
         const studyId = studyJob.studyId
         const studyJobId = studyJob.studyJobId
@@ -120,7 +144,49 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
         // different jobs of one study could otherwise read the same round. Serialize on the study row.
         await db.selectFrom('study').select('id').where('id', '=', studyId).forUpdate().executeTakeFirstOrThrow()
 
+        // Under the lock that running again takes, so a page opened before it cannot decide the failed run.
+        if (await isSupersededJob(db, studyJobId)) {
+            throw new ActionFailure({ study: 'has been run again since this page loaded. Refresh to see the new run.' })
+        }
+
         const round = await outputsDecisionVersion(studyId, db)
+        const submitterFullName = await fetchUserFullName(userId, db)
+        const notifyReviewed = async (jobIds: string[]) => {
+            for (const jobId of jobIds) {
+                await notifyStudyChanged(db, {
+                    studyId,
+                    jobId,
+                    change: 'outputs-review-submitted',
+                    submittedBy: { name: submitterFullName },
+                    originTabId,
+                })
+            }
+        }
+
+        const isFusion = await isFusionStudy(db, studyId)
+        let body = json
+        if (isFusion) {
+            const { orgId } = await decidingOrgFor(db, { studyId, session, orgSlug })
+            const { feedback: combined, isFirst } = await recordFusionOutputsDecision(db, {
+                studyId,
+                studyJobId,
+                orgId,
+                userId,
+                round,
+                decision: toOutputsReviewDecision(decision),
+                body: json,
+            })
+            if (combined === null) {
+                const ownJobIds = await outputsReviewJobIds(db, studyId, orgId)
+                await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
+                await deleteOutputsFeedbackDrafts(db, ownJobIds)
+                await onFusionOutputsReviewed({ studyId, userId, studyJobId, opensReview: isFirst }, db)
+                await notifyReviewed(ownJobIds)
+                refresh()
+                return
+            }
+            body = combined
+        }
 
         try {
             await db
@@ -132,7 +198,7 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
                     reviewKind: 'RESULTS',
                     entryType: 'DECISION',
                     decision: toOutputsReviewDecision(decision),
-                    body: JSON.parse(json),
+                    body: JSON.parse(body),
                     round,
                 })
                 .executeTakeFirstOrThrow()
@@ -158,12 +224,16 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             userId,
             publish: false,
         })
+        const reviewJobIds = isFusion ? await outputsReviewJobIds(db, studyId) : [studyJobId]
+        if (isFusion) {
+            await closeSourceJobs(db, { studyId, userId, status: shareOutputs ? 'FILES-APPROVED' : 'FILES-REJECTED' })
+        }
 
         await markStudyUpdated(db, { studyId, userId, audience: 'reviewer', set: { reviewerId: userId } })
 
         // The editor's persist gate refuses writes to a decided job, which is what stops a
         // connected tab recreating the row.
-        await db.deleteFrom('yjsDocument').where('name', '=', outputsReviewFeedbackDocName(studyJobId)).execute()
+        await deleteOutputsFeedbackDrafts(db, reviewJobIds)
 
         // Any JOB-ERRORED on the job, the same check that shows the reviewer the errored-outputs screen.
         const errored = jobStatuses.includes('JOB-ERRORED')
@@ -173,16 +243,31 @@ export const submitOutputsDecisionAction = new Action('submitOutputsDecisionActi
             onStudyResultsRejected({ studyId, userId, studyJobId, errored })
         }
 
-        const submitterFullName = await fetchUserFullName(userId, db)
-        await notifyStudyChanged(db, {
-            studyId,
-            jobId: studyJobId,
-            change: 'outputs-review-submitted',
-            submittedBy: { name: submitterFullName },
-            originTabId,
-        })
+        await notifyReviewed(reviewJobIds)
 
         // Re-renders the decided review page in this response, so the client needs no refresh.
+        refresh()
+    })
+
+// The other outcome of a failed fusion run: the same code once more, with every Data Partner's approval kept.
+export const runFusionAgainAction = new Action('runFusionAgainAction', { performsMutations: true })
+    .params(
+        z.object({
+            // The failed run the reviewer is looking at, so a repeated click cannot start a second attempt.
+            studyJobId: z.string(),
+            originTabId: z.string().max(64).optional(),
+        }),
+    )
+    // The study's own job names the destination, so only its reviewers pass.
+    .middleware(withReviewerStudyJobSubject)
+    .requireAbilityTo('review', 'Study')
+    .middleware(requireStudyAgreement(({ studyId }) => studyId))
+    .handler(async ({ params: { studyJobId: failedJobId, originTabId }, studyId, session, db }) => {
+        const userId = session.user.id
+        const studyJobId = await runFusionAgain(db, studyId, failedJobId)
+        await markStudyUpdated(db, { studyId, userId, audience: 'reviewer' })
+        await onFusionRunAgain({ studyId, userId, studyJobId }, db)
+        await notifyStudyChanged(db, { studyId, jobId: studyJobId, change: 'job-status', originTabId })
         refresh()
     })
 
@@ -238,6 +323,13 @@ export const fetchStudyJobCodeFileAction = new Action('fetchStudyJobCodeFileActi
         return { fileName: file.name, contents }
     })
 
+// An archive names the job it was written for, so a row pointing into another job's folder can only
+// fail this job's integrity check. Early fusion reruns copied the scan log that way.
+const isArchiveOfAnotherJob = (path: string, jobId: string) => {
+    const owner = /\/jobs\/([^/]+)\//.exec(path)?.[1]
+    return owner !== undefined && owner !== jobId
+}
+
 export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAction')
     .params(
         z.object({
@@ -253,7 +345,7 @@ export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAc
     )
     // Include submittedByOrgId so 'view StudyJob' matches lab researchers fetching their own
     // re-wrapped result files, not just enclave reviewers.
-    .middleware(withStudyJobSubject)
+    .middleware(withOutputsFilesSubject)
     .requireAbilityTo('view', 'StudyJob')
     .middleware(loadStudyJob)
 
@@ -264,9 +356,20 @@ export const fetchEncryptedJobFilesAction = new Action('fetchEncryptedJobFilesAc
         if (!fingerprint) return []
 
         const encryptedFiles = studyJob.files.filter(
-            (file) => isEncryptedLogType(file.fileType) || file.fileType === 'ENCRYPTED-RESULT',
+            (file) =>
+                (isEncryptedLogType(file.fileType) || file.fileType === 'ENCRYPTED-RESULT') &&
+                !isArchiveOfAnotherJob(file.path, studyJob.studyJobId),
         )
         if (!encryptedFiles.length) return []
+
+        // The lab's own access (the subject above) must not serve these to someone who is also a source.
+        const memberOrgIds = Object.values(session.orgs).map((org) => org.id)
+        if (
+            type === 'reviewer' &&
+            (await isHeldBackFromOutputs(db, { studyJobId: studyJob.studyJobId, memberOrgIds }))
+        ) {
+            return []
+        }
 
         // TODO(perf): ciphertext bodies are buffered into server memory. If sizes grow, hand the
         // client a signed S3 URL to fetch and decrypt directly.

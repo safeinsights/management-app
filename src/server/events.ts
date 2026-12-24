@@ -317,6 +317,29 @@ export const onStudyCodeChangesRequested = (event: StudyJobEvent) => {
 export const onJobErrored = ({ studyId }: { studyId: string }) =>
     sendStudyEmail('sendDataPartnerCodeErroredEmail', studyId)
 
+// On the caller's transaction, so the attempt and the record of who started it land together.
+export const onFusionRunAgain = ({ studyId, userId, studyJobId }: StudyJobEvent, executor: DBExecutor) =>
+    audit(
+        {
+            userId,
+            eventType: 'UPDATED',
+            recordType: 'STUDY',
+            recordId: studyId,
+            metadata: { action: 'fusion-run-again', studyJobId },
+        },
+        executor,
+    )
+
+// One Data Partner approved sharing the outputs and others still have to decide, so the lab hears nothing.
+export const onFusionOutputsReviewed = async (
+    { studyId, userId, studyJobId, opensReview }: StudyJobEvent & { opensReview: boolean },
+    executor: DBExecutor,
+) => {
+    const metadata = { action: 'fusion-outputs-reviewed', studyJobId }
+    await audit({ userId, eventType: 'APPROVED', recordType: 'STUDY', recordId: studyId, metadata }, executor)
+    if (opensReview) await sendStudyEmail('sendFusionSourcesOutputsNeedReviewEmail', studyId)
+}
+
 export const onRunCompleted = ({ studyId }: { studyId: string }) =>
     sendStudyEmail('sendDataPartnerOutputsNeedReviewEmail', studyId)
 

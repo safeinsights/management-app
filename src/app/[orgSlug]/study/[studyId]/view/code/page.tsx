@@ -6,6 +6,7 @@ import { rawStudyStateForStudy } from '@/server/db/study-state-query'
 import { renderResearcherCodeStep } from '../../_screens/render-screen'
 import { researcherPageGuard } from '../../researcher-page-guard'
 import { currentDb } from '@/server/request-context'
+import { researcherFacingSource } from '@/server/fusion/code'
 
 export const metadata: Metadata = { title: 'Study code' }
 
@@ -17,12 +18,14 @@ export default async function StudyViewCode(props: { params: Promise<{ studyId: 
     if (!guard.ok) return guard.render
     const { study } = guard
 
-    const rawStudyState = await rawStudyStateForStudy(studyId, currentDb())
+    const source = await researcherFacingSource(currentDb(), studyId)
+    const rawStudyState = await rawStudyStateForStudy(studyId, currentDb(), { sourceOrgId: source?.orgId })
     if (!rawStudyState) notFound()
 
     return renderResearcherCodeStep({
         raw: rawStudyState,
         study,
         orgSlug,
+        source,
     })
 }

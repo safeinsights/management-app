@@ -75,13 +75,14 @@ describe('withStudySubject', () => {
 })
 
 describe('withStudyAccessSubject', () => {
-    it('returns orgId, submittedByOrgId and status only', async () => {
+    it('returns orgId, submittedByOrgId, status and no participants for an ordinary study', async () => {
         const { enclave, lab, study } = await seedJob()
 
         expect(await withStudyAccessSubject({ params: { studyId: study.id } })).toStrictEqual({
             orgId: enclave.id,
             submittedByOrgId: lab.id,
             status: study.status,
+            participatingOrgIds: [],
         })
     })
 

@@ -1,5 +1,6 @@
 import type { DBExecutor } from '@/database'
 import { isGlobalLegalDocumentType } from '@/schema/legal-document'
+import { participatingOrgIdsOf } from '@/server/db/fusion'
 
 // An unknown versionId yields no audience, so every condition fails closed.
 export const scopeFromVersionId = async ({
@@ -20,6 +21,8 @@ export const scopeFromVersionId = async ({
             'study.orgId as dataPartnerId',
             'study.submittedByOrgId as researchLabId',
         ])
+        // Every Data Partner of a fusion study is a party to its agreement. Empty otherwise.
+        .select((eb) => participatingOrgIdsOf(eb.ref('study.id').$notNull()).as('participatingOrgIds'))
         .where('legalDocumentVersion.id', '=', versionId)
         .executeTakeFirst()
 
@@ -28,9 +31,12 @@ export const scopeFromVersionId = async ({
         studyId: scope?.studyId ?? undefined,
         // Only global tos/pn bind everyone. A ropa/dopa is enforced but binds one org
         isGlobal: scope ? isGlobalLegalDocumentType(scope.type) : false,
-        audienceOrgIds: [scope?.orgId, scope?.dataPartnerId, scope?.researchLabId].filter(
-            (orgId): orgId is string => orgId != null,
-        ),
+        audienceOrgIds: [
+            scope?.orgId,
+            scope?.dataPartnerId,
+            scope?.researchLabId,
+            ...(scope?.participatingOrgIds ?? []),
+        ].filter((orgId): orgId is string => orgId != null),
     }
 }
 
@@ -45,13 +51,14 @@ export const scopeFromStudyId = async ({
     const study = await db
         .selectFrom('study')
         .select(['orgId as dataPartnerId', 'submittedByOrgId as researchLabId'])
+        .select((eb) => participatingOrgIdsOf(eb.ref('study.id')).as('participatingOrgIds'))
         .where('id', '=', studyId)
         .executeTakeFirst()
 
     return {
         studyId,
         isGlobal: false,
-        audienceOrgIds: study ? [study.dataPartnerId, study.researchLabId] : [],
+        audienceOrgIds: study ? [study.dataPartnerId, study.researchLabId, ...study.participatingOrgIds] : [],
     }
 }
 

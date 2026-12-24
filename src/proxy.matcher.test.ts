@@ -16,7 +16,19 @@ describe('proxy matcher', () => {
         expect(runsProxy('/icon.png')).toBe(false)
     })
 
+    it.each(['/tunnel/keys', '/tunnel/peer-key', '/tunnel/relay-session', '/tunnel/status', '/tunnel/consumed'])(
+        'skips %s, which carries an org token instead of a session',
+        (url) => {
+            expect(runsProxy(url)).toBe(false)
+            expect(runsProxy(`${url}?studyId=1&legId=2`)).toBe(false)
+        },
+    )
+
     it.each([
+        '/tunnel',
+        '/tunnel/dashboard',
+        '/tunnel/keys/extra',
+        '/tunnels/keys',
         '/dashboard',
         '/account/signin',
         '/openstax/dashboard',

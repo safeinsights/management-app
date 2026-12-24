@@ -5,6 +5,7 @@ import { getProposalFeedbackForStudyAction } from '@/server/actions/review-feedb
 import { getUsersForOrgId, upcomingResubmissionNoteVersion } from '@/server/db/queries'
 import { sessionFromClerk } from '@/server/clerk'
 import { isSessionOrgMember } from '@/lib/utils'
+import { reviewingPartnersName } from '@/lib/studies'
 import { StudyPageHeader } from '@/components/study/study-page-header'
 import { EDIT_PROPOSAL_STEP } from '@/components/study/proposal-step-header'
 import { EditResubmitProvider } from '@/contexts/edit-resubmit'
@@ -68,6 +69,7 @@ export default async function StudyEditAndResubmitRoute(props: {
             <EditResubmitForm
                 header={<StudyPageHeader study={study} step={EDIT_PROPOSAL_STEP} />}
                 orgName={study.orgName}
+                reviewersName={reviewingPartnersName(study)}
                 language={study.language}
                 members={memberOptions}
                 researcherName={study.createdBy}

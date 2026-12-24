@@ -25,11 +25,13 @@ export async function reviewerPageGuard(
     const session = await sessionFromClerk()
     if (!session) return { ok: false, render: <AccessDeniedAlert /> }
 
-    const study = await getStudyAction({ studyId })
+    const study = await getStudyAction({ studyId, orgSlug })
     if (isActionError(study) || !study) return { ok: false, render: notFound }
 
     // Gated on the review ability, not org membership, so an SI admin can review any org's study.
-    const canReview = session.can('review', toRecord('Study', { orgId: study.orgId }))
+    // A fusion study is also reviewed by its other Data Partners.
+    const participatingOrgIds = study.fusionParticipants.map((org) => org.orgId)
+    const canReview = session.can('review', toRecord('Study', { orgId: study.orgId, participatingOrgIds }))
     if (!canReview) {
         if (session.can('view', toRecord('Study', { submittedByOrgId: study.submittedByOrgId }))) {
             redirect(Routes.studyView({ orgSlug: study.submittedByOrgSlug, studyId }))
@@ -38,7 +40,9 @@ export async function reviewerPageGuard(
     }
 
     // A visit clears the unread dot of the org in the URL, so this side's pages need its slug (OTTER-1078).
-    if (orgSlug !== study.orgSlug) redirect(route({ orgSlug: study.orgSlug, studyId }))
+    // Every Data Partner of a fusion study reviews it on its own pages, since a decision belongs to one of them.
+    const reviewingSlugs = [study.orgSlug, ...study.fusionParticipants.map((org) => org.slug)]
+    if (!reviewingSlugs.includes(orgSlug)) redirect(route({ orgSlug: study.orgSlug, studyId }))
 
     if (!isSubmittedStudy(study)) return { ok: false, render: notFound }
 

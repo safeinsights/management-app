@@ -16,6 +16,7 @@ export const queryKeys = {
     mainCodeFile: (studyId: string) => ['study', studyId, 'main-code-file'] as const,
     workspaceFiles: (studyId: string) => ['study', studyId, 'workspace-files'] as const,
     lastJob: (studyId: string) => ['study', studyId, 'last-job'] as const,
+    fusionSourceFiles: (studyId: string) => ['study', studyId, 'fusion-source-files'] as const,
     starterCodeInfo: (studyId: string) => ['study', studyId, 'starter-code-info'] as const,
     studyResearcherProfile: (studyId: string, userId: string) =>
         ['study', studyId, 'researcher-profile', userId] as const,
@@ -58,6 +59,7 @@ export const queryKeys = {
     orgsWithLanguages: () => ['orgs-with-languages'] as const,
 
     orgLanguages: (orgSlug: string) => ['org', orgSlug, 'languages'] as const,
+    fusionOrgs: (labSlug: string) => ['org', labSlug, 'fusion-orgs'] as const,
     orgDataSources: (orgSlug: string) => ['org', orgSlug, 'data-sources'] as const,
     orgCodeEnvs: (orgSlug: string) => ['org', orgSlug, 'code-envs'] as const,
     orgCodeEnvHistory: (orgSlug: string, codeEnvId: string) => ['org', orgSlug, 'code-env-history', codeEnvId] as const,

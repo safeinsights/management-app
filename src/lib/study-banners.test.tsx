@@ -37,6 +37,21 @@ describe('researcherProposalBanner', () => {
         })
     })
 
+    it('names everyone a fusion proposal was submitted to', () => {
+        const copy = researcherProposalBanner('PENDING-REVIEW', { dataPartner: DATA_PARTNER, submittedTo: 'A and B' })
+        expect(copy?.title).toBe('Proposal submitted to A and B')
+    })
+
+    it('says every Data Partner of a fusion study approved', () => {
+        const copy = researcherProposalBanner('APPROVED', { dataPartner: 'A', submittedTo: 'A, B, and C' })
+        expect(nodeText(copy?.body)).toContain('A, B, and C have reviewed and approved your proposal.')
+    })
+
+    it.each(['CHANGE-REQUESTED', 'REJECTED'] as const)('names the Data Partner whose decision made it %s', (status) => {
+        const copy = researcherProposalBanner(status, { dataPartner: 'A', submittedTo: 'A and B', decidedBy: 'B' })
+        expect(nodeText(copy?.body)).toMatch(/^B has reviewed your proposal/)
+    })
+
     it('versions the title from the second submission onwards', () => {
         expect(researcherProposalBanner('PENDING-REVIEW', { dataPartner: DATA_PARTNER, version: 2 })?.title).toBe(
             `Proposal v2.0 resubmitted to ${DATA_PARTNER}`,
@@ -94,6 +109,14 @@ describe('researcherCodeDecisionBanner', () => {
 })
 
 describe('researcherSharedOutputsBanner', () => {
+    it.each(['outputs-shared', 'outputs-errored-shared'] as const)(
+        'names every Data Partner of a fusion study on %s',
+        (screen) => {
+            const { locked } = researcherSharedOutputsBanner(screen, { dataPartner: 'A', submittedTo: 'A and B' })
+            expect(nodeText(locked.body)).toMatch(/^A and B have (reviewed and )?shared the outputs/)
+        },
+    )
+
     it('gates a clean share behind the key, then concludes it', () => {
         const { locked, unlocked } = researcherSharedOutputsBanner('outputs-shared', { dataPartner: DATA_PARTNER })
 

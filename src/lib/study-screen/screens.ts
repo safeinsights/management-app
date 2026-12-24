@@ -32,6 +32,8 @@ export type ReviewerScreenId =
     | 'reviewer-code-review'
     | 'reviewer-code-feedback'
     | 'reviewer-outputs-pending'
+    // Another Data Partner of a fusion study decides on the outputs next.
+    | 'reviewer-outputs-waiting'
     | 'reviewer-outputs-errored'
     | 'reviewer-outputs-available'
     | 'reviewer-outputs-decided'
