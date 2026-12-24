@@ -60,6 +60,19 @@ describe('fusion test partners seed', () => {
         })
     })
 
+    it('renames an organization that was seeded under an earlier slug', async () => {
+        process.env.ALLOW_TESTING_DATA = 'TRUE'
+        await seedTestUsers(db)
+        await seed(db)
+        const hub = HARNESS_ENCLAVES[2]
+        await db.updateTable('org').set({ slug: 'si-hub' }).where('id', '=', hub.id).execute()
+
+        await seed(db)
+
+        const rows = await db.selectFrom('org').select('slug').where('id', '=', hub.id).execute()
+        expect(rows).toEqual([{ slug: hub.slug }])
+    })
+
     it.each([
         ['without the opt-in', undefined, 'qa'],
         ['in production', 'TRUE', 'production'],

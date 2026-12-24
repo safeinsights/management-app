@@ -138,6 +138,8 @@ export async function seed(db: Kysely<DB>): Promise<void> {
 
     for (const { publicKey, ...org } of HARNESS_ENCLAVES) {
         const settings = { publicKey, fusionEnabled: true }
+        // An organization seeded under an earlier slug keeps its id, so it is renamed, not added again.
+        await db.updateTable('org').set({ slug: org.slug, name: org.name }).where('id', '=', org.id).execute()
         const { id: orgId } = await db
             .insertInto('org')
             .values({
