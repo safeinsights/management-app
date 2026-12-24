@@ -391,6 +391,27 @@ describe('a run', () => {
         },
     )
 
+    it.skipIf(!s3Available)("keeps a destination's log that arrives after its results", async () => {
+        const fusion = await runningStudy()
+        await report(fusion.destination, 'RUN-COMPLETE')
+
+        expect((await deliverLog(fusion.destination)).status).toBe(200)
+        expect(await runLogsOf(fusion.destination)).toHaveLength(1)
+        expect(await jobStatus(fusion.destination)).toBe('RUN-COMPLETE')
+    })
+
+    it('still refuses results for a destination that is already complete', async () => {
+        const fusion = await runningStudy()
+        await report(fusion.destination, 'RUN-COMPLETE')
+        const body = new FormData()
+        body.append('log', testUploadFile('run.log', 'text/plain'))
+        body.append('result', testUploadFile('results.zip', 'application/zip'))
+        const { destination } = fusion
+        const post = () => postResults(new Request('http://app.test', { method: 'POST', body }), params(destination))
+
+        expect((await asOrg(destination, post)).status).toBe(422)
+    })
+
     it('still refuses a delivery for a source that reported its own completion', async () => {
         const fusion = await runningStudy()
         await report(fusion.source, 'RUN-COMPLETE')

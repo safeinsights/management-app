@@ -11,11 +11,32 @@ import { isOutputsReviewStarted } from '@/server/db/fusion-outputs'
 import { DESTINATION_COMPLETE_MESSAGE, syncFusionRuns } from '@/server/fusion/runs'
 import { apiRequestingOrg, withTransaction, currentDb } from '@/server/request-context'
 
+const isFusionDestinationJob = async (jobId: string) => {
+    const job = await currentDb()
+        .selectFrom('studyJob')
+        .innerJoin('study', 'study.id', 'studyJob.studyId')
+        .select(['study.isFusion', 'studyJob.sourceOrgId'])
+        .where('studyJob.id', '=', jobId)
+        .executeTakeFirst()
+    return Boolean(job?.isFusion && !job.sourceOrgId)
+}
+
 export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: Promise<{ jobId: string }> }) => {
     const org = apiRequestingOrg()
     const { jobId } = await params
     if (!jobId || !org) {
         return new NextResponse('Unauthorized', { status: 401 })
+    }
+
+    const formData = await req.formData()
+    const logs = formData.get('log')
+    let results = formData.get('result')
+    const file = formData.get('file')
+
+    // TODO: remove this once TOA no longer sends 'file' property
+    //  reference PR: https://github.com/safeinsights/trusted-output-app/pull/35/files
+    if (!results && file) {
+        results = file
     }
 
     const completions = await currentDb()
@@ -31,7 +52,18 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         completions.length > 0 && completions.every(({ message }) => message === DESTINATION_COMPLETE_MESSAGE)
     const isLateSourceDelivery = isCompletedForIt && !(await roundIsClosed(jobId, currentDb()))
 
-    if (completions.length > 0 && !isLateSourceDelivery) {
+    // A fusion destination's research code delivers its results before it exits, so its enclave can
+    // only send the complete log afterwards. Stored without a new outcome, like a late source's.
+    const isLogAlone = logs instanceof File && !results
+    const isLateDestinationLog =
+        completions.length > 0 &&
+        !isCompletedForIt &&
+        isLogAlone &&
+        (await isFusionDestinationJob(jobId)) &&
+        !(await roundIsClosed(jobId, currentDb()))
+    const isLateDelivery = isLateSourceDelivery || isLateDestinationLog
+
+    if (completions.length > 0 && !isLateDelivery) {
         return new NextResponse('job is already complete', { status: 422 })
     }
 
@@ -39,17 +71,6 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
     // every artifact the job holds, so one that arrives now would be shared without being reviewed.
     if (await isOutputsReviewStarted(currentDb(), jobId)) {
         return new NextResponse('the outputs of this job are already in review', { status: 422 })
-    }
-
-    const formData = await req.formData()
-    const logs = formData.get('log')
-    let results = formData.get('result')
-    const file = formData.get('file')
-
-    // TODO: remove this once TOA no longer sends 'file' property
-    //  reference PR: https://github.com/safeinsights/trusted-output-app/pull/35/files
-    if (!results && file) {
-        results = file
     }
 
     // The join is a security check: the job must be owned by the requesting org.
@@ -85,7 +106,7 @@ export const POST = wrapApiOrgAction(async (req: Request, { params }: { params: 
         deliveries.push(await storeStudyEncryptedResultsFile(info, results))
     }
 
-    if (isLateSourceDelivery) {
+    if (isLateDelivery) {
         return NextResponse.json({ status: 'success', detail: 'artifacts stored, the run is already complete' })
     }
 
